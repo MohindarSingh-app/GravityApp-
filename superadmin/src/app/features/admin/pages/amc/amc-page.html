@@ -1,51 +1,209 @@
-<section class="page-head">
-  <div>
-    <h1>AMC Contracts</h1>
-    <p>Annual maintenance contracts — renewals & compliance visits.</p>
-  </div>
-</section>
+<main class="amc-page">
+  <section class="page-head amc-heading">
+    <div>
+      <h1>AMC Contracts</h1>
+      <p>Annual maintenance contracts, renewal runway, visit compliance and contract value.</p>
+    </div>
+    <div class="amc-heading-actions">
+      <nav class="amc-links" aria-label="Related modules">
+        <a routerLink="/companies">Companies</a>
+        <a routerLink="/jobs">Jobs</a>
+        <a routerLink="/livemonitor">Live Monitor</a>
+        <a routerLink="/invoices">Invoices</a>
+        <a routerLink="/finance">Finance</a>
+      </nav>
+      <button type="button" class="toggle-button" [class.active]="includeDemo()" (click)="setIncludeDemo(!includeDemo())">
+        {{ includeDemo() ? 'Demo included' : 'Demo excluded' }}
+      </button>
+      <button type="button" class="primary-button" (click)="actionMessage.set('New AMC contract workflow requires contract, value and billing schedule.')">
+        + New AMC Contract
+      </button>
+    </div>
+  </section>
 
-@if (ops.expiringAmcs().length) {
-<div class="panel renewal-alert">
-  <div class="panel-head">
-    <div class="panel-title">Renewal alert</div>
-  </div>
-  <div class="panel-body">
-    @for (a of ops.expiringAmcs(); track a.id) {
-    <p><strong>{{ a.company }}</strong> — {{ a.plan }} expires in <strong>{{ a.daysLeft }}
-        days</strong> ({{ a.expires }}) · {{ a.compliance }}</p>
-    }
-  </div>
-</div>
-}
+  @if (ops.loadErrors()['amc']) {
+    <p class="renewal-strip" role="alert">
+      <strong>Data unavailable</strong>
+      <span>{{ ops.loadErrors()['amc'] }}</span>
+    </p>
+  }
 
-<div class="panel">
-  <div class="tbl-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Contract</th>
-          <th>Company</th>
-          <th>Plan</th>
-          <th>Expires</th>
-          <th>Days Left</th>
-          <th>Compliance</th>
-          <th>Value</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (a of ops.amcs; track a.id) {
-        <tr>
-          <td><strong>{{ a.id }}</strong></td>
-          <td>{{ a.company }}</td>
-          <td>{{ a.plan }}</td>
-          <td>{{ a.expires }}</td>
-          <td><span class="status-pill" [class]="daysClass(a.daysLeft)">{{ a.daysLeft }} days</span></td>
-          <td>{{ a.compliance }}</td>
-          <td>{{ a.value === null ? 'Not recorded' : '₹' + a.value.toLocaleString('en-IN') }}</td>
-        </tr>
+  <section class="amc-kpis" aria-label="AMC summary">
+    <article class="amc-kpi">
+      <span class="kpi-symbol">AMC</span>
+      <div><strong>{{ ops.amcs.length }}</strong><span>Total contracts</span></div>
+    </article>
+    <article class="amc-kpi">
+      <span class="kpi-symbol red">RISK</span>
+      <div><strong>{{ overdueContracts().length }}</strong><span>Overdue contracts</span></div>
+    </article>
+    <article class="amc-kpi">
+      <span class="kpi-symbol amber">{{ expiringContracts().length }}</span>
+      <div><strong>{{ expiringContracts().length }}</strong><span>Expiring within 30 days</span></div>
+    </article>
+    <article class="amc-kpi">
+      <span class="kpi-symbol green">VALUE</span>
+      <div><strong>{{ recordedValue() ? ('₹' + recordedValue().toLocaleString('en-IN')) : 'Pending' }}</strong><span>Recorded contract value</span></div>
+    </article>
+  </section>
+
+  @if (expiringContracts().length || overdueContracts().length) {
+    <section class="renewal-strip" aria-label="Renewal alerts">
+      <strong>Renewal attention</strong>
+      <p>
+        {{ overdueContracts().length }} overdue
+        @for (contract of expiringContracts().slice(0, 3); track contract.id) {
+          · {{ contract.company }} ({{ contract.daysLeft }}d)
         }
-      </tbody>
-    </table>
-  </div>
-</div>
+      </p>
+      <button type="button" class="secondary-button" (click)="expiryFilter.set('urgent')">Review urgent</button>
+    </section>
+  }
+
+  <section class="visual-grid" aria-label="AMC graphical overview">
+    <article class="panel visual-panel">
+      <header class="panel-head">
+        <div><span class="panel-title">Expiry runway</span><p>Days left across operational buckets</p></div>
+      </header>
+      <div class="runway" role="group" aria-label="Filter contracts by expiry bucket">
+        <button type="button" [class.active]="expiryFilter() === 'overdue'" (click)="setExpiryFilter('overdue')">
+          <i class="runway-bar" [style.height.%]="runwayHeight('overdue')"></i><strong>{{ bucketCount('overdue') }}</strong><span>Overdue</span>
+        </button>
+        <button type="button" [class.active]="expiryFilter() === 'urgent'" (click)="setExpiryFilter('urgent')">
+          <i class="runway-bar" [style.height.%]="runwayHeight('urgent')"></i><strong>{{ bucketCount('urgent') }}</strong><span>0–30d</span>
+        </button>
+        <button type="button" [class.active]="expiryFilter() === 'upcoming'" (click)="setExpiryFilter('upcoming')">
+          <i class="runway-bar" [style.height.%]="runwayHeight('upcoming')"></i><strong>{{ bucketCount('upcoming') }}</strong><span>31–90d</span>
+        </button>
+        <button type="button" [class.active]="expiryFilter() === 'safe'" (click)="setExpiryFilter('safe')">
+          <i class="runway-bar" [style.height.%]="runwayHeight('safe')"></i><strong>{{ bucketCount('safe') }}</strong><span>90+d safe</span>
+        </button>
+      </div>
+    </article>
+
+    <article class="panel visual-panel">
+      <header class="panel-head">
+        <div><span class="panel-title">Visit cadence</span><p>DB-based contract schedule</p></div>
+      </header>
+      <div class="panel-body visual-body cadence-grid">
+        <span>Contract</span><span>Frequency</span><span>Visits/yr</span><span>Next visit</span><span>Coverage</span>
+        @for (contract of visitRows(); track contract.id) {
+          <span class="cadence-name" [title]="contract.company">{{ contract.company }}</span>
+          <span>{{ contract.visitFrequency }}</span>
+          <span>{{ contract.visitsPerYear ?? '—' }}</span>
+          <span>{{ contract.nextVisitDate || '—' }}</span>
+          <span [title]="contract.coverage">{{ contract.coverage }}</span>
+        }
+      </div>
+    </article>
+
+    <article class="panel visual-panel">
+      <header class="panel-head">
+        <div><span class="panel-title">Plan-to-asset split</span><p>Coverage plan distribution</p></div>
+      </header>
+      <div class="panel-body visual-body radial-wrap">
+        <div class="radial" [style.background]="radialGradient()"><span class="radial-label">{{ planCount('comprehensive') + planCount('preventive') + planCount('labour') }} plans</span></div>
+        <div class="plan-legend">
+          <div><span><i style="background:#4355c6"></i>Comprehensive</span><strong>{{ planCount('comprehensive') }}</strong></div>
+          <div><span><i style="background:#0f9f8f"></i>Preventive</span><strong>{{ planCount('preventive') }}</strong></div>
+          <div><span><i style="background:#d97706"></i>Labour</span><strong>{{ planCount('labour') }}</strong></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="panel visual-panel">
+      <header class="panel-head">
+        <div><span class="panel-title">Renewal risk band</span><p>Expiring contracts and value at risk</p></div>
+      </header>
+      <div class="spark-wrap">
+        <svg viewBox="0 0 240 100" role="img" aria-label="Monthly renewal risk">
+          <path class="spark-area" [attr.d]="riskSpark().area"></path>
+          <path class="spark-line" [attr.d]="riskSpark().line"></path>
+          <g fill="#64748b" font-size="8">
+            @for (point of riskSpark().coordinates; track $index) {
+              <circle [attr.cx]="point.x" [attr.cy]="point.y" r="2.5"></circle>
+            }
+          </g>
+        </svg>
+        <div class="spark-labels"><span>Next 6 months</span><strong>{{ expiringContracts().length }} renewals</strong></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="workspace" aria-label="Contract workspace">
+    <article class="panel contract-workspace">
+      <div class="workspace-toolbar">
+        <input class="search-input" type="search" placeholder="Search contract, company or status" [ngModel]="search()" (ngModelChange)="setSearch($event)" />
+        <select class="plan-select" [ngModel]="planFilter()" (ngModelChange)="setPlanFilter($event)" aria-label="Filter by plan">
+          <option value="all">All plans</option>
+          <option value="comprehensive">Comprehensive</option>
+          <option value="preventive">Preventive</option>
+          <option value="labour">Labour</option>
+        </select>
+        <div class="quick-filters" aria-label="Expiry filters">
+          <button type="button" [class.active]="expiryFilter() === 'overdue'" (click)="setExpiryFilter('overdue')">Overdue</button>
+          <button type="button" [class.active]="expiryFilter() === 'urgent'" (click)="setExpiryFilter('urgent')">0–30d</button>
+          <button type="button" [class.active]="expiryFilter() === 'upcoming'" (click)="setExpiryFilter('upcoming')">31–90d</button>
+          <button type="button" [class.active]="expiryFilter() === 'safe'" (click)="setExpiryFilter('safe')">90+d</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="amc-table">
+          <thead><tr><th>Contract</th><th>Company</th><th>Plan & scope</th><th>Expiry</th><th>Visit schedule</th><th>Value</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (contract of pagedContracts(); track contract.id) {
+              <tr [class.selected]="selectedContract()?.id === contract.id" (click)="selectContract(contract)">
+                <td><button type="button" class="contract-link" (click)="selectContract(contract); $event.stopPropagation()">{{ contract.id }}</button>@if (isDemo(contract)) {<span class="demo-tag">DEMO</span>}</td>
+                <td>{{ contract.company }}</td>
+                <td>{{ contract.plan }}</td>
+                <td>{{ contract.expires || '—' }}</td>
+                <td>{{ cadenceLabel(contract) ? cadenceLabel(contract) + '/year' : '—' }}</td>
+                <td>{{ contract.value === null ? 'Value pending' : ('₹' + contract.value.toLocaleString('en-IN')) }}</td>
+                <td><span class="status-pill" [class]="statusClass(contract)">{{ statusLabel(contract) }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="table-empty">No AMC contracts match the active filters.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ pageRange() }} of {{ visibleContracts().length }} contracts</span>
+        <div>
+          <button type="button" class="secondary-button" [disabled]="pageIndex() === 0" (click)="previousPage()">Previous</button>
+          <span>Page {{ pageIndex() + 1 }} / {{ totalPages() }}</span>
+          <button type="button" class="secondary-button" [disabled]="pageIndex() + 1 >= totalPages()" (click)="nextPage()">Next</button>
+        </div>
+      </footer>
+    </article>
+
+    @if (selectedContract(); as contract) {
+      <aside class="panel detail-drawer" aria-label="Contract details">
+        <header class="panel-head">
+          <div><span class="panel-title">{{ contract.id }}</span><p class="drawer-subtitle">{{ contract.company }}</p></div>
+        </header>
+        <div class="panel-body drawer-body">
+          <div class="drawer-status">
+            <strong>{{ contract.company }}</strong>
+            <span class="status-pill" [class]="statusClass(contract)">{{ statusLabel(contract) }}</span>
+          </div>
+          <div class="detail-grid">
+            <div><span>Plan</span><strong>{{ contract.plan }}</strong></div>
+            <div><span>Expiry</span><strong>{{ contract.expires || '—' }}</strong></div>
+            <div><span>Days left</span><strong>{{ contract.daysLeft }} days</strong></div>
+            <div><span>Visit schedule</span><strong>{{ cadenceLabel(contract) ? cadenceLabel(contract) + '/year' : '—' }}</strong></div>
+            <div><span>Contract value</span><strong>{{ contract.value === null ? 'Value pending' : ('₹' + contract.value.toLocaleString('en-IN')) }}</strong></div>
+            <div><span>Billing</span><strong>Not connected</strong></div>
+          </div>
+          @if (actionMessage()) { <p class="action-message">{{ actionMessage() }}</p> }
+          <div class="drawer-actions">
+            <button type="button" class="primary-button" (click)="actionMessage.set('Renewal workflow: create a new term, record value and billing schedule.')">Renew contract</button>
+            <a class="secondary-button" routerLink="/jobs" [queryParams]="{ amc: contract.id }">Create visit job</a>
+            <a class="secondary-button" routerLink="/invoices" [queryParams]="{ company: contract.company }">View invoices</a>
+            <button type="button" class="secondary-button" (click)="actionMessage.set('Contract value pending — connect Invoice or Finance record.')">Edit value</button>
+          </div>
+        </div>
+      </aside>
+    }
+  </section>
+</main>

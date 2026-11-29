@@ -45,6 +45,8 @@ function getStatusCode(key) {
   return DEFAULT_STATUSES[key] || key;
 }
 
+
+
 function hasProfile(user) {
   const name = user && (user.name || user.full_name);
   return Boolean(name && String(name).trim().length >= 2);
@@ -59,8 +61,8 @@ function hasVerifiedContact(user) {
   ));
 }
 
-async function deriveOnboardingStatus(user, siteCount = 0) {
-  const statuses = await loadOnboardingStatuses();
+function deriveOnboardingStatus(user, siteCount = 0) {
+  const statuses = onboardingStatusCache ?? DEFAULT_STATUSES;
   if (!user) return statuses.OTP_PENDING;
   if (!hasVerifiedContact(user) && !user.password_hash) return statuses.OTP_PENDING;
   if (!user.company_id) return statuses.COMPANY_PENDING;
@@ -69,9 +71,12 @@ async function deriveOnboardingStatus(user, siteCount = 0) {
   return statuses.ONBOARDING_COMPLETED;
 }
 
+async function warmOnboardingStatusCache() {
+  await loadOnboardingStatuses();
+}
+
 async function onboardingFlags(user, siteCount = 0) {
-  const statuses = await loadOnboardingStatuses();
-  const status = await deriveOnboardingStatus(user, siteCount);
+  const status = deriveOnboardingStatus(user, siteCount);
   return {
     status,
     phoneVerified: Boolean(user && (user.phone_verified || user.phone_verified_at)),
@@ -85,7 +90,9 @@ async function onboardingFlags(user, siteCount = 0) {
 
 module.exports = {
   DEFAULT_STATUSES,
+  ONBOARDING: DEFAULT_STATUSES,
   loadOnboardingStatuses,
+  warmOnboardingStatusCache,
   getStatusCode,
   deriveOnboardingStatus,
   onboardingFlags,

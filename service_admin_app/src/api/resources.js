@@ -101,6 +101,8 @@ export const fieldApi = {
 };
 
 export const customerApi = {
+  disputes: () => request('/api/customer/disputes'),
+  raiseDispute: (body) => request('/api/customer/disputes', { method: 'POST', body }),
   uploadAttachment: (body) => request('/api/customer/attachments', { method: 'POST', body }),
   contracts: () => request(`/api/customer/amc/contracts${query({ limit: 50 })}`),
   contract: (id) => request(`/api/customer/amc/contracts/${id}`),

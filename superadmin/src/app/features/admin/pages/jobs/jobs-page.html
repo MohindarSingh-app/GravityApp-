@@ -116,6 +116,11 @@
                 <span>{{ job.site }} · {{ job.siteAddress || 'Site address not provided' }}</span>
               </div>
             </div>
+            @if (job.companyCreditHold) {
+              <a class="company-credit-warning" routerLink="/companies" [queryParams]="{ company: job.company }">
+                Account credit hold · review company
+              </a>
+            }
 
             <div class="job-facts">
               <div class="job-fact">
@@ -165,7 +170,10 @@
           <h3>No matching jobs</h3>
           <p>Try a different search or choose another queue filter.</p>
           @if (searchTerm()) {
-            <button type="button" (click)="searchTerm.set('')">Clear search</button>
+            <button type="button" class="icon-only-button" (click)="searchTerm.set('')"
+              aria-label="Clear search" title="Clear search">
+              <span class="menu-icon button-icon" data-icon="close" aria-hidden="true"></span>
+            </button>
           }
         </div>
       }
@@ -436,7 +444,10 @@
           } @else {
             <span class="workflow-hint">Completion is recorded by the provider after required proof and OTP checks.</span>
           }
-          <button type="button" class="drawer-secondary-button" (click)="closeDetails()">Close details</button>
+          <button type="button" class="drawer-secondary-button icon-only-button" (click)="closeDetails()"
+            aria-label="Close job details" title="Close job details">
+            <span class="menu-icon button-icon" data-icon="close" aria-hidden="true"></span>
+          </button>
         </footer>
       </aside>
     </div>

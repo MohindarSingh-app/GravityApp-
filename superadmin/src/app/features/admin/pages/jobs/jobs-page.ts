@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { interval } from 'rxjs';
+import { RouterLink } from '@angular/router';
 import { AdminApiService } from '../../../../core/services/admin-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import {
@@ -17,7 +18,7 @@ type JobSort = 'urgency' | 'sla' | 'amount' | 'newest';
 
 @Component({
   selector: 'app-jobs-page',
-  imports: [AdminChart],
+  imports: [AdminChart, RouterLink],
   templateUrl: './jobs-page.html',
   styleUrl: './jobs-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

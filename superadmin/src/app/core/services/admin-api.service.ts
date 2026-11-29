@@ -10,6 +10,17 @@ import {
   Role,
   RolePermissions,
 } from '../models/user.model';
+import type {
+  InventoryItem,
+  InventoryItemInput,
+  InventoryLocation,
+  InventoryMovement,
+  InventoryMovementInput,
+  InventorySupplier,
+} from '../models/inventory.model';
+import type { VerificationReviewInput } from '../models/verification.model';
+import type { DisputeStatus, DisputeVerdict } from '../models/dispute.model';
+import type { CompanyAccountDetail, CompanyPortfolio } from '../models/company.model';
 
 const API_PREFIX = '/api/superadmin/console';
 
@@ -73,6 +84,182 @@ export class AdminApiService {
         { withCredentials: true },
       ),
     );
+  }
+
+  getCompanyPortfolio(): Promise<CompanyPortfolio> {
+    return this.getOperations<CompanyPortfolio>('companies');
+  }
+
+  async getCompanyAccountDetail(id: string): Promise<CompanyAccountDetail> {
+    const response = await firstValueFrom(
+      this.http.get<{ details: CompanyAccountDetail }>(
+        `${API_PREFIX}/admin/operations/companies/${encodeURIComponent(id)}`,
+        { withCredentials: true },
+      ),
+    );
+    return response.details;
+  }
+
+  async updateCompanyCreditHold(id: string, creditHold: boolean): Promise<void> {
+    await firstValueFrom(
+      this.http.patch(
+        `${API_PREFIX}/admin/operations/companies/${encodeURIComponent(id)}/credit-hold`,
+        { creditHold },
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async updateCompanyAssetSerial(id: string, serialNumber: string): Promise<void> {
+    await firstValueFrom(
+      this.http.patch(
+        `${API_PREFIX}/admin/operations/companies/assets/${encodeURIComponent(id)}/serial`,
+        { serialNumber },
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async markCompanyInvoicePaid(id: string): Promise<void> {
+    await firstValueFrom(
+      this.http.patch(
+        `${API_PREFIX}/admin/operations/invoices/${encodeURIComponent(id)}/paid`,
+        {},
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async reviewPartnerApplication(id: string, input: VerificationReviewInput): Promise<void> {
+    await firstValueFrom(
+      this.http.patch(
+        `${API_PREFIX}/admin/operations/verification/${encodeURIComponent(id)}/review`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async updateDisputeStatus(id: string, status: DisputeStatus): Promise<void> {
+    await firstValueFrom(
+      this.http.patch(
+        `${API_PREFIX}/admin/operations/disputes/${encodeURIComponent(id)}/status`,
+        { status },
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async resolveDispute(
+    id: string,
+    verdict: DisputeVerdict,
+    note: string,
+  ): Promise<void> {
+    await firstValueFrom(
+      this.http.post(
+        `${API_PREFIX}/admin/operations/disputes/${encodeURIComponent(id)}/verdict`,
+        { verdict, note },
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  getVerificationDocumentContent(id: string, download = false): Promise<Blob> {
+    const query = download ? '?download=true' : '';
+    return firstValueFrom(
+      this.http.get(
+        `${API_PREFIX}/admin/operations/verification/documents/${encodeURIComponent(id)}/content${query}`,
+        { withCredentials: true, responseType: 'blob' },
+      ),
+    );
+  }
+
+  async createInventoryItem(input: InventoryItemInput): Promise<InventoryItem> {
+    const response = await firstValueFrom(
+      this.http.post<{ item: InventoryItem }>(
+        `${API_PREFIX}/admin/operations/inventory/items`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+    return response.item;
+  }
+
+  async importInventoryItems(inputs: InventoryItemInput[]): Promise<InventoryItem[]> {
+    const response = await firstValueFrom(
+      this.http.post<{ items: InventoryItem[] }>(
+        `${API_PREFIX}/admin/operations/inventory/items/import`,
+        { items: inputs },
+        { withCredentials: true },
+      ),
+    );
+    return response.items;
+  }
+
+  async updateInventoryItem(id: string, input: Partial<InventoryItemInput>): Promise<InventoryItem> {
+    const response = await firstValueFrom(
+      this.http.patch<{ item: InventoryItem }>(
+        `${API_PREFIX}/admin/operations/inventory/items/${encodeURIComponent(id)}`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+    return response.item;
+  }
+
+  async archiveInventoryItem(id: string): Promise<void> {
+    await firstValueFrom(
+      this.http.delete<{ item: { id: string } }>(
+        `${API_PREFIX}/admin/operations/inventory/items/${encodeURIComponent(id)}`,
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async createInventoryMovement(
+    input: InventoryMovementInput,
+  ): Promise<{ movement: InventoryMovement; item: InventoryItem }> {
+    return firstValueFrom(
+      this.http.post<{ movement: InventoryMovement; item: InventoryItem }>(
+        `${API_PREFIX}/admin/operations/inventory/movements`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async createInventorySupplier(input: {
+    name: string;
+    gstin?: string;
+    city?: string;
+    contactPhone?: string;
+    contactEmail?: string;
+    leadTimeDays?: number;
+    creditDays?: number;
+  }): Promise<InventorySupplier> {
+    const response = await firstValueFrom(
+      this.http.post<{ supplier: InventorySupplier }>(
+        `${API_PREFIX}/admin/operations/inventory/suppliers`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+    return response.supplier;
+  }
+
+  async createInventoryLocation(input: {
+    type: InventoryLocation['type'];
+    siteName: string;
+    custodianUserId?: string;
+  }): Promise<InventoryLocation> {
+    const response = await firstValueFrom(
+      this.http.post<{ location: InventoryLocation }>(
+        `${API_PREFIX}/admin/operations/inventory/locations`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+    return response.location;
   }
 
   async assignOperationJob(reference: string, partnerId: string | null): Promise<OperationAssignment> {

@@ -16,6 +16,7 @@ import type {
 } from '../domain/models.js';
 import { InvalidProfileImageError, JsonStore, StoreConflictError } from '../infrastructure/json-store.js';
 import { AccessControlService, InputError, NotFoundError } from '../services/access-control.js';
+import { buildJobsPdfReportHtml } from '../services/jobs-pdf-report.js';
 import { AuthenticationService, PasswordChangeError } from '../services/authentication.js';
 import { InvalidSessionError, SessionManager } from '../services/sessions.js';
 import {
@@ -36,7 +37,53 @@ interface ApiDependencies {
     getRegistrationDetails(id: string): Promise<PlatformRegistrationDetails | null>;
   };
   operationsDirectory?: {
-    getData(domain: string): Promise<unknown>;
+    getData(domain: string, options?: { role?: string }): Promise<unknown>;
+    getCompanyAccountDetail?(id: string): Promise<Record<string, unknown>>;
+    updateCompanyCreditHold?(
+      id: string,
+      creditHold: boolean,
+    ): Promise<{ id: string; name: string; creditHold: boolean }>;
+    updateCompanyAssetSerial?(
+      id: string,
+      serialNumber: string,
+    ): Promise<{ id: string; serialNumber: string }>;
+    markCompanyInvoicePaid?(id: string): Promise<{ id: string; status: string }>;
+    getVerificationDashboard?(options: { role: string }): Promise<unknown>;
+    reviewPartnerApplication?(
+      id: string,
+      input: Record<string, unknown>,
+      actor: StoredUser,
+    ): Promise<{ id: string; status: string; reverificationRequired: boolean }>;
+    getVerificationDocumentContent?(id: string): Promise<{
+      content: Buffer;
+      mimeType: string;
+      fileName: string;
+    }>;
+    createDisputeCase?(input: Record<string, unknown>, actor: StoredUser): Promise<Record<string, unknown>>;
+    updateDisputeStatus?(
+      reference: string,
+      status: string,
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>>;
+    resolveDisputeCase?(
+      reference: string,
+      input: Record<string, unknown>,
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>>;
+    getInventory?(options: { includeCosts?: boolean }): Promise<unknown>;
+    createInventoryItem?(input: Record<string, unknown>, actor: StoredUser): Promise<Record<string, unknown>>;
+    importInventoryItems?(
+      input: Record<string, unknown>[],
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>[]>;
+    updateInventoryItem?(id: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    deleteInventoryItem?(id: string): Promise<{ id: string }>;
+    createInventorySupplier?(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    createInventoryLocation?(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    recordInventoryMovement?(
+      input: Record<string, unknown>,
+      actor: StoredUser,
+    ): Promise<{ movement: Record<string, unknown>; item: Record<string, unknown> }>;
     assignJob?(reference: string, partnerId: string | null, actor: StoredUser): Promise<{
       changed: boolean;
       jobId: string;
@@ -129,6 +176,56 @@ const IMPERSONATION_AUDIT_REASON = 'Superadmin initiated user-panel access';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sendInventoryWorkflowError(response: Response, error: unknown, fallback: string): void {
+  const statusCode = error && typeof error === 'object' && 'statusCode' in error
+    ? error.statusCode
+    : undefined;
+  const code = error && typeof error === 'object' && 'code' in error
+    ? error.code
+    : undefined;
+  if (typeof statusCode === 'number' && [400, 404, 409].includes(statusCode)) {
+    response.status(statusCode).json({
+      message: error instanceof Error ? error.message : fallback,
+    });
+    return;
+  }
+
+  function sendDisputeWorkflowError(response: Response, error: unknown, fallback: string): void {
+    const statusCode = error && typeof error === 'object' && 'statusCode' in error
+      ? error.statusCode
+      : undefined;
+    if (typeof statusCode === 'number' && [400, 403, 404, 409].includes(statusCode)) {
+      response.status(statusCode).json({
+        message: error instanceof Error ? error.message : fallback,
+      });
+      return;
+    }
+    throw error;
+  }
+  if (code === '23505') {
+    response.status(409).json({ message: 'A record with the same unique value already exists.' });
+    return;
+  }
+  if (code === '23503') {
+    response.status(400).json({ message: 'The selected supplier, location, or inventory item does not exist.' });
+    return;
+  }
+  throw error;
+}
+
+function sendPartnerVerificationError(response: Response, error: unknown, fallback: string): void {
+  const statusCode = error && typeof error === 'object' && 'statusCode' in error
+    ? error.statusCode
+    : undefined;
+  if (typeof statusCode === 'number' && [400, 404, 409, 413, 501].includes(statusCode)) {
+    response.status(statusCode).json({
+      message: error instanceof Error ? error.message : fallback,
+    });
+    return;
+  }
+  throw error;
 }
 
 function publicUser(user: StoredUser) {
@@ -250,12 +347,546 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
         response.status(503).json({ message: 'The operations database is unavailable.' });
         return;
       }
-      const data = await operationsDirectory.getData(domain);
+      const data = domain === 'inventory' && operationsDirectory.getInventory
+        ? await operationsDirectory.getInventory({ includeCosts: request.authUser!.role !== 'viewer' })
+        : domain === 'verification' && operationsDirectory.getVerificationDashboard
+          ? await operationsDirectory.getVerificationDashboard({ role: request.authUser!.role })
+          : await operationsDirectory.getData(domain, { role: request.authUser!.role });
       if (!data) {
         response.status(404).json({ message: 'The operations data source was not found.' });
         return;
       }
       response.json(data);
+    },
+  );
+
+  router.get(
+    '/admin/operations/companies/:accountId',
+    authenticate,
+    requirePermission(access, 'companies', 'view'),
+    async (request, response): Promise<void> => {
+      const accountId = request.params['accountId'];
+      if (typeof accountId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) {
+        response.status(400).json({ message: 'A valid company account ID is required.' });
+        return;
+      }
+      if (!operationsDirectory?.getCompanyAccountDetail) {
+        response.status(503).json({ message: 'Company account details are unavailable.' });
+        return;
+      }
+      try {
+        response.json({ details: await operationsDirectory.getCompanyAccountDetail(accountId) });
+      } catch (error) {
+        const statusCode = error && typeof error === 'object' && 'statusCode' in error
+          ? error.statusCode
+          : undefined;
+        if (statusCode === 404) {
+          response.status(404).json({
+            message: error instanceof Error ? error.message : 'Company account was not found.',
+          });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/companies/:accountId/credit-hold',
+    authenticate,
+    requirePermission(access, 'companies', 'edit'),
+    async (request, response): Promise<void> => {
+      const accountId = request.params['accountId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof accountId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId) ||
+          !body || Object.keys(body).some((key) => key !== 'creditHold') ||
+          typeof body.creditHold !== 'boolean') {
+        response.status(400).json({ message: 'Provide a valid company account ID and credit-hold state.' });
+        return;
+      }
+      if (!operationsDirectory?.updateCompanyCreditHold) {
+        response.status(503).json({ message: 'Company credit management is unavailable.' });
+        return;
+      }
+      try {
+        const account = await operationsDirectory.updateCompanyCreditHold(accountId, body.creditHold);
+        await store.recordAudit(
+          request.authUser!,
+          'company.credit_hold_changed',
+          'company_account',
+          account.id,
+          { name: account.name, creditHold: account.creditHold },
+        );
+        response.json({ account });
+      } catch (error) {
+        const statusCode = error && typeof error === 'object' && 'statusCode' in error
+          ? error.statusCode
+          : undefined;
+        if (statusCode === 404) {
+          response.status(404).json({
+            message: error instanceof Error ? error.message : 'Company account was not found.',
+          });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/companies/assets/:assetId/serial',
+    authenticate,
+    requirePermission(access, 'companies', 'edit'),
+    async (request, response): Promise<void> => {
+      const assetId = request.params['assetId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof assetId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assetId) ||
+          !body || Object.keys(body).some((key) => key !== 'serialNumber') ||
+          typeof body.serialNumber !== 'string' ||
+          body.serialNumber.trim().length === 0 || body.serialNumber.trim().length > 120) {
+        response.status(400).json({ message: 'Provide a valid asset ID and serial number.' });
+        return;
+      }
+      if (!operationsDirectory?.updateCompanyAssetSerial) {
+        response.status(503).json({ message: 'Company asset updates are unavailable.' });
+        return;
+      }
+      try {
+        const asset = await operationsDirectory.updateCompanyAssetSerial(
+          assetId,
+          body.serialNumber.trim(),
+        );
+        await store.recordAudit(
+          request.authUser!,
+          'company.asset_serial_changed',
+          'device',
+          asset.id,
+          { serialNumber: asset.serialNumber },
+        );
+        response.json({ asset });
+      } catch (error) {
+        const statusCode = error && typeof error === 'object' && 'statusCode' in error
+          ? error.statusCode
+          : undefined;
+        const code = error && typeof error === 'object' && 'code' in error
+          ? error.code
+          : undefined;
+        if (statusCode === 404 || code === '23505') {
+          response.status(code === '23505' ? 409 : 404).json({
+            message: code === '23505'
+              ? 'That serial number is already assigned to another asset in this company.'
+              : error instanceof Error ? error.message : 'Company asset was not found.',
+          });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/invoices/:invoiceId/paid',
+    authenticate,
+    requirePermission(access, 'invoices', 'edit'),
+    async (request, response): Promise<void> => {
+      const invoiceId = request.params['invoiceId'];
+      if (typeof invoiceId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invoiceId)) {
+        response.status(400).json({ message: 'A valid invoice ID is required.' });
+        return;
+      }
+      if (!operationsDirectory?.markCompanyInvoicePaid) {
+        response.status(503).json({ message: 'Customer invoice payment updates are unavailable.' });
+        return;
+      }
+      try {
+        const invoice = await operationsDirectory.markCompanyInvoicePaid(invoiceId);
+        await store.recordAudit(
+          request.authUser!,
+          'invoice.marked_paid',
+          'company_invoice',
+          invoice.id,
+          { status: invoice.status },
+        );
+        response.json({ invoice });
+      } catch (error) {
+        const statusCode = error && typeof error === 'object' && 'statusCode' in error
+          ? error.statusCode
+          : undefined;
+        if (typeof statusCode === 'number' && [404, 409].includes(statusCode)) {
+          response.status(statusCode).json({
+            message: error instanceof Error ? error.message : 'Invoice payment could not be updated.',
+          });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/disputes',
+    authenticate,
+    requirePermission(access, 'disputes', 'create'),
+    async (request, response): Promise<void> => {
+      const body = request.body as Record<string, unknown> | undefined;
+      if (!isRecord(body) || !operationsDirectory?.createDisputeCase) {
+        response.status(isRecord(body) ? 503 : 400).json({
+          message: isRecord(body) ? 'Dispute case creation is unavailable.' : 'Provide valid dispute details.',
+        });
+        return;
+      }
+      try {
+        const dispute = await operationsDirectory.createDisputeCase(body, request.authUser!);
+        await store.recordAudit(request.authUser!, 'dispute.created', 'dispute_case', String(dispute.id), {
+          job: dispute.job,
+          status: dispute.status,
+        });
+        response.status(201).json({ dispute });
+      } catch (error) {
+        sendDisputeWorkflowError(response, error, 'The dispute case could not be created.');
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/disputes/:caseId/status',
+    authenticate,
+    requirePermission(access, 'disputes', 'edit'),
+    async (request, response): Promise<void> => {
+      const caseId = request.params['caseId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof caseId !== 'string' || !isRecord(body) ||
+          Object.keys(body).some((key) => key !== 'status') ||
+          typeof body.status !== 'string') {
+        response.status(400).json({ message: 'Provide a dispute case and valid status.' });
+        return;
+      }
+      if (!operationsDirectory?.updateDisputeStatus) {
+        response.status(503).json({ message: 'Dispute case updates are unavailable.' });
+        return;
+      }
+      try {
+        const dispute = await operationsDirectory.updateDisputeStatus(caseId, body.status, request.authUser!);
+        await store.recordAudit(request.authUser!, 'dispute.status_changed', 'dispute_case',
+          typeof dispute.id === 'string' ? dispute.id : caseId, {
+          status: dispute.status,
+        });
+        response.json({ dispute });
+      } catch (error) {
+        sendDisputeWorkflowError(response, error, 'The dispute status could not be updated.');
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/disputes/:caseId/verdict',
+    authenticate,
+    requirePermission(access, 'disputes', 'edit'),
+    async (request, response): Promise<void> => {
+      const caseId = request.params['caseId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof caseId !== 'string' || !isRecord(body) ||
+          Object.keys(body).some((key) => !['verdict', 'note'].includes(key))) {
+        response.status(400).json({ message: 'Provide a dispute case, verdict, and decision note.' });
+        return;
+      }
+      if (!operationsDirectory?.resolveDisputeCase) {
+        response.status(503).json({ message: 'Dispute verdicts are unavailable.' });
+        return;
+      }
+      try {
+        const dispute = await operationsDirectory.resolveDisputeCase(caseId, body, request.authUser!);
+        await store.recordAudit(request.authUser!, 'dispute.verdict_recorded', 'dispute_case',
+          typeof dispute.id === 'string' ? dispute.id : caseId, {
+          verdict: dispute.verdict,
+          escrowStatus: dispute.escrowStatus,
+          instructionOnly: dispute.instructionOnly,
+          trustScore: dispute.trustScore,
+          suspensionUntil: dispute.suspensionUntil,
+        });
+        response.json({ dispute });
+      } catch (error) {
+        sendDisputeWorkflowError(response, error, 'The dispute verdict could not be recorded.');
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/verification/:applicationId/review',
+    authenticate,
+    requirePermission(access, 'verification', 'edit'),
+    async (request, response): Promise<void> => {
+      const applicationId = request.params['applicationId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof applicationId !== 'string' || !isRecord(body)) {
+        response.status(400).json({ message: 'Provide a partner application and review decision.' });
+        return;
+      }
+      if (!operationsDirectory?.reviewPartnerApplication) {
+        response.status(503).json({ message: 'Partner verification actions are unavailable.' });
+        return;
+      }
+      try {
+        const result = await operationsDirectory.reviewPartnerApplication(
+          applicationId,
+          body,
+          request.authUser!,
+        );
+        const decision = typeof body.decision === 'string' ? body.decision : 'reviewed';
+        await store.recordAudit(
+          request.authUser!,
+          `verification.${decision}`,
+          'partner_application',
+          result.id,
+          { status: result.status, reverificationRequired: result.reverificationRequired },
+        );
+        response.json({ application: result });
+      } catch (error) {
+        sendPartnerVerificationError(response, error, 'The verification decision could not be saved.');
+      }
+    },
+  );
+
+  router.get(
+    '/admin/operations/verification/documents/:documentId/content',
+    authenticate,
+    requirePermission(access, 'verification', 'view'),
+    async (request, response): Promise<void> => {
+      if (request.authUser!.role === 'viewer') {
+        response.status(403).json({ message: 'This role can view masked document details only.' });
+        return;
+      }
+      const documentId = request.params['documentId'];
+      if (typeof documentId !== 'string' || !operationsDirectory?.getVerificationDocumentContent) {
+        response.status(operationsDirectory?.getVerificationDocumentContent ? 400 : 503)
+          .json({ message: 'The partner document preview is unavailable.' });
+        return;
+      }
+      try {
+        const document = await operationsDirectory.getVerificationDocumentContent(documentId);
+        const download = request.authUser!.role === 'superadmin' &&
+          request.query['download'] === 'true';
+        response.setHeader('Content-Type', document.mimeType);
+        response.setHeader(
+          'Content-Disposition',
+          `${download ? 'attachment' : 'inline'}; filename="${document.fileName}"`,
+        );
+        response.setHeader('X-Content-Type-Options', 'nosniff');
+        response.setHeader('Cache-Control', 'private, no-store');
+        response.send(document.content);
+      } catch (error) {
+        sendPartnerVerificationError(response, error, 'The partner document could not be opened.');
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/inventory/items',
+    authenticate,
+    requirePermission(access, 'inventory', 'create'),
+    async (request, response): Promise<void> => {
+      const body = request.body as Record<string, unknown> | undefined;
+      if (!isRecord(body) || !operationsDirectory?.createInventoryItem) {
+        response.status(isRecord(body) ? 503 : 400).json({
+          message: isRecord(body) ? 'Inventory management is unavailable.' : 'Provide valid inventory item details.',
+        });
+        return;
+      }
+      try {
+        const item = await operationsDirectory.createInventoryItem(body, request.authUser!);
+        await store.recordAudit(request.authUser!, 'inventory.item_created', 'inventory_item', String(item.id), {
+          skuCode: String(item.skuCode ?? ''),
+        });
+        response.status(201).json({ item });
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The inventory item could not be created.');
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/inventory/items/import',
+    authenticate,
+    requirePermission(access, 'inventory', 'create'),
+    async (request, response): Promise<void> => {
+      const body = request.body as Record<string, unknown> | undefined;
+      if (!isRecord(body) || !Array.isArray(body.items) ||
+          body.items.some((item) => !isRecord(item)) ||
+          Object.keys(body).some((key) => key !== 'items')) {
+        response.status(400).json({ message: 'Provide a list of inventory rows to import.' });
+        return;
+      }
+      if (!operationsDirectory?.importInventoryItems) {
+        response.status(503).json({ message: 'Inventory CSV import is unavailable.' });
+        return;
+      }
+      try {
+        const items = await operationsDirectory.importInventoryItems(
+          body.items as Record<string, unknown>[],
+          request.authUser!,
+        );
+        await store.recordAudit(request.authUser!, 'inventory.items_imported', 'inventory_item', 'bulk', {
+          itemCount: items.length,
+        });
+        response.status(201).json({ items });
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The inventory rows could not be imported.');
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/inventory/items/:itemId',
+    authenticate,
+    requirePermission(access, 'inventory', 'edit'),
+    async (request, response): Promise<void> => {
+      const itemId = request.params['itemId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof itemId !== 'string' || !isRecord(body) || !operationsDirectory?.updateInventoryItem) {
+        response.status(operationsDirectory?.updateInventoryItem ? 400 : 503)
+          .json({ message: 'Provide valid inventory item details.' });
+        return;
+      }
+      try {
+        const item = await operationsDirectory.updateInventoryItem(itemId, body);
+        await store.recordAudit(request.authUser!, 'inventory.item_updated', 'inventory_item', itemId, {
+          skuCode: String(item.skuCode ?? ''),
+        });
+        response.json({ item });
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The inventory item could not be updated.');
+      }
+    },
+  );
+
+  router.delete(
+    '/admin/operations/inventory/items/:itemId',
+    authenticate,
+    requirePermission(access, 'inventory', 'delete'),
+    async (request, response): Promise<void> => {
+      const itemId = request.params['itemId'];
+      if (typeof itemId !== 'string' || !operationsDirectory?.deleteInventoryItem) {
+        response.status(operationsDirectory?.deleteInventoryItem ? 400 : 503)
+          .json({ message: 'The inventory item could not be archived.' });
+        return;
+      }
+      try {
+        const item = await operationsDirectory.deleteInventoryItem(itemId);
+        await store.recordAudit(request.authUser!, 'inventory.item_archived', 'inventory_item', itemId, {});
+        response.json({ item });
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The inventory item could not be archived.');
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/inventory/movements',
+    authenticate,
+    requirePermission(access, 'inventory', 'create'),
+    async (request, response): Promise<void> => {
+      const body = request.body as Record<string, unknown> | undefined;
+      if (!isRecord(body) || !operationsDirectory?.recordInventoryMovement) {
+        response.status(isRecord(body) ? 503 : 400).json({
+          message: isRecord(body) ? 'Inventory stock movements are unavailable.' : 'Provide valid stock movement details.',
+        });
+        return;
+      }
+      try {
+        const result = await operationsDirectory.recordInventoryMovement(body, request.authUser!);
+        await store.recordAudit(
+          request.authUser!,
+          'inventory.stock_moved',
+          'inventory_item',
+          String(result.item.id),
+          {
+            transactionType: String(result.movement.transactionType ?? ''),
+            quantityDelta: Number(result.movement.quantityDelta ?? 0),
+            referenceId: typeof result.movement.referenceId === 'string' ? result.movement.referenceId : null,
+          },
+        );
+        response.status(201).json(result);
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The stock movement could not be recorded.');
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/inventory/suppliers',
+    authenticate,
+    requirePermission(access, 'inventory', 'create'),
+    async (request, response): Promise<void> => {
+      const body = request.body as Record<string, unknown> | undefined;
+      if (!isRecord(body) || !operationsDirectory?.createInventorySupplier) {
+        response.status(isRecord(body) ? 503 : 400).json({
+          message: isRecord(body) ? 'Inventory supplier management is unavailable.' : 'Provide valid supplier details.',
+        });
+        return;
+      }
+      try {
+        const supplier = await operationsDirectory.createInventorySupplier(body);
+        await store.recordAudit(request.authUser!, 'inventory.supplier_created', 'inventory_supplier', String(supplier.id), {
+          name: String(supplier.name ?? ''),
+        });
+        response.status(201).json({ supplier });
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The supplier could not be created.');
+      }
+    },
+  );
+
+  router.post(
+    '/admin/operations/inventory/locations',
+    authenticate,
+    requirePermission(access, 'inventory', 'create'),
+    async (request, response): Promise<void> => {
+      const body = request.body as Record<string, unknown> | undefined;
+      if (!isRecord(body) || !operationsDirectory?.createInventoryLocation) {
+        response.status(isRecord(body) ? 503 : 400).json({
+          message: isRecord(body) ? 'Warehouse location management is unavailable.' : 'Provide valid location details.',
+        });
+        return;
+      }
+      try {
+        const location = await operationsDirectory.createInventoryLocation(body);
+        await store.recordAudit(request.authUser!, 'inventory.location_created', 'inventory_location', String(location.id), {
+          siteName: String(location.siteName ?? ''),
+        });
+        response.status(201).json({ location });
+      } catch (error) {
+        sendInventoryWorkflowError(response, error, 'The warehouse location could not be created.');
+      }
+    },
+  );
+
+  router.get(
+    '/admin/operations/jobs/report.pdf',
+    authenticate,
+    requirePermission(access, 'jobs', 'view'),
+    async (_request, response): Promise<void> => {
+      if (!operationsDirectory) {
+        response.status(503).json({ message: 'The operations database is unavailable.' });
+        return;
+      }
+      const data = await operationsDirectory.getData('jobs');
+      if (!data) {
+        response.status(404).json({ message: 'The operations data source was not found.' });
+        return;
+      }
+      const company = await store.getCompanyProfile();
+      const html = buildJobsPdfReportHtml({
+        company,
+        jobs: data,
+        generatedAt: new Date(),
+      });
+      response.setHeader('Content-Type', 'text/html; charset=utf-8');
+      response.setHeader('Content-Disposition', 'inline; filename="jobs-report.html"');
+      response.send(html);
     },
   );
 
