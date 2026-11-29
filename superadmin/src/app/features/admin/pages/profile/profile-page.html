@@ -120,9 +120,12 @@
                   @else { Verifying backend reachability. }
                 </p>
               </div>
-              <button class="health-refresh" type="button" (click)="loadApiHealth()"
-                [disabled]="apiHealth() === 'loading'">
-                {{ apiHealth() === 'loading' ? 'Checking…' : 'Check now' }}
+              <button class="health-refresh icon-only-button" type="button" (click)="loadApiHealth()"
+                [disabled]="apiHealth() === 'loading'"
+                [attr.aria-label]="apiHealth() === 'loading' ? 'Checking API connectivity' : 'Check API connectivity'"
+                title="Check API connectivity">
+                <span class="menu-icon button-icon" data-icon="refresh"
+                  [class.spinning]="apiHealth() === 'loading'" aria-hidden="true"></span>
               </button>
             </div>
             <button class="inline-action" type="button" (click)="selectTab('security')">Review security <span aria-hidden="true">→</span></button>
@@ -141,7 +144,10 @@
                 <p>Update the details used to identify your account.</p>
               </div>
               @if (!editingProfile()) {
-                <button class="refresh-button" type="button" (click)="editProfile()">Edit details</button>
+                <button class="refresh-button icon-only-button" type="button" (click)="editProfile()"
+                  aria-label="Edit profile details" title="Edit profile details">
+                  <span class="menu-icon button-icon" data-icon="edit" aria-hidden="true"></span>
+                </button>
               }
             </div>
             @if (editingProfile()) {
@@ -187,7 +193,10 @@
                   <p>Shared platform contact details. Changes apply across the console.</p>
                 </div>
                 @if (canEditCompany() && !companyEditing()) {
-                  <button class="refresh-button" type="button" (click)="editCompanyProfile()">Edit company details</button>
+                  <button class="refresh-button icon-only-button" type="button" (click)="editCompanyProfile()"
+                    aria-label="Edit company details" title="Edit company details">
+                    <span class="menu-icon button-icon" data-icon="edit" aria-hidden="true"></span>
+                  </button>
                 }
               </div>
               @if (companyLoading()) {
@@ -317,8 +326,12 @@
             </div>
             <div class="activity-actions">
               <a class="security-link" routerLink="/modules/activity">Full activity log <span aria-hidden="true">→</span></a>
-              <button class="refresh-button" type="button" (click)="loadActivity(true)" [disabled]="activityLoading()">
-                {{ activityLoading() ? 'Refreshing…' : 'Refresh' }}
+              <button class="refresh-button icon-only-button" type="button" (click)="loadActivity(true)"
+                [disabled]="activityLoading()"
+                [attr.aria-label]="activityLoading() ? 'Refreshing account activity' : 'Refresh account activity'"
+                title="Refresh account activity">
+                <span class="menu-icon button-icon" data-icon="refresh"
+                  [class.spinning]="activityLoading()" aria-hidden="true"></span>
               </button>
             </div>
           </div>

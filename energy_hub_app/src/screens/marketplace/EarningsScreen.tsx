@@ -25,6 +25,15 @@ type EarningsSummary = {
   counts?: { total?: number; pending?: number; paid?: number };
 };
 
+type PartnerDispute = {
+  id: string;
+  jobId: string;
+  category: string;
+  status: string;
+  escrowStatus: string;
+  verdict: string | null;
+};
+
 const money = (value: number) => `₹${Math.round(value).toLocaleString('en-IN')}`;
 
 const isWithinDays = (dateValue: string | undefined, days: number, now: number) => {
@@ -48,12 +57,21 @@ export const EarningsScreen: React.FC<{ navigation: any }> = () => {
   const [tab, setTab] = useState<'service' | 'delivery'>('service');
   const [earnings, setEarnings] = useState<Earning[]>([]);
   const [summary, setSummary] = useState<EarningsSummary>({});
+  const [disputeCases, setDisputeCases] = useState<PartnerDispute[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [disputeError, setDisputeError] = useState('');
 
   const load = async () => {
     setLoading(true);
     setError('');
+    setDisputeError('');
+    void Promise.resolve()
+      .then(() => apiService.listDisputes())
+      .then((response) => setDisputeCases(response.data || []))
+      .catch((loadError: any) => {
+        setDisputeError(loadError.response?.data?.message || 'Could not load dispute cases.');
+      });
     try {
       const [summaryResponse, earningsResponse] = await Promise.all([
         apiService.getEarningsSummary(),
@@ -113,6 +131,12 @@ export const EarningsScreen: React.FC<{ navigation: any }> = () => {
             <Text style={styles.retry}>Tap to retry</Text>
           </TouchableOpacity>
         ) : null}
+        {disputeError ? (
+          <TouchableOpacity onPress={load} style={styles.errorCard} accessibilityRole="button">
+            <Text style={styles.error}>{disputeError}</Text>
+            <Text style={styles.retry}>Tap to retry</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {supportsDelivery ? (
           <View style={styles.tabBar}>
@@ -134,6 +158,31 @@ export const EarningsScreen: React.FC<{ navigation: any }> = () => {
             </View>
           ))}
         </View>
+
+        {disputeCases.length ? (
+          <>
+            <Text style={styles.sectionTitle}>DISPUTE CASES</Text>
+            <View style={styles.listCard}>
+              {disputeCases.map((item, index) => (
+                <View key={item.id} style={[styles.listRow, index === disputeCases.length - 1 && styles.lastRow]}>
+                  <View style={styles.listCopy}>
+                    <Text style={styles.listTitle}>{item.id} · {item.category}</Text>
+                    <Text style={styles.listSub}>
+                      {item.jobId ? `Job #${item.jobId}` : 'Job'}
+                      {item.status === 'resolved' ? ` · ${item.verdict || 'Verdict recorded'}` : ' · Review in progress'}
+                    </Text>
+                  </View>
+                  <View style={item.escrowStatus === 'RELEASED' ? styles.paidPill : styles.holdPill}>
+                    <Text style={item.escrowStatus === 'RELEASED' ? styles.paidText : styles.holdText}>
+                      {item.escrowStatus === 'RELEASED' ? 'Released'
+                        : item.escrowStatus === 'PAID_BEFORE_CASE' ? 'Previously paid' : 'Held'}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
 
         <Text style={styles.sectionTitle}>{tab === 'delivery' ? 'RECENT DELIVERIES' : `RECENT ${workLabel.toUpperCase()} PAYOUTS`}</Text>
         <View style={styles.listCard}>
@@ -210,6 +259,8 @@ const build_styles = () => StyleSheet.create({
   listAmount: { color: theme.colors.successDark, fontSize: 13, fontWeight: '800' },
   paidPill: { backgroundColor: theme.colors.successLight, borderRadius: theme.borderRadius.pill, paddingHorizontal: 9, paddingVertical: 5 },
   paidText: { color: theme.colors.successDark, fontSize: 11, fontWeight: '800' },
+  holdPill: { backgroundColor: theme.colors.warningLight, borderRadius: theme.borderRadius.pill, paddingHorizontal: 9, paddingVertical: 5 },
+  holdText: { color: theme.colors.warningDark, fontSize: 11, fontWeight: '800' },
   empty: { paddingVertical: theme.spacing.lg, alignItems: 'center' },
   emptyTitle: { color: theme.colors.mainText, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   emptyCopy: { color: theme.colors.secondaryText, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },

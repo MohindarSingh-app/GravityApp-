@@ -3,6 +3,7 @@ const repair = require('../../services/energy_service/customer/repair.service');
 const project = require('../../services/energy_service/customer/project.service');
 const services = require('../../services/energy_service/customer/service.service');
 const attachments = require('../../services/energy_service/customer/attachment.service');
+const disputes = require('../../services/energy_provider/disputesService');
 const { sendSuccess } = require('../../utils/energy_service/response');
 
 async function listAmcContracts(req, res) {
@@ -197,6 +198,14 @@ async function serviceRequestHistory(req, res) {
   sendSuccess(res, await services.requestHistory(req.user, req.params.id));
 }
 
+async function listDisputeCases(req, res) {
+  sendSuccess(res, await disputes.listCustomerCases(req.user));
+}
+
+async function raiseDisputeCase(req, res) {
+  sendSuccess(res, await disputes.raiseCustomerCase(req.user, req.body), 201, 'Dispute case submitted.');
+}
+
 async function createAttachment(req, res) {
   const result = await attachments.register(req.user, req.body, req);
   sendSuccess(res, result, 201, result.attachment.contentUrl ? 'Attachment uploaded and saved.' : 'Attachment reference saved.');
@@ -266,6 +275,8 @@ module.exports = {
   cancelServiceRequest,
   setServiceStatus,
   serviceRequestHistory,
+  listDisputeCases,
+  raiseDisputeCase,
   createAttachment,
   listAttachments,
   getAttachmentContent,

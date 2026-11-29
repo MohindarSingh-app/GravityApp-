@@ -3,8 +3,9 @@
     <h1>Activity Log</h1>
     <p>Server-recorded sign-ins, account updates, and permission changes.</p>
   </div>
-  <button class="refresh-button" type="button" (click)="load()" [disabled]="loading()">
-    {{ loading() ? 'Refreshing…' : 'Refresh' }}
+  <button class="refresh-button icon-only-button" type="button" (click)="load()" [disabled]="loading()"
+    [attr.aria-label]="loading() ? 'Refreshing activity log' : 'Refresh activity log'" title="Refresh activity log">
+    <span class="menu-icon button-icon" data-icon="refresh" [class.spinning]="loading()" aria-hidden="true"></span>
   </button>
 </section>
 

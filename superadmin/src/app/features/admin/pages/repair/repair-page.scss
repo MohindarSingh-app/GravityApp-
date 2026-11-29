@@ -77,19 +77,90 @@
 }
 
 .repair-queue { min-width: 0; margin: 0; overflow: hidden; }
-.repair-queue-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px 14px 10px; }
+.repair-queue-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 16px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-1) 8%, var(--border));
+  background: linear-gradient(145deg, rgba(var(--theme-1-rgb), .05), var(--surface) 74%);
+}
 .repair-queue-heading > div:first-child { min-width: 0; }
-.repair-queue-heading h2 { margin: 3px 0; color: var(--t); font-size: 14px; }
-.repair-queue-heading p { margin: 0; color: var(--t-2); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.repair-queue-heading h2 {
+  margin: 3px 0 2px;
+  color: var(--t);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.repair-queue-heading p { margin: 0; color: var(--t-2); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .repair-queue-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
-.repair-view-toggle { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
-.repair-view-toggle button { padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--t-2); font: inherit; font-size: 9px; cursor: pointer; }
-.repair-view-toggle button.active { background: var(--theme-1); color: var(--theme-1-text); }
-.repair-filter-pills { display: flex; gap: 6px; padding: 0 14px 10px; overflow-x: auto; scrollbar-width: thin; }
-.repair-filter-pills button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; min-height: 27px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--t-2); font: inherit; font-size: 9px; cursor: pointer; }
-.repair-filter-pills button.active { border-color: rgba(var(--theme-1-rgb), .45); background: rgba(var(--theme-1-rgb), .1); color: var(--theme-1); }
-.repair-filter-pills button span { color: inherit; font-weight: 800; }
-.repair-filter-pills button.repair-chart-filter { border-color: rgba(220, 38, 38, .3); background: rgba(220, 38, 38, .08); color: #dc2626; }
+.repair-view-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .04);
+}
+.repair-view-toggle button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t-2);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+.repair-view-toggle button.active { background: var(--theme-1); color: var(--theme-1-text); box-shadow: 0 1px 3px rgba(var(--theme-1-rgb), .35); }
+.repair-filter-pills { display: flex; gap: 6px; padding: 10px 16px; overflow-x: auto; scrollbar-width: thin; }
+.repair-filter-pills button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--t-2);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, color .16s ease, transform .16s ease;
+}
+.repair-filter-pills button:hover { border-color: rgba(var(--theme-1-rgb), .4); color: var(--theme-1); }
+.repair-filter-pills button.active {
+  border-color: rgba(var(--theme-1-rgb), .45);
+  background: rgba(var(--theme-1-rgb), .1);
+  color: var(--theme-1);
+  box-shadow: 0 1px 4px rgba(var(--theme-1-rgb), .16);
+}
+.repair-filter-pills button span {
+  min-width: 16px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(var(--theme-1-rgb), .12);
+  color: var(--theme-1);
+  font-weight: 800;
+  font-size: 8px;
+  text-align: center;
+}
+.repair-filter-pills button.repair-chart-filter {
+  border-color: rgba(220, 38, 38, .3);
+  background: rgba(220, 38, 38, .08);
+  color: #dc2626;
+  font-weight: 700;
+}
+.repair-filter-pills button.repair-chart-filter span { background: rgba(220, 38, 38, .14); color: #dc2626; }
 .repair-bulk-toolbar {
   display: flex;
   align-items: center;
@@ -182,7 +253,7 @@
 
 .repair-drawer {
   display: flex;
-  width: min(620px, 100%);
+  width: min(462px, 100%);
   height: 100dvh;
   flex-direction: column;
   border-left: 1px solid var(--border);
@@ -200,9 +271,23 @@
   border-bottom: 1px solid var(--border);
   background: linear-gradient(145deg, rgba(var(--theme-1-rgb), .08), var(--surface) 74%);
 
-  h2 { margin: 4px 0 2px; color: var(--t); font-size: 18px; }
+  h2 { margin: 4px 0 2px; color: var(--t); font-size: 18px; letter-spacing: -0.02em; }
   p { margin: 0; color: var(--t-2); font-size: 10px; }
-  button { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--t-2); font-size: 20px; cursor: pointer; }
+  button {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--t-2);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    transition: border-color .16s ease, color .16s ease;
+
+    &:hover { border-color: rgba(var(--theme-accent-1-rgb), .4); color: var(--theme-accent-1); }
+  }
 }
 
 .repair-drawer-content {

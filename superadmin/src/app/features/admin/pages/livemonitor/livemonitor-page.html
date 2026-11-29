@@ -14,9 +14,12 @@
         <span class="monitor-source-badge monitor-source-error">Database unavailable</span>
       }
       <span class="last-sync-label">Last synced {{ elapsedSince(ops.jobsLastSyncedAt()) }} ago</span>
-      <button type="button" class="monitor-refresh-button" (click)="refreshLiveJobs()"
-        [disabled]="isRefreshingJobs()" aria-label="Refresh live jobs">
-        {{ isRefreshingJobs() ? 'Refreshing…' : 'Refresh' }}
+      <button type="button" class="monitor-refresh-button icon-only-button" (click)="refreshLiveJobs()"
+        [disabled]="isRefreshingJobs()"
+        [attr.aria-label]="isRefreshingJobs() ? 'Refreshing live jobs' : 'Refresh live jobs'"
+        title="Refresh live jobs">
+        <span class="menu-icon button-icon" data-icon="refresh"
+          [class.spinning]="isRefreshingJobs()" aria-hidden="true"></span>
       </button>
       <button type="button" class="monitor-auto-refresh" [attr.aria-pressed]="autoRefresh()"
         (click)="toggleAutoRefresh()">
@@ -357,9 +360,15 @@
       <footer class="live-jobs-pagination">
         <span>Showing {{ filteredJobs().length ? (currentJobPage() - 1) * 20 + 1 : 0 }}–{{ visibleRangeEnd() }} of {{ filteredJobs().length }}</span>
         <div>
-          <button type="button" (click)="previousJobPage()" [disabled]="currentJobPage() <= 1">Previous</button>
+          <button type="button" class="icon-only-button" (click)="previousJobPage()"
+            [disabled]="currentJobPage() <= 1" aria-label="Previous jobs page" title="Previous jobs page">
+            <span class="menu-icon button-icon" data-icon="chevron-left" aria-hidden="true"></span>
+          </button>
           <span>Page {{ currentJobPage() }} of {{ jobPageCount() }}</span>
-          <button type="button" (click)="nextJobPage()" [disabled]="currentJobPage() >= jobPageCount()">Next</button>
+          <button type="button" class="icon-only-button" (click)="nextJobPage()"
+            [disabled]="currentJobPage() >= jobPageCount()" aria-label="Next jobs page" title="Next jobs page">
+            <span class="menu-icon button-icon" data-icon="chevron-right" aria-hidden="true"></span>
+          </button>
         </div>
       </footer>
       <p class="table-footnote">Job status is based on the shared database queue: overdue SLA → breached, then unassigned, otherwise in progress.</p>
@@ -502,7 +511,12 @@
         @if (trackingError()) {
           <div class="monitor-error" role="alert">
             {{ trackingError() }}
-            <button type="button" class="live-profile-retry" (click)="refreshPartnerProfile()">Retry</button>
+            <button type="button" class="live-profile-retry icon-only-button" (click)="refreshPartnerProfile()"
+              [attr.aria-label]="trackingLoading() ? 'Retrying partner profile' : 'Retry partner profile'"
+              title="Retry partner profile">
+              <span class="menu-icon button-icon" data-icon="refresh"
+                [class.spinning]="trackingLoading()" aria-hidden="true"></span>
+            </button>
           </div>
         }
         @if (trackingLoading() && !trackingDetails()) {
@@ -611,7 +625,13 @@
       <footer class="live-profile-footer">
         <span>Access is audited. Profile refreshes every 30 seconds while this window is open.</span>
         <span>{{ trackingLoading() ? 'Refreshing…' : 'Last refreshed ' + formatDate(trackingRefreshedAt()) }}</span>
-        <button type="button" class="live-profile-retry" [disabled]="trackingLoading()" (click)="refreshPartnerProfile()">Refresh now</button>
+        <button type="button" class="live-profile-retry icon-only-button" [disabled]="trackingLoading()"
+          (click)="refreshPartnerProfile()"
+          [attr.aria-label]="trackingLoading() ? 'Refreshing partner profile' : 'Refresh partner profile'"
+          title="Refresh partner profile">
+          <span class="menu-icon button-icon" data-icon="refresh"
+            [class.spinning]="trackingLoading()" aria-hidden="true"></span>
+        </button>
       </footer>
     </section>
   </div>

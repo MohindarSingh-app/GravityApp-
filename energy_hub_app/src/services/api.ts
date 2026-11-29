@@ -429,6 +429,21 @@ export class ApiService {
     return response.data;
   }
 
+  async listDisputes() {
+    const response = await this.client.get('/marketplace/disputes');
+    return response.data;
+  }
+
+  async raiseDispute(data: {
+    jobId: number | string;
+    category: 'quality' | 'delay' | 'payment' | 'damage' | 'safety' | 'communication' | 'other';
+    description: string;
+    amount?: number;
+  }) {
+    const response = await this.client.post('/marketplace/disputes', data);
+    return response.data;
+  }
+
   async listNotifications() {
     const response = await this.client.get('/marketplace/notifications');
     return response.data;

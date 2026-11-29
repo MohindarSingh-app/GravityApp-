@@ -17,6 +17,9 @@ router.use((_req, res, next) => {
 
 router.use(requireAuth);
 
+router.get('/disputes', asyncHandler(customer.listDisputeCases));
+router.post('/disputes', validate(schemas.createDisputeCaseSchema), asyncHandler(customer.raiseDisputeCase));
+
 router.post('/attachments', requireAccess('customer.amc.write'), attachmentJson, validate(schemas.createAttachmentSchema), asyncHandler(customer.createAttachment));
 router.get('/attachments', requireAccess('customer.amc.read'), validate(schemas.attachmentListQuery), asyncHandler(customer.listAttachments));
 router.get('/attachments/:id/content', requireAccess('customer.amc.read'), validate(schemas.idParam), asyncHandler(customer.getAttachmentContent));

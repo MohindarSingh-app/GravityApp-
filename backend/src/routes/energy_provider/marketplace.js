@@ -18,6 +18,8 @@ const {
   markEarningPaid,
   listNotifications,
   markNotificationRead,
+  listDisputes,
+  raiseDispute,
 } = require('../../controllers/energy_provider/marketplaceController');
 
 router.use(authenticate, requireApprovedPartner);
@@ -41,6 +43,10 @@ router.get('/earnings/summary', earningsSummary);
 router.get('/earnings', listEarnings);
 router.get('/earnings/:id', getEarning);
 router.post('/earnings/:id/paid', markEarningPaid);
+
+// Disputes
+router.get('/disputes', listDisputes);
+router.post('/disputes', raiseDispute);
 
 // Notifications
 router.get('/notifications', listNotifications);

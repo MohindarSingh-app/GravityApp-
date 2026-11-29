@@ -1,42 +1,293 @@
-<section class="page-head">
-  <div>
-    <h1>Disputes</h1>
-    <p>Customer & partner disputes — investigate and resolve.</p>
-  </div>
-</section>
+<main class="disputes-page">
+  <section class="page-head disputes-heading">
+    <div>
+      <span class="disputes-eyebrow">OPERATIONS · CASE MANAGEMENT</span>
+      <h1>Disputes &amp; Resolution</h1>
+      <p>Review job evidence, protect payout holds, and record auditable settlement instructions.</p>
+    </div>
+    <nav class="disputes-links" aria-label="Related operations">
+      <a routerLink="/jobs">Jobs</a>
+      <a routerLink="/livemonitor">Live Monitor</a>
+      <a routerLink="/finance">Finance</a>
+      <a routerLink="/invoices">Invoices</a>
+      <a routerLink="/inventory">Inventory</a>
+      <a routerLink="/verification">Verification</a>
+      <a routerLink="/modules/activity">Activity log</a>
+    </nav>
+  </section>
 
-@if (ops.sourceStatus('disputes') === 'not-connected') {
-<div class="panel">
-  <div class="panel-body empty-state">No disputes database table or API is connected. No sample disputes are shown.</div>
-</div>
-} @else {
-<div class="tabs">
-  <button type="button" class="tab" [class.active]="activeFilter === 'all'" (click)="setFilter('all')">All <span class="count">{{ count('all') }}</span></button>
-  <button type="button" class="tab" [class.active]="activeFilter === 'open'" (click)="setFilter('open')">Open <span class="count">{{ count('open') }}</span></button>
-  <button type="button" class="tab" [class.active]="activeFilter === 'investigating'" (click)="setFilter('investigating')">Investigating <span class="count">{{ count('investigating') }}</span></button>
-  <button type="button" class="tab" [class.active]="activeFilter === 'resolved'" (click)="setFilter('resolved')">Resolved <span class="count">{{ count('resolved') }}</span></button>
-</div>
-<div class="card-list">
-  @for (d of filtered(); track d.id) {
-  <div class="op-card">
-    <div class="oc-icon">⚠</div>
-    <div class="oc-main">
-      <strong>{{ d.reason }}</strong>
-      <small>{{ d.id }} · Job {{ d.job }} · Partner: {{ d.partner }} · ₹{{ d.amount.toLocaleString('en-IN') }} · {{
-        d.openedAt }}</small>
-    </div>
-    <div class="oc-actions">
-      <span class="status-pill" [class]="statusClass(d.status)">{{ d.status }}</span>
-      @if (d.status !== 'resolved') {
-      <button class="btn sm" (click)="ops.resolveDispute(d.id, 'investigating')">Investigate</button>
-      <button class="btn sm primary" (click)="ops.resolveDispute(d.id, 'resolved')">Resolve</button>
-      }
-    </div>
-  </div>
-  } @empty {
-  <div class="panel">
-    <div class="panel-body empty-state">No disputes in this filter.</div>
-  </div>
+  @if (ops.loadErrors()['disputes']) {
+    <p class="disputes-alert" role="alert">{{ ops.loadErrors()['disputes'] }}</p>
   }
-</div>
-}
+
+  <section class="disputes-kpis" aria-label="Dispute metrics">
+    <article class="disputes-kpi">
+      <span class="kpi-symbol kpi-red">OPEN</span>
+      <div><strong>{{ metrics()?.openCases ?? 0 }}</strong><span>Open / escalated cases</span></div>
+      <small>{{ metrics()?.escalatedCases ?? 0 }} require escalation</small>
+    </article>
+    <article class="disputes-kpi">
+      <span class="kpi-symbol kpi-amber">HOLD</span>
+      <div><strong>{{ (metrics()?.escrowHeld ?? 0) | currency:'INR':'symbol-narrow':'1.0-0' }}</strong><span>Real payout holds</span></div>
+      <small>Demo cases are excluded from monetary exposure</small>
+    </article>
+    <article class="disputes-kpi">
+      <span class="kpi-symbol kpi-violet">SLA</span>
+      <div><strong>{{ metrics()?.averageResolutionHours === null || metrics()?.averageResolutionHours === undefined ? '—' : (metrics()?.averageResolutionHours + 'h') }}</strong><span>Average resolution time</span></div>
+      <small>Resolved real cases only</small>
+    </article>
+    <article class="disputes-kpi">
+      <span class="kpi-symbol kpi-green">JOB</span>
+      <div><strong>{{ metrics()?.disputeFreeJobRate === null || metrics()?.disputeFreeJobRate === undefined ? '—' : (metrics()?.disputeFreeJobRate + '%') }}</strong><span>Dispute-free job rate</span></div>
+      <small>{{ metrics()?.demoCases ?? 0 }} clearly marked demo cases</small>
+    </article>
+  </section>
+
+  <section class="disputes-analytics" aria-label="Dispute analytics">
+    <article class="panel disputes-chart causes-chart">
+      <header><span>ROOT CAUSES</span><h2>Why cases are raised</h2></header>
+      <div class="cause-list">
+        @for (point of charts()?.rootCauses ?? []; track point.label) {
+          <div class="cause-row">
+            <div class="cause-label"><span>{{ point.label }}</span><b>{{ point.value }}</b></div>
+            <div class="bar-track"><i [style.width.%]="chartWidth(point.value, (charts()?.rootCauses ?? []).map(item => item.value))"></i></div>
+          </div>
+        } @empty { <p class="chart-empty">No case data yet.</p> }
+      </div>
+    </article>
+
+    <article class="panel disputes-chart origins-chart">
+      <header><span>ORIGIN / MODULE</span><h2>Where cases start</h2></header>
+      @if (charts()?.origins?.length) {
+        <div class="origin-visual">
+          <div class="origin-donut" role="img" aria-label="Disputes by originating module" [style.background]="originGradient()">
+            <div><strong>{{ originTotal() }}</strong><span>cases</span></div>
+          </div>
+          <ul class="origin-legend">
+            @for (point of charts()?.origins ?? []; track point.label; let index = $index) {
+              <li><i [style.background]="chartColor(index)"></i><span>{{ point.label.replace('_', ' ') }}</span><b>{{ point.value }}</b></li>
+            }
+          </ul>
+        </div>
+      } @else { <p class="chart-empty">No case data yet.</p> }
+    </article>
+
+    <article class="panel disputes-chart outcomes-chart">
+      <header><span>VERDICT SPLIT</span><h2>Recorded outcomes</h2></header>
+      @if (charts()?.outcomes?.length) {
+        <div class="outcome-summary"><strong>{{ outcomeTotal() }}</strong><span>resolved cases</span></div>
+        <div class="outcome-stack" role="img" aria-label="Share of recorded dispute verdicts">
+          @for (point of charts()?.outcomes ?? []; track point.label; let index = $index) {
+            <i [style.width.%]="shareWidth(point.value, (charts()?.outcomes ?? []).map(item => item.value))" [style.background]="chartColor(index)"></i>
+          }
+        </div>
+        <div class="outcome-legend">
+          @for (point of charts()?.outcomes ?? []; track point.label; let index = $index) {
+            <div><span><i [style.background]="chartColor(index)"></i>{{ point.label }}</span><strong>{{ point.value }}</strong></div>
+          }
+        </div>
+      } @else { <p class="chart-empty">No verdicts recorded.</p> }
+    </article>
+
+    <article class="panel disputes-chart aging-chart">
+      <header><span>SLA AGING</span><h2>Unresolved case age</h2></header>
+      @if (charts()?.slaAging?.length) {
+        <div class="aging-plot">
+          @for (point of charts()?.slaAging ?? []; track point.label) {
+            <div class="aging-column">
+              <strong>{{ point.value }}</strong>
+              <div class="aging-track"><i [style.height.%]="chartHeight(point.value, (charts()?.slaAging ?? []).map(item => item.value))"></i></div>
+              <span>{{ point.label }}</span>
+            </div>
+          }
+        </div>
+      } @else { <p class="chart-empty">No open cases.</p> }
+    </article>
+
+    <article class="panel disputes-chart trend-chart">
+      <header><span>WEEKLY TREND</span><h2>Raised vs. closed</h2></header>
+      @if (charts()?.weekly?.length) {
+        <div class="trend-plot">
+          @for (point of charts()?.weekly ?? []; track point.label) {
+            <div class="trend-week">
+              <div class="trend-values"><span>{{ point.raised }}</span><span>{{ point.closed }}</span></div>
+              <div class="trend-bars">
+                <i class="bar-raised" [style.height.%]="weeklyBarHeight(point.raised, charts()?.weekly ?? [])"></i>
+                <i class="bar-closed" [style.height.%]="weeklyBarHeight(point.closed, charts()?.weekly ?? [])"></i>
+              </div>
+              <span class="trend-label">{{ point.label }}</span>
+            </div>
+          }
+        </div>
+        <div class="chart-legend"><span><i class="legend-raised"></i>Raised</span><span><i class="legend-closed"></i>Closed</span></div>
+      } @else { <p class="chart-empty">No weekly data.</p> }
+    </article>
+
+    <article class="panel disputes-chart partner-chart">
+      <header><span>PARTNER FREQUENCY</span><h2>Confirmed partner-fault cases</h2></header>
+      <div class="partner-rank-list">
+        @for (point of charts()?.partnerFrequency ?? []; track point.label; let index = $index) {
+          <div class="partner-rank">
+            <span class="partner-rank-number">{{ (index + 1).toString().padStart(2, '0') }}</span>
+            <div class="partner-rank-copy"><strong>{{ point.label }}</strong><small>Confirmed partner-fault cases</small></div>
+            <b>{{ point.value }}</b>
+          </div>
+        } @empty { <p class="chart-empty">No confirmed cases.</p> }
+      </div>
+    </article>
+  </section>
+
+  <section class="panel disputes-workspace">
+    <div class="case-register">
+      <header class="register-heading">
+        <div>
+          <span class="disputes-eyebrow">CASE REGISTER</span>
+          <h2>Dispute queue</h2>
+          <p>Search, filter, and select a case to open its evidence dossier.</p>
+        </div>
+        <span class="queue-count">{{ filtered().length }} shown <i></i> {{ count('all') }} total</span>
+      </header>
+      <div class="register-tools">
+        <label class="queue-search">
+          <span class="sr-only">Search dispute cases</span>
+          <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Search case, job, partner…" />
+        </label>
+        <div class="queue-filters" role="group" aria-label="Filter disputes">
+          @for (filter of ['all', 'open', 'investigating', 'escalated', 'resolved']; track filter) {
+            <button type="button" [class.active]="activeFilter() === filter" (click)="setFilter($any(filter))">
+              {{ filter === 'all' ? 'All' : filter }} <span>{{ count($any(filter)) }}</span>
+            </button>
+          }
+        </div>
+      </div>
+      <div class="case-register-scroll">
+        <div class="case-register-head" aria-hidden="true">
+          <span>CASE</span><span>JOB / PARTNER / CAUSE</span><span>STATUS</span><span>AMOUNT</span><span></span>
+        </div>
+        @for (item of filtered(); track item.id) {
+          <button type="button" class="case-register-row" [class.selected]="selectedCase()?.id === item.id" [attr.aria-pressed]="selectedCase()?.id === item.id" (click)="select(item)">
+            <span class="case-register-id"><strong>{{ item.id }}</strong>@if (item.demo) { <i class="demo-badge">DEMO</i> }</span>
+            <span class="case-register-context">
+              <span><small>JOB</small><strong>{{ item.job }}</strong></span>
+              <span><small>PARTNER</small><strong>{{ item.partner }}</strong></span>
+              <span><small>CAUSE</small><strong>{{ item.reason }}</strong></span>
+            </span>
+            <span class="status-pill" [class]="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
+            <strong class="case-register-amount">{{ item.amount | currency:'INR':'symbol-narrow':'1.0-0' }}</strong>
+            <span class="case-register-arrow" aria-hidden="true">›</span>
+          </button>
+        } @empty {
+          <div class="queue-empty">No cases match this filter.</div>
+        }
+      </div>
+    </div>
+
+    <section class="case-dossier" aria-label="Selected dispute case details">
+      @if (selectedCase(); as item) {
+        <header class="dossier-heading">
+          <div><span class="disputes-eyebrow">{{ item.source.replace('_', ' ') }} · {{ item.raisedBy }}</span><h2>Evidence dossier <small>{{ item.id }}</small></h2></div>
+          <span class="status-pill" [class]="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
+        </header>
+        @if (item.demo) { <p class="demo-notice">Synthetic demo case. It does not hold a real payout or affect partner trust.</p> }
+        <div class="dossier-facts">
+          <div><span>JOB</span><strong>{{ item.job }}</strong></div>
+          <div><span>PARTNER</span><strong>{{ item.partner }}</strong></div>
+          <div><span>CUSTOMER</span><strong>{{ item.customer }}</strong></div>
+          <div><span>DISPUTED AMOUNT</span><strong>{{ item.amount | currency:'INR':'symbol-narrow':'1.0-0' }}</strong></div>
+          <div><span>PAYOUT STATE</span><strong>{{ escrowLabel(item.escrowStatus) }}</strong></div>
+          <div><span>INVOICE REFERENCE</span><strong>{{ item.invoiceRef || 'Not linked' }}</strong></div>
+        </div>
+        <div class="dossier-body">
+          <div class="dossier-evidence">
+            <section class="statement-card">
+              <span class="disputes-eyebrow">CASE STATEMENT</span>
+              <p>{{ item.description }}</p>
+            </section>
+            <section class="evidence-grid" aria-label="Linked job evidence">
+              <article><span>JOB PHOTOS</span><strong>{{ item.photoCount }}</strong><small>Photo records</small></article>
+              <article><span>LATEST GPS</span><strong>{{ item.gpsEventCount }}</strong><small>Timestamp records</small></article>
+              <article><span>ACTIVITY</span><strong>{{ item.stageEventCount }}</strong><small>Job stage records</small></article>
+            </section>
+            <p class="evidence-note">Evidence is linked from Jobs and Live Monitor. Raw GPS coordinates and OTPs are not displayed.</p>
+            @if (item.evidence.length) {
+              <section class="detail-block">
+                <h3>Submitted evidence</h3>
+                @for (evidence of item.evidence; track $index) {
+                  <p class="evidence-entry"><strong>{{ evidence.type.replace('_', ' ') }}</strong><span>{{ evidence.fileName || evidence.note || evidence.sourceId || 'Evidence record' }}</span></p>
+                }
+              </section>
+            }
+            @if (item.jobPhotos.length) {
+              <section class="detail-block">
+                <h3>Linked job photos</h3>
+                @for (photo of item.jobPhotos; track $index) {
+                  <p class="evidence-entry"><strong>{{ photo.type.replace('_', ' ') }}</strong><span>{{ photo.fileName || 'Photo evidence' }} · {{ photo.at | date:'medium' }}</span></p>
+                }
+              </section>
+            }
+            @if (item.jobActivity.length) {
+              <section class="detail-block">
+                <h3>Job activity history</h3>
+                @for (activity of item.jobActivity; track $index) {
+                  <p class="evidence-entry"><strong>{{ activity.fromStage || 'Created' }} → {{ activity.toStage || 'Updated' }}</strong><span>{{ activity.at | date:'medium' }}</span></p>
+                }
+              </section>
+            }
+            @if (item.timeline.length) {
+              <section class="detail-block">
+                <h3>Audit timeline</h3>
+                <ol class="timeline-list">
+                  @for (event of item.timeline; track $index) {
+                    <li><strong>{{ event.type.replace('_', ' ') }}</strong><span>{{ event.actor }} · {{ event.at | date:'medium' }}</span></li>
+                  }
+                </ol>
+              </section>
+            }
+          </div>
+          <aside class="dossier-resolution">
+            @if (auth.canAccess('disputes', 'edit') && item.status !== 'resolved') {
+              <section class="detail-actions">
+                <span class="disputes-eyebrow">RESOLUTION DESK</span>
+                <h3>Case actions</h3>
+                <div class="action-row">
+                  @if (item.status === 'open' || item.status === 'escalated') {
+                    <button type="button" class="dispute-button" [disabled]="busy()" (click)="updateStatus(item, 'investigating')">Mark investigating</button>
+                  }
+                  @if (item.status !== 'escalated') {
+                    <button type="button" class="dispute-button warning" [disabled]="busy()" (click)="updateStatus(item, 'escalated')">Escalate case</button>
+                  }
+                </div>
+                <label class="decision-label" for="dispute-verdict">Verdict instruction</label>
+                <select id="dispute-verdict" [ngModel]="verdict()" (ngModelChange)="verdict.set($event)">
+                  @for (option of verdictOptions; track option[0]) { <option [value]="option[0]">{{ option[1] }}</option> }
+                </select>
+                <label class="decision-label" for="dispute-note">Decision note</label>
+                <textarea id="dispute-note" [(ngModel)]="decisionNote" rows="3" maxlength="1000" placeholder="Document the evidence and decision rationale"></textarea>
+                <p class="instruction-warning">Verdicts create audited instructions only. No refunds, transfers, or payment-provider actions execute here.</p>
+                <button type="button" class="dispute-button primary" [disabled]="busy() || decisionNote.trim().length < 3" (click)="recordVerdict()">Record verdict &amp; resolve</button>
+              </section>
+            } @else if (item.status === 'resolved') {
+              <section class="detail-block resolution-record">
+                <span class="disputes-eyebrow">DECISION RECORD</span>
+                <h3>Recorded verdict</h3>
+                <strong>{{ resolutionLabel(item.resolutionVerdict) }}</strong>
+                <p>{{ item.resolutionNote || 'No decision note recorded.' }}</p>
+                <small>Instruction recorded only; no external payment action was performed.</small>
+              </section>
+            } @else {
+              <p class="read-only-note">This role can view dispute details but cannot change case status or record verdicts.</p>
+            }
+            @if (actionError()) { <p class="disputes-alert" role="alert">{{ actionError() }}</p> }
+            @if (actionMessage()) { <p class="disputes-success" role="status">{{ actionMessage() }}</p> }
+          </aside>
+        </div>
+      } @else {
+        <div class="dossier-empty">
+          <span class="disputes-eyebrow">EVIDENCE DOSSIER</span>
+          <strong>Select a case from the register</strong>
+          <p>Its statements, linked job evidence, activity, and resolution controls will appear here.</p>
+        </div>
+      }
+    </section>
+  </section>
+</main>

@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import type { AuditEvent, PersistentState, StoredUser } from '../domain/models.js';
-import { createDefaultPermissionMatrixSync, getPAGESsync, getROLES, type PermissionMatrix, type Role } from '../domain/permissions.js';
+import { createDefaultPermissionMatrixSync, getPAGESsync, getROLES, type PermissionMatrix, type Role, type PageKey } from '../domain/permissions.js';
+
+// Bulk upserts via UNNEST keep the write path O(1) round-trips instead of O(N).
 import { isPersistentState, JsonStore } from './json-store.js';
 
 const require = createRequire(import.meta.url);
@@ -15,6 +17,9 @@ const { getPrivateUploadsDir } = require('../../../../config/shared.js') as {
 type Queryable = Pick<Pool, 'query' | 'connect'>;
 
 export class PostgresStore extends JsonStore {
+  private stateCache: PersistentState | null = null;
+  private syncedAuditEventCount = 0;
+
   constructor(filePath: string | undefined, private readonly database: Queryable = pool) {
     super(filePath, join(getPrivateUploadsDir(), 'superadmin-avatars'));
   }
@@ -100,7 +105,12 @@ export class PostgresStore extends JsonStore {
       CREATE INDEX IF NOT EXISTS superadmin_audit_target_idx
       ON superadmin.audit_events (target_type, target_id)
     `);
+    await this.database.query(`
+      CREATE INDEX IF NOT EXISTS superadmin_audit_occurred_idx
+      ON superadmin.audit_events (occurred_at)
+    `);
     await this.importLegacyDatabaseStateIfNeeded();
+    this.syncedAuditEventCount = 0;
     await this.database.query('DROP TABLE IF EXISTS superadmin.console_state');
     await super.initialize(bootstrap);
     const root = await this.database.query(
@@ -150,45 +160,50 @@ export class PostgresStore extends JsonStore {
   }
 
   protected override async readState(): Promise<PersistentState> {
-    const usersResult = await this.database.query<any>(`
-      SELECT id, user_code, name, email, phone, role, disabled,
-             password_salt, password_hash, avatar_file, avatar_content_type,
-             profile_completed_at, permissions_assigned_by_id,
-             permissions_assigned_by_name, permissions_assigned_by_email,
-             created_at, updated_at
-      FROM superadmin.users
-      ORDER BY created_at, id
-    `);
+    if (this.stateCache) return this.stateCache;
+
+    const [usersResult, roleRows, customRows, auditRows, profileRows] = await Promise.all([
+      this.database.query<any>(`
+        SELECT id, user_code, name, email, phone, role, disabled,
+               password_salt, password_hash, avatar_file, avatar_content_type,
+               profile_completed_at, permissions_assigned_by_id,
+               permissions_assigned_by_name, permissions_assigned_by_email,
+               created_at, updated_at
+        FROM superadmin.users
+        ORDER BY created_at, id
+      `),
+      this.database.query<any>(`
+        SELECT role, page, can_view, can_create, can_edit, can_delete
+        FROM superadmin.role_permissions
+      `),
+      this.database.query<any>(`
+        SELECT user_id, page, can_view, can_create, can_edit, can_delete
+        FROM superadmin.user_permissions
+      `),
+      this.database.query<any>(`
+        SELECT id, actor_id, actor_email, action, target_type, target_id, details, occurred_at
+        FROM superadmin.audit_events
+        ORDER BY occurred_at ASC, id ASC
+      `),
+      this.database.query<any>(`
+        SELECT company_name, phone, email, gstin
+        FROM superadmin.company_profile
+        WHERE singleton = 1
+      `),
+    ]);
     if (!usersResult.rows.length) {
       const error = new Error('Superadmin database state is not initialized.') as NodeJS.ErrnoException;
       error.code = 'ENOENT';
       throw error;
     }
 
-    const roleRows = await this.database.query<any>(`
-      SELECT role, page, can_view, can_create, can_edit, can_delete
-      FROM superadmin.role_permissions
-    `);
-    const customRows = await this.database.query<any>(`
-      SELECT user_id, page, can_view, can_create, can_edit, can_delete
-      FROM superadmin.user_permissions
-    `);
-    const auditRows = await this.database.query<any>(`
-      SELECT id, actor_id, actor_email, action, target_type, target_id, details, occurred_at
-      FROM superadmin.audit_events
-      ORDER BY occurred_at ASC, id ASC
-    `);
-    const profileRows = await this.database.query<any>(`
-      SELECT company_name, phone, email, gstin
-      FROM superadmin.company_profile
-      WHERE singleton = 1
-    `);
+    const pageKeys = new Set(getPAGESsync().map((page) => page.key));
 
     const permissions = createDefaultPermissionMatrixSync();
     for (const row of roleRows.rows) {
       if (!getROLES().includes(row.role as Role)) continue;
-      if (!getPAGESsync().some((page) => page.key === row.page)) continue;
-      const key = row.page as string;
+      if (!pageKeys.has(row.page as PageKey)) continue;
+      const key = row.page as PageKey;
       permissions[row.role as Role][key] = {
         view: row.can_view,
         create: row.can_create,
@@ -197,18 +212,28 @@ export class PostgresStore extends JsonStore {
       };
     }
 
-    const users: StoredUser[] = usersResult.rows.map((row) => {
-      const custom: Partial<PermissionMatrix[Role]> = {};
-      for (const permission of customRows.rows.filter((entry) => entry.user_id === row.id)) {
-        if (!getPAGESsync().some((page) => page.key === permission.page)) continue;
-        const key = permission.page as string;
-        custom[key] = {
-          view: permission.can_view,
-          create: permission.can_create,
-          edit: permission.can_edit,
-          delete: permission.can_delete,
-        };
+    const customPermissionsByUser = new Map<string, Partial<PermissionMatrix[Role]>>();
+    for (const permission of customRows.rows as Array<{
+      user_id: string; page: string; can_view: boolean; can_create: boolean;
+      can_edit: boolean; can_delete: boolean;
+    }>) {
+      if (!pageKeys.has(permission.page as PageKey)) continue;
+      let custom = customPermissionsByUser.get(permission.user_id);
+      if (!custom) {
+        custom = {};
+        customPermissionsByUser.set(permission.user_id, custom);
       }
+      const key = permission.page as PageKey;
+      custom[key] = {
+        view: permission.can_view,
+        create: permission.can_create,
+        edit: permission.can_edit,
+        delete: permission.can_delete,
+      };
+    }
+
+    const users: StoredUser[] = (usersResult.rows as Array<Record<string, any>>).map((row) => {
+      const custom = customPermissionsByUser.get(row.id);
       const permissionsAssignedBy = row.permissions_assigned_by_id
         ? {
             id: row.permissions_assigned_by_id,
@@ -232,7 +257,7 @@ export class PostgresStore extends JsonStore {
           ? new Date(row.profile_completed_at).toISOString()
           : null,
         permissionsAssignedBy,
-        permissions: Object.keys(custom).length
+        permissions: custom && Object.keys(custom).length
           ? custom as PermissionMatrix[Role]
           : undefined,
         createdAt: new Date(row.created_at).toISOString(),
@@ -240,7 +265,7 @@ export class PostgresStore extends JsonStore {
       };
     });
 
-    const auditEvents: AuditEvent[] = auditRows.rows.map((row) => ({
+    const auditEvents: AuditEvent[] = (auditRows.rows as Array<Record<string, any>>).map((row) => ({
       id: row.id,
       at: new Date(row.occurred_at).toISOString(),
       actorId: row.actor_id,
@@ -252,7 +277,7 @@ export class PostgresStore extends JsonStore {
     }));
 
     const profile = profileRows.rows[0];
-    return {
+    const state: PersistentState = {
       version: 2,
       users,
       permissions,
@@ -264,6 +289,9 @@ export class PostgresStore extends JsonStore {
         gstin: profile.gstin,
       } : { companyName: '', phone: '', email: '', gstin: '' },
     };
+    this.stateCache = state;
+    this.syncedAuditEventCount = state.auditEvents.length;
+    return state;
   }
 
   protected override async writeState(state: PersistentState): Promise<void> {
@@ -272,8 +300,10 @@ export class PostgresStore extends JsonStore {
       await client.query('BEGIN');
       await this.syncState(client, state);
       await client.query('COMMIT');
+      this.stateCache = state;
     } catch (error) {
       await client.query('ROLLBACK');
+      this.stateCache = null;
       throw error;
     } finally {
       client.release();
@@ -282,16 +312,18 @@ export class PostgresStore extends JsonStore {
 
   protected override async mutate<T>(change: (state: PersistentState) => T): Promise<T> {
     const operation = this.writeQueue.then(async () => {
-      const state = await this.readState();
+      const state = this.stateCache ?? await this.readState();
       const client: PoolClient = await this.database.connect();
       try {
         await client.query('BEGIN');
         const value = change(state);
         await this.syncState(client, state);
         await client.query('COMMIT');
+        this.stateCache = state;
         return value;
       } catch (error) {
         await client.query('ROLLBACK');
+        this.stateCache = null;
         throw error;
       } finally {
         client.release();
@@ -308,7 +340,8 @@ export class PostgresStore extends JsonStore {
        WHERE NOT (id = ANY($1::uuid[]))`,
       [ids],
     );
-    for (const user of state.users) {
+
+    if (ids.length) {
       await client.query(
         `INSERT INTO superadmin.users (
            id, user_code, name, email, phone, role, disabled,
@@ -316,8 +349,12 @@ export class PostgresStore extends JsonStore {
            profile_completed_at, permissions_assigned_by_id,
            permissions_assigned_by_name, permissions_assigned_by_email,
            created_at, updated_at
-         ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+         )
+         SELECT * FROM UNNEST(
+           $1::uuid[], $2::varchar[], $3::varchar[], $4::varchar[], $5::varchar[],
+           $6::varchar[], $7::boolean[], $8::text[], $9::text[], $10::varchar[],
+           $11::varchar[], $12::timestamptz[], $13::uuid[], $14::varchar[], $15::varchar[],
+           $16::timestamptz[], $17::timestamptz[]
          )
          ON CONFLICT (id) DO UPDATE SET
            user_code = EXCLUDED.user_code,
@@ -336,79 +373,122 @@ export class PostgresStore extends JsonStore {
            permissions_assigned_by_email = EXCLUDED.permissions_assigned_by_email,
            updated_at = EXCLUDED.updated_at`,
         [
-          user.id,
-          user.userCode ?? null,
-          user.name,
-          user.email,
-          user.phone ?? null,
-          user.role,
-          user.disabled,
-          user.passwordSalt,
-          user.passwordHash,
-          user.avatarFile ?? null,
-          user.avatarContentType ?? null,
-          user.profileCompletedAt ?? null,
-          user.permissionsAssignedBy?.id ?? null,
-          user.permissionsAssignedBy?.name ?? null,
-          user.permissionsAssignedBy?.email ?? null,
-          user.createdAt,
-          user.updatedAt,
+          ids,
+          state.users.map((user) => user.userCode ?? null),
+          state.users.map((user) => user.name),
+          state.users.map((user) => user.email),
+          state.users.map((user) => user.phone ?? null),
+          state.users.map((user) => user.role),
+          state.users.map((user) => user.disabled),
+          state.users.map((user) => user.passwordSalt),
+          state.users.map((user) => user.passwordHash),
+          state.users.map((user) => user.avatarFile ?? null),
+          state.users.map((user) => user.avatarContentType ?? null),
+          state.users.map((user) => user.profileCompletedAt ?? null),
+          state.users.map((user) => user.permissionsAssignedBy?.id ?? null),
+          state.users.map((user) => user.permissionsAssignedBy?.name ?? null),
+          state.users.map((user) => user.permissionsAssignedBy?.email ?? null),
+          state.users.map((user) => user.createdAt),
+          state.users.map((user) => user.updatedAt),
         ],
       );
-      await client.query('DELETE FROM superadmin.user_permissions WHERE user_id = $1', [user.id]);
-      if (user.permissions) {
-        for (const page of getPAGESsync()) {
-          const permissions = user.permissions[page.key];
-          if (!permissions) continue;
-          await client.query(
-            `INSERT INTO superadmin.user_permissions (
-               user_id, page, can_view, can_create, can_edit, can_delete
-             ) VALUES ($1,$2,$3,$4,$5,$6)
-             ON CONFLICT (user_id, page) DO UPDATE SET
-               can_view = EXCLUDED.can_view,
-               can_create = EXCLUDED.can_create,
-               can_edit = EXCLUDED.can_edit,
-               can_delete = EXCLUDED.can_delete`,
-            [user.id, page.key, permissions.view, permissions.create, permissions.edit, permissions.delete],
-          );
-        }
-      }
     }
 
+    const customPermissionRows: Array<{ userId: string; page: string; view: boolean; create: boolean; edit: boolean; delete: boolean }> = [];
+    for (const user of state.users) {
+      if (!user.permissions) continue;
+      for (const page of getPAGESsync()) {
+        const pageKey = page.key as PageKey;
+        const permissions = user.permissions[pageKey];
+        if (!permissions) continue;
+        customPermissionRows.push({
+          userId: user.id,
+          page: pageKey,
+          view: permissions.view,
+          create: permissions.create,
+          edit: permissions.edit,
+          delete: permissions.delete,
+        });
+      }
+    }
+    await client.query('DELETE FROM superadmin.user_permissions');
+    if (customPermissionRows.length) {
+      await client.query(
+        `INSERT INTO superadmin.user_permissions (
+           user_id, page, can_view, can_create, can_edit, can_delete
+         )
+         SELECT * FROM UNNEST(
+           $1::uuid[], $2::varchar[], $3::boolean[], $4::boolean[], $5::boolean[], $6::boolean[]
+         )
+         ON CONFLICT (user_id, page) DO UPDATE SET
+           can_view = EXCLUDED.can_view,
+           can_create = EXCLUDED.can_create,
+           can_edit = EXCLUDED.can_edit,
+           can_delete = EXCLUDED.can_delete`,
+        [
+          customPermissionRows.map((row) => row.userId),
+          customPermissionRows.map((row) => row.page),
+          customPermissionRows.map((row) => row.view),
+          customPermissionRows.map((row) => row.create),
+          customPermissionRows.map((row) => row.edit),
+          customPermissionRows.map((row) => row.delete),
+        ],
+      );
+    }
+
+    const rolePages: Array<[Role, PageKey]> = [];
     for (const role of getROLES()) {
       for (const page of getPAGESsync()) {
-        const permissions = state.permissions[role][page.key];
-        await client.query(
-          `INSERT INTO superadmin.role_permissions (
-             role, page, can_view, can_create, can_edit, can_delete
-           ) VALUES ($1,$2,$3,$4,$5,$6)
-           ON CONFLICT (role, page) DO UPDATE SET
-             can_view = EXCLUDED.can_view,
-             can_create = EXCLUDED.can_create,
-             can_edit = EXCLUDED.can_edit,
-             can_delete = EXCLUDED.can_delete`,
-          [role, page.key, permissions.view, permissions.create, permissions.edit, permissions.delete],
-        );
+        rolePages.push([role, page.key as PageKey]); // page.key is a plain string in the Page type
       }
     }
+    if (rolePages.length) {
+      await client.query(
+        `INSERT INTO superadmin.role_permissions (
+           role, page, can_view, can_create, can_edit, can_delete
+         )
+         SELECT * FROM UNNEST(
+           $1::varchar[], $2::varchar[], $3::boolean[], $4::boolean[], $5::boolean[], $6::boolean[]
+         )
+         ON CONFLICT (role, page) DO UPDATE SET
+           can_view = EXCLUDED.can_view,
+           can_create = EXCLUDED.can_create,
+           can_edit = EXCLUDED.can_edit,
+           can_delete = EXCLUDED.can_delete`,
+        [
+          rolePages.map(([role]) => role),
+          rolePages.map(([, page]) => page),
+          rolePages.map(([role, page]) => state.permissions[role][page].view),
+          rolePages.map(([role, page]) => state.permissions[role][page].create),
+          rolePages.map(([role, page]) => state.permissions[role][page].edit),
+          rolePages.map(([role, page]) => state.permissions[role][page].delete),
+        ],
+      );
+    }
 
-    for (const event of state.auditEvents) {
+    const newAuditEvents = state.auditEvents.slice(this.syncedAuditEventCount);
+    if (newAuditEvents.length) {
       await client.query(
         `INSERT INTO superadmin.audit_events (
            id, actor_id, actor_email, action, target_type, target_id, details, occurred_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8)
+         )
+         SELECT * FROM UNNEST(
+           $1::uuid[], $2::uuid[], $3::varchar[], $4::varchar[], $5::varchar[],
+           $6::varchar[], $7::jsonb[], $8::timestamptz[]
+         )
          ON CONFLICT (id) DO NOTHING`,
         [
-          event.id,
-          event.actorId,
-          event.actorEmail,
-          event.action,
-          event.targetType,
-          event.targetId,
-          JSON.stringify(event.details),
-          event.at,
+          newAuditEvents.map((event) => event.id),
+          newAuditEvents.map((event) => event.actorId),
+          newAuditEvents.map((event) => event.actorEmail),
+          newAuditEvents.map((event) => event.action),
+          newAuditEvents.map((event) => event.targetType),
+          newAuditEvents.map((event) => event.targetId),
+          newAuditEvents.map((event) => JSON.stringify(event.details)),
+          newAuditEvents.map((event) => event.at),
         ],
       );
+      this.syncedAuditEventCount = state.auditEvents.length;
     }
 
     const profile = state.companyProfile ?? { companyName: '', phone: '', email: '', gstin: '' };

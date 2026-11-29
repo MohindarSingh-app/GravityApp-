@@ -6,6 +6,7 @@
 const SupplierService = require('../../services/energy_provider/supplierService');
 const EarningsService = require('../../services/energy_provider/earningsService');
 const DashboardService = require('../../services/energy_provider/dashboardService');
+const DisputesService = require('../../services/energy_provider/disputesService');
 const { asyncHandler, ok } = require('../../utils/energy_provider/apiError');
 
 // ---- supplier catalogue -------------------------------------------------
@@ -84,6 +85,16 @@ const markEarningPaid = asyncHandler(async (req, res) =>
   ok(res, 'Earning marked as paid', await EarningsService.markPaid(req.user, req.params.id, req.body || {}))
 );
 
+/** GET /api/v1/marketplace/disputes */
+const listDisputes = asyncHandler(async (req, res) =>
+  ok(res, 'Disputes fetched', await DisputesService.listPartnerCases(req.user))
+);
+
+/** POST /api/v1/marketplace/disputes */
+const raiseDispute = asyncHandler(async (req, res) =>
+  ok(res, 'Dispute submitted', await DisputesService.raisePartnerCase(req.user, req.body || {}))
+);
+
 // ---- notifications ------------------------------------------------------
 
 /** GET /api/v1/marketplace/notifications */
@@ -111,6 +122,8 @@ module.exports = {
   earningsSummary,
   getEarning,
   markEarningPaid,
+  listDisputes,
+  raiseDispute,
   listNotifications,
   markNotificationRead,
 };

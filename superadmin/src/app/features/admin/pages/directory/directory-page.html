@@ -7,11 +7,11 @@
       <span>✓ Unique registration IDs</span><span>✓ Service and account insights</span>
     </div>
   </div>
-  <button class="btn primary refresh-button" type="button" (click)="load()" [disabled]="loading()">
+  <button class="btn primary refresh-button icon-only-button" type="button" (click)="load()" [disabled]="loading()"
+    aria-label="Refresh registrations" title="Refresh registrations">
     <svg [class.spinning]="loading()" aria-hidden="true" viewBox="0 0 24 24" fill="none">
       <path d="M20 7v5h-5M4 17v-5h5M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" />
     </svg>
-    {{ loading() ? 'Refreshing…' : 'Refresh list' }}
   </button>
 </section>
 
@@ -114,7 +114,10 @@
   <section class="panel state-panel error-panel" role="alert">
     <span class="state-icon">!</span>
     <div><h2>Registrations could not load</h2><p>{{ error() }}</p></div>
-    <button class="btn primary sm" type="button" (click)="load()">Try again</button>
+    <button class="btn primary sm icon-only-button" type="button" (click)="load()"
+      aria-label="Retry loading registrations" title="Retry loading registrations">
+      <span class="menu-icon button-icon" data-icon="refresh" aria-hidden="true"></span>
+    </button>
   </section>
 }
 
@@ -205,7 +208,10 @@
         <p>{{ registrations().length ? 'Try another search or clear the selected app filter.' : 'Accounts will appear here after they register in a connected app.' }}</p>
       </div>
       @if (registrations().length) {
-        <button class="btn sm clear-filters-button" type="button" (click)="clearFilters()">Clear filters</button>
+        <button class="btn sm clear-filters-button icon-only-button" type="button" (click)="clearFilters()"
+          aria-label="Clear filters" title="Clear filters">
+          <span class="menu-icon button-icon" data-icon="filter-clear" aria-hidden="true"></span>
+        </button>
       }
     </section>
   }

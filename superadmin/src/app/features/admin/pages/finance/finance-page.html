@@ -2,6 +2,7 @@
   <div>
     <h1>Finance & Payouts</h1>
     <p>Revenue overview & partner payout processing.</p>
+    <a class="panel-link" routerLink="/disputes">Review dispute holds <span>{{ ops.heldPayouts().length }}</span></a>
   </div>
 </section>
 
@@ -42,7 +43,7 @@
           <th>Period</th>
           <th>Jobs</th>
           <th>Amount</th>
-          <th>Status</th>
+          <th>Status / dispute hold</th>
         </tr>
       </thead>
       <tbody>
@@ -53,7 +54,11 @@
           <td>{{ p.period }}</td>
           <td>{{ p.jobs }}</td>
           <td>₹{{ p.amount.toLocaleString('en-IN') }}</td>
-          <td><span class="status-pill" [class]="p.status === 'paid' ? 'ok' : 'warn'">{{ p.status }}</span></td>
+          <td>
+            <span class="status-pill" [class]="p.status === 'paid' ? 'ok' : p.disputeHold ? 'bad' : 'warn'">
+              {{ p.disputeHold ? 'held · ' + (p.disputeRef || 'dispute') : p.status }}
+            </span>
+          </td>
         </tr>
         }
       </tbody>

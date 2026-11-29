@@ -173,7 +173,12 @@
               </td>
               <td>{{ project.eta }}</td>
               <td><span class="status-pill" [class]="statusClass(project.status)">{{ statusLabel(project.status) }}</span></td>
-              <td><button type="button" class="projects-action-button" (click)="openDetails(project)">Open project</button></td>
+              <td>
+                <button type="button" class="projects-action-button icon-only-button" (click)="openDetails(project)"
+                  [attr.aria-label]="'Open project ' + project.id" title="Open project details">
+                  <span class="menu-icon button-icon" data-icon="eye" aria-hidden="true"></span>
+                </button>
+              </td>
             </tr>
           } @empty {
             <tr><td colspan="8" class="projects-empty">No project requests match this filter.</td></tr>

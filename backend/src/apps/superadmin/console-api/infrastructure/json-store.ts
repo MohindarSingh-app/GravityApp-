@@ -7,6 +7,7 @@ import {
   getPAGESsync,
   getROLES,
   validateRolePermissions,
+  type PageKey,
   type PermissionMatrix,
   type Role,
 } from '../domain/permissions.js';
@@ -18,7 +19,7 @@ const DEFAULT_COMPANY_PROFILE: CompanyProfile = {
   email: '',
   gstin: '',
 };
-const USER_CODE_PATTERN = /^\d{3}-[A-Z]{2}_$/;
+const USER_CODE_PATTERN = /^\d{3}-[A-Z]{2}_$/; // e.g. `123-AB_`
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error;
@@ -290,9 +291,10 @@ export class JsonStore {
       const updated = permissions ?? state.permissions[user.role];
       const changed: Record<string, string | boolean | number | null> = {};
       for (const { key } of getPAGESsync()) {
+        const pageKey = key as PageKey;
         for (const action of ['view', 'create', 'edit', 'delete'] as const) {
-          if (previous[key][action] !== updated[key][action]) {
-            changed[`${key}.${action}`] = updated[key][action];
+          if (previous[pageKey][action] !== updated[pageKey][action]) {
+            changed[`${pageKey}.${action}`] = updated[pageKey][action];
           }
         }
       }
@@ -465,9 +467,10 @@ export class JsonStore {
       const previous = state.permissions[role];
       const changes: Record<string, string | boolean | number | null> = {};
       for (const { key } of getPAGESsync()) {
+        const pageKey = key as PageKey;
         for (const action of ['view', 'create', 'edit', 'delete'] as const) {
-          if (previous[key][action] !== permissions[key][action]) {
-            changes[`${key}.${action}`] = permissions[key][action];
+          if (previous[pageKey][action] !== permissions[pageKey][action]) {
+            changes[`${pageKey}.${action}`] = permissions[pageKey][action];
           }
         }
       }

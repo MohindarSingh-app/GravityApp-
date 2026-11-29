@@ -43,8 +43,13 @@ const JobService = {
     }
     const legacyApplication = application ? null : await RegistrationModel.findLatestByUser(user.id);
     if (legacyApplication && legacyApplication.partner_role && legacyApplication.partner_role !== user.role) return [];
-    const activeApplicationRow = application || legacyApplication;
+    let activeApplicationRow = application || legacyApplication;
+    if (activeApplicationRow) {
+      activeApplicationRow = await RegistrationModel.restoreExpiredDisputeSuspension(activeApplicationRow);
+    }
     const activeApplication = activeApplicationRow ? RegistrationModel.toApi(activeApplicationRow) : null;
+    if (activeApplication?.status === 'suspended') return [];
+    if (activeApplication?.reverificationRequired) return [];
     const rawSpecializations = activeApplication?.specializations || {};
     const decodedSpecializations = typeof rawSpecializations === 'string' ? JSON.parse(rawSpecializations) : rawSpecializations;
 

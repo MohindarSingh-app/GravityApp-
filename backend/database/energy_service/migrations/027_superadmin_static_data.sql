@@ -126,20 +126,27 @@ SET label = EXCLUDED.label,
     is_terminal = EXCLUDED.is_terminal;
 
 -- Repair stage transitions
+-- The workflow_statuses unique key is (workflow_type, code), so the FK must cover
+-- both columns. from_type/to_type are always 'repair_stage' for this table.
 CREATE TABLE IF NOT EXISTS superadmin.repair_stage_transitions (
+  from_type VARCHAR(30) NOT NULL DEFAULT 'repair_stage',
   from_stage VARCHAR(40) NOT NULL,
+  to_type VARCHAR(30) NOT NULL DEFAULT 'repair_stage',
   to_stage VARCHAR(40) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (from_stage, to_stage)
 );
 
+-- Only rows whose from/to codes exist in workflow_statuses (workflow_type='repair_stage')
+-- can be seeded here; the FK enforces it. Legacy from-codes such as 'submitted',
+-- 'approved', 'repair_in_progress' and 'ready' belong to a different workflow and
+-- stay in the code-level DEFAULT_STAGE_TRANSITIONS fallback.
 INSERT INTO superadmin.repair_stage_transitions (from_stage, to_stage) VALUES
-  ('submitted', 'received'),
   ('received', 'diagnosis'),
   ('diagnosis', 'quote_approval'),
-  ('approved', 'repairing'),
-  ('repair_in_progress', 'qc_passed'),
-  ('ready', 'delivered')
+  ('quote_approval', 'repairing'),
+  ('repairing', 'qc_passed'),
+  ('qc_passed', 'delivered')
 ON CONFLICT DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS superadmin_workflow_statuses_type_idx
