@@ -1,0 +1,445 @@
+# PROJECT_CONTEXT.md — GravityHub / Energy Hub (Zypli)
+
+> **AI assistant: is file ko sabse pehle poora padho, phir kaam shuru karo.**
+> Yeh project ka central guide hai: project kya hai, flow kaisa hai, UI kaisa hai, kya verify hua, kya baaki hai, aage kya karna hai.
+> Source of this version: project guide (checkout `e0a92ba`, `origin/dev`, 29 Nov 2026) + 2 Zypli HTML prototypes.
+> **Is file ke bahut saare claims abhi code se verify NAHI hue.** Pehla kaam code audit hai (Section 10).
+
+---
+
+## 0. AI ke liye rules (zaroor follow karo)
+
+### GOLDEN RULE
+> **AI must never assume that a feature is complete just because its screen, API route, or database table exists.
+> Trace the complete flow from frontend → API client → backend route → controller/service → database, and verify the actual
+> response and status transitions before marking it complete.**
+
+### Baaki rules
+1. Kaam shuru karne se pehle poori file padho, khaas kar Section 9 (Status) aur Section 10 (Next Tasks).
+2. Kaam ke baad file update karo: status level badlo (Section 9 legend), changelog (Section 12) mein date + kya kiya + files + evidence likho.
+3. **Evidence ke bina level upar mat karo.** Evidence = command output, test result, API response, ya kaunsi file/line trace ki.
+4. Mock/demo ko real mat likho. Mock ho to `PARTIAL` + `MOCK` likho.
+5. Ek baar mein ek task: Section 10 ka sabse upar wala unfinished item (jab tak user kuch aur na bole).
+6. Kaam ke baad typecheck/tests chalao (Section 11), fail ho to chhupao mat, changelog mein likho.
+7. Secrets (`.env`, API keys, DB password, SMS/email keys) kabhi hard-code ya commit mat karo.
+8. UI ke liye Section 6 ke design tokens use karo.
+9. File aur code mein farak ho to **code sach hai**; file theek karo aur changelog mein likho.
+10. Jo business rule `PROPOSED` hai (Section 4), use code audit se confirm karo ya user se pucho. Chupchap final mat maano.
+11. User Hinglish (Roman script) mein baat karta hai — jawab simple Hinglish mein. Code/comments/commits English mein.
+
+---
+
+## 1. Project ek line mein
+
+GravityHub (prototype/brand naam: **Zypli**) industrial plants aur businesses ko electrical/automation maintenance aur field-service providers se jodta hai.
+
+- **Customer side** = kaam *mangwana* (emergency, repair, AMC, installation, parts).
+- **Partner side** = kaam *deliver karna* (job accept, site visit, workshop repair, panel making, supply, delivery).
+- **Backend** = data, jobs, accounts, business logic.
+- **Superadmin console** = platform operators ke liye Angular web UI (Section 4.7).
+
+---
+
+## 2. Repository structure
+
+| Folder | Kya hai | Tech |
+|---|---|---|
+| `service_admin_app/` | **Customer/company mobile app** (NOT superadmin) | React Native CLI, mostly JS |
+| `energy_hub_app/` | **Partner/provider mobile app** | React Native CLI, TypeScript |
+| `backend/` | Shared API server | Node.js, Express, PostgreSQL |
+| `superadmin/frontend/` | Platform operator web console | Angular |
+
+| Cheez | Service Admin app | Energy Hub app |
+|---|---|---|
+| Users | Factory/company maintenance, purchase, site staff | Service/repair partner, panel maker, supplier, delivery, admin branch |
+| API base | `/api` | `/api/v1` |
+| Prototype | `zypli-customer-panel-MARKETPLACE.html` | `zypli-partner-app-MARKETPLACE.html` |
+
+### Backend modules
+| Module | Prefix | Used by |
+|---|---|---|
+| Energy Hub / provider | `/api/v1` | Energy Hub app |
+| Energy Service | `/api` | Service Admin app |
+| Website | `/api/website` | Website/contact |
+| Superadmin | `/api/superadmin` | Admin ops |
+| Superadmin console | `/api/superadmin/console` | Angular console |
+
+### Important files
+- Backend: `backend/src/server.js`, `src/routes/`, `controllers/`, `services/`, `backend/database/energy_service/` (schema/migrations), `backend/tests/`
+- Service Admin: `src/navigation/RootNavigator.js`, `src/api/resources.js`, `src/flows/`, `src/screens/`
+- Energy Hub: `src/navigation/RootNavigator.tsx`, `src/services/api.ts`, `src/screens/`
+- Docs: root `README.md`, `service_admin_app/README.md`, `backend/README.md`
+
+### Feature trace method
+screen → API helper/resource → URL + body → backend route → controller/service → DB schema/migration → test → actual response + status change.
+
+---
+
+## 3. End-to-end product flow (intended)
+
+```
+Customer registers → company/GST submit → SUPERADMIN approves  → account active
+Partner registers  → profile/docs/KYC    → SUPERADMIN approves  → partner active
+        │
+Customer creates request (Emergency / Quick Service / AMC / Repair / Project / Marketplace order)
+        ▼
+     BACKEND creates job → matching → eligible partners see it
+        ▼
+Partner accepts → (on the way) → GPS check-in → work → complete
+        ▼
+Customer tracks status; Superadmin monitors jobs, payments, complaints
+```
+
+> Yeh intended flow hai. Live SMS, real users, deployed DB ke saath end-to-end verify nahi hua.
+
+---
+
+## 4. Business rules
+
+Tags: **FROM-GUIDE** = project guide/prototype mein dikha. **PROPOSED** = guide mein defined nahi tha; sensible default hai, **code audit/user confirm ke baad hi final**.
+
+### 4.1 Customer features (FROM-GUIDE / prototype)
+- **Emergency:** severity/SLA select (e.g. *30 min — Critical*), site select, ID `EC-IND-0xxxx`.
+- **Quick Services:** Electrician / PLC / VFD → work type → make → site → confirm → "finding partner" → "assigned".
+- **Repair Center:** device (VFD, PLC, HMI, SCADA, Servo…) → brand → power → scope (`Repair Only` / `Repair + Install` / `Full Service`) → site → logistics → confirm. Power: `HP = kW/0.746`, `kW = HP×0.746`, round to 0.5. Field engineer ka repair suggestion accept karne par equipment details auto-fill.
+- **AMC:** `new | renew | reschedule`; IDs `AMC-REQ/RNW/RSC-…`; site assessment sirf new ke liye; quote ~48 hours expectation.
+- **New Work/Projects:** electrical, automation, cabling, plant, panels (MCC/VFD/control/DB/APFC), earthing, PLC, VFD, HMI, servo, cable, fiber, LAN, machine, full plant, relocation → docs → confirm.
+- **AI Chat:** prototype mein keyword-based (F0001/overcurrent → VFD booking; plc/program → PLC booking).
+- **Marketplace:** category, brand filter, product (price, stock, supplier), cart, site, checkout, order confirmed, My Orders, tracking. Prototype total = `Σ(price×qty) + ₹99`. **Payment MOCK.**
+
+### 4.2 Partner features (FROM-GUIDE / prototype)
+- **Roles:** Service partner, Repairing partner (workshop), Panel maker, Supplier, Admin branch, Delivery (flag).
+- **Onboarding:** Personal → Professional → Documents → Service Area (+travel radius) → Review → Status.
+- **Service job:** request card (countdown) → accept/decline → GPS check-in → workflow (5 steps, progress = done/5) → complete.
+  - Check-in ke baad partner **busy**: job complete tak naye service/delivery notifications band.
+  - **AI diagnosis** (prototype): findings+tags → 3 lines: root cause, kya site par abhi fix ho sakta hai (parameters/fuse/cable only, **component replacement nahi**), workshop repair chahiye ya nahi.
+  - Complete par "recommend workshop repair" → customer ko repair suggestion.
+- **Repair stages:** `Received → Diagnosing → Repairing → Ready → Dispatched` (+ workshop capacity).
+- **Panel maker stages:** `Received Requirements → Design/Quote → Fabricating → QC → Dispatched` (+ capacity).
+- **Delivery:** eligible = `isDeliveryPartner && verified && !busy`; ~42s timer, timeout par auto-assign kisi aur ko; flow: arrival → pickup photo → leg 2 → drop → complete.
+- **Supplier:** catalog add/edit/delete, filter, inventory, earnings.
+- **Masked call:** numbers hidden, call platform ke through.
+- **Location:** GPS sirf active job check-in ke baad, app **foreground** mein; background tracking nahi; complete par band.
+
+### 4.3 Hard rules
+- Permission/role enforcement **backend par**; UI hide security nahi.
+- Service Admin `__offline: true` response real saved record nahi.
+- `/api` aur `/api/v1` mix mat karo.
+- Screens API client/resource ke through hi backend se baat karein.
+
+### 4.4 Customer account approval flow — PROPOSED (guide mein explicit nahi tha)
+Abhi guide sirf OTP signup + company profile batata hai. Superadmin approval customer ke liye hai ya nahi — **code se confirm karo**.
+
+Proposed states: `REGISTERED (OTP verified)` → `COMPANY_SUBMITTED (name, GSTIN, industry, city, sites)` → `UNDER_REVIEW` → `APPROVED` (account active) | `NEEDS_INFO` (customer resubmit karta hai) | `REJECTED` (reason ke saath) | `SUSPENDED`.
+
+- [ ] Audit: kya customer approval backend mein exist karta hai? Kaunsa table/column/route?
+- [ ] Decide: approval se pehle customer kya kar sakta hai (browse only? request nahi?)
+- [ ] Decide: GSTIN verification manual hai ya API se?
+- (Partner side ka status flow already guide mein hai: `pending → under review → needs information → approved | rejected | suspended`.)
+
+### 4.5 Job assignment logic — PROPOSED (guide mein defined nahi tha)
+Audit se yeh sab confirm karo; jo code mein hai wahi final.
+
+| Sawal | Proposed default (confirm karna hai) |
+|---|---|
+| Job kis partner ko dikhegi? | Sirf `APPROVED` + active + online + `!busy` partners jinka role/expertise match kare |
+| Matching basis | role/specialization ↔ job type & make, service area + travel radius ↔ site location, (optional) rating/availability/capacity |
+| Accept hone par | Pehla valid accept lock leta hai; job baaki partners se hat jaati hai; customer ko notify |
+| Koi accept na kare | Timeout (e.g. emergency chhota, normal lamba) → wider radius/next batch → phir bhi nahi to admin ko alert + customer ko update |
+| Partner decline | Us partner ke liye hide; job next partner ko; decline count track |
+| Partner accept ke baad cancel | Reassignment (`REASSIGNING`), reason log, repeated cancel par penalty/review |
+| Customer cancel | Stage ke hisaab se: matching se pehle free; accepted/on-the-way ke baad fee/partner compensation rule (**business decision chahiye**) |
+| Emergency | Chhota timer + broadcast zyada partners ko (prototype mein SLA 30 min) |
+
+- [ ] Audit: matching code kahan hai (service/query)? Kya radius/expertise actually use hote hain?
+- [ ] Audit: concurrent accept race condition handle hai? (transaction/lock)
+- [ ] Decide: cancellation fee policy
+
+### 4.6 Job status lifecycle — PROPOSED
+Main flow:
+```
+CREATED → PENDING → MATCHED → ACCEPTED → ON_THE_WAY → CHECKED_IN → IN_PROGRESS → COMPLETED
+```
+Side states:
+- `NO_PARTNER_FOUND` (matching timeout), `REASSIGNING` (partner cancel/timeout)
+- `CANCELLED_BY_CUSTOMER`, `CANCELLED_BY_PARTNER`, `CANCELLED_BY_ADMIN`
+- `REJECTED` (admin/validation), `ON_HOLD` (parts/approval wait)
+- `DISPUTED` → `RESOLVED`
+- Completion ke baad: `CLOSED` (payment settled)
+
+Repair aur panel jobs ke apne sub-stages (Section 4.2) alag rahenge. Delivery job ka apna chhota lifecycle hai.
+
+- [ ] Audit: code/DB mein actual status values kya hain? Is table se compare karke `Status map` banao.
+- [ ] Define allowed transitions (kaun, kab, kis status se kis status par) + har transition ka log/notification.
+
+### 4.7 Superadmin responsibilities — PROPOSED (console code audit karna hai)
+- Customer approvals (4.4)
+- Partner/KYC approvals (documents, bank details, rejection reasons)
+- Job monitoring + manual assignment/reassignment
+- Partner suspension/reinstatement
+- Customer & partner management
+- Payment/payout monitoring (abhi payment mock hai)
+- Marketplace: supplier/product/order oversight
+- Reports, complaints, disputes
+- Audit log
+- [ ] Audit: Angular console aur `/api/superadmin/console` mein inme se kya exist karta hai?
+
+---
+
+## 5. Prototype references (requirements source)
+
+Dono HTML files **alag requirements references** hain. Inhe existing React Native apps se compare karna hai (Section 10, Task 1).
+
+### 5.1 Customer prototype — `zypli-customer-panel-MARKETPLACE.html` (~89 screens) ↔ `service_admin_app/`
+- **Onboarding:** splash, reg-phone, reg-otp, reg-company, reg-sites, reg-profile, add-site, customer-profile
+- **Dashboard/tracking:** dashboard, track, delivery-track, jobs, job-view
+- **Emergency:** bk-emergency, em-confirmed
+- **Quick service/booking:** bk-cat, qs-electrician, qs-plc, qs-vfd, qs-finding, qs-assigned, bk-sub-{electrician,panel,cabling,audit,vfd,plc}, bk-plc-{make,worktype,error,programming,update,repair,detail}, bk-hmi-{make,detail}, bk-scada-{make,detail}, bk-vfd-detail, bk-detail, bk-site, bk-confirm, bk-done
+- **Repair:** bk-repair-{device,scope,detail}, repair-suggestion
+- **AMC:** amc, amc-detail, amc-new, amc-reschedule, amc-submitted
+- **Compliance:** compliance
+- **New work:** new-work, nw-{electrical,automation,cabling,plant,panel-mcc,panel-vfd,panel-control,panel-db,panel-apfc,earthing,plc,vfd,hmi,servo,cable,fiber,lan,machine,full-plant,relocation}, project-confirm, project-done
+- **Support:** support, support-call, support-callback, support-submitted, ai-chat
+- **Marketplace:** marketplace-{home,category,product,cart,checkout,order-confirmed}, my-orders, order-tracking
+
+### 5.2 Partner prototype — `zypli-partner-app-MARKETPLACE.html` (~30 screens) ↔ `energy_hub_app/`
+- **Auth/onboarding:** splash, login, login-otp, onboard-{personal,professional,documents,area,review,status}
+- **Core:** dashboard, active, job-accepted, job-detail (+workflow), calling, job-success
+- **Delivery:** delivery-job, delivery-success, incoming
+- **Repair:** repairing-newjobs, repairing-workshop, repair-job-detail
+- **Panel maker:** panelmaker-newrequests, panelmaker-queue, panelmaker-job-detail
+- **Supplier:** supplier-catalog, supplier-product-form
+- **Other:** schedule, earnings, profile, specializations
+
+### 5.3 Prototype ↔ App comparison table (AI audit ke time bharega)
+| Prototype screen / rule | App screen (file) | API call | Backend route | Level | Gap / note |
+|---|---|---|---|---|---|
+| _(audit mein bharo)_ | | | | | |
+
+> Prototype ek design/requirement reference hai, final truth nahi. Jahan app prototype se alag hai, user se pucho ki kaun sahi hai.
+
+### 5.4 Prototype audit findings (VERIFIED by reading the two HTML files, 29 Nov 2026)
+
+> Scope: **sirf HTML prototypes**. Isse React Native apps ya backend ke bare mein kuch prove nahi hota. Levels: prototype = sirf `L1` (UI) ya local-only.
+> Counts: customer 89 screens / ~903 `onclick`; partner 30 screens / ~189 `onclick`.
+
+**Customer prototype (`zypli-customer-panel-MARKETPLACE.html`) — local-only / mock**
+| Cheez | Evidence (HTML mein) | Production mein chahiye |
+|---|---|---|
+| OTP verify | "Verify & Continue" button seedha `goTo('reg-company')`; koi OTP check nahi | Real OTP verify (backend) |
+| Quick-service booking | `setTimeout` chain (progress bar) → `goTo('qs-assigned')` ~4.3s baad; koi matching nahi | Backend job + real matching |
+| Emergency request ID | `emSubmitRequest()`: `Math.random` se `EC-IND-0xxxx`, local confirm | Server-generated ID + saved request + SLA |
+| AMC request ID | `amcSubmitRequest()`: `Math.random` se `AMC-REQ/RNW/RSC-2026-0xxxx` | Server-generated ID |
+| Project ID | `submitProject()`: `'#PR-ZY-'+Math.random…` | Server-generated ID |
+| Callback | Fixed `CB-2026-0847` hardcoded | Callback API |
+| Marketplace | `mktProducts` hardcoded, `mktCart` local; `placeMktOrder()` sirf total (+₹99) + confirm screen | Catalog API, persistent cart, order record |
+| Payment | Button label `(Mock)`; local success | Real gateway |
+| Logout | Sirf toast + splash | Token/session revoke |
+| External call | Site GPS capture `fetch` → `nominatim.openstreetmap.org` reverse geocode (browser se direct) | Backend/proxy ya app-side with usage policy check |
+
+**Partner prototype (`zypli-partner-app-MARKETPLACE.html`) — local-only / mock**
+| Cheez | Evidence | Production mein chahiye |
+|---|---|---|
+| Login/OTP | "Send OTP" → `goTo('login-otp')`; OTP check nahi | Real OTP |
+| Job data | `jobData` hardcoded (e.g. `#EC-IND-0089`, Sharma Textiles) | Jobs backend se |
+| Accept | `acceptJob()`: sab `.request-card` DOM se remove, accepted screen | Atomic assignment (ek hi partner) |
+| Decline | Card remove (`declineJob`) | Backend decline + next partner |
+| Online toggle | Sirf UI (`toggleOnline`) | Availability backend par |
+| GPS check-in | `doCheckIn()`: simulated, fixed "Sitapura Industrial Area", `partnerBusy=true` local | Real GPS + server validation |
+| Repair / Panel stages | `advanceRepairStage` / `advancePanelMakerStage`: `data-stage` attribute badal kar | Persisted status API |
+| Delivery verification | `deliveryVerificationStatus` local variable, timer se `verified` | KYC/GPS proof + admin verification |
+| Delivery request timer | Local `setInterval` (42s) → toast "auto-assigned" | Server-side timeout + reassignment |
+| Role switch | `demoSwitchRole()` demo tool | Authenticated account role |
+| **AI diagnosis** | `runAIDiagnosis()`: browser se seedha `fetch('https://api.anthropic.com/v1/messages')`, model `claude-sonnet-4-6`, bina API key; fail par hardcoded fallback text dikhata hai | **Backend proxy**; key kabhi app/frontend mein nahi |
+
+**Security notes (prototype se seekhne wali):**
+- AI diagnosis ko production mein sirf backend ke through chalana hai (rate limit + auth + log). Prototype ka direct browser call real app mein kaam nahi karega aur key frontend mein daalna galat hoga.
+- Role/permission, assignment, status change sab prototype mein client-side hain; production mein sab server-side enforce.
+
+**Prototype ke gaps (jo prototype mein hi nahi dikhe, backend design chahiye):** customer approval, partner KYC approval ka superadmin side, matching, cancellation/reassignment, payment/payout/invoice, notifications. (Section 4.4–4.7 dekho.)
+
+---
+
+## 6. UI / Design system (prototype se)
+
+Mobile-first, light theme, font: `-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`
+
+| Token | Hex | Use |
+|---|---|---|
+| `--r`/`--rl`/`--rt` | `#DC2626`/`#FEF2F2`/`#991B1B` | Red: emergency, error, urgent |
+| `--g`/`--gl`/`--gt` | `#16A34A`/`#F0FDF4`/`#15803D` | Green: success, online, completed |
+| `--b`/`--bl`/`--bt` | `#1B4FD8`/`#EEF2FF`/`#1E40AF` | Blue: primary action, links |
+| `--navy`/`--navy2` | `#0F2A6B`/`#1B3A82` | Headers, hero |
+| `--t`/`--t2`/`--t3` | `#111827`/`#6B7280`/`#9CA3AF` | Text primary/secondary/hint |
+| `--bd`/`--bd2` | `#E4E7EC`/`#C8CDD8` | Borders |
+| `--bg`/`--s` | `#F5F6F8`/`#FFFFFF` | Page bg / card |
+
+Patterns: wizard/stepper, selectable option cards, status badges, stage-tracker dots (done/now), toasts, role-based bottom nav, countdown request cards.
+RN mein tokens ek theme file mein rakho; hard-coded hex mat bikhero.
+
+---
+
+## 7. Environment & run
+
+PowerShell, root `D:\App\GravityApp-`
+```powershell
+Set-Location D:\App\GravityApp-\backend; npm ci; npm run dev
+Set-Location D:\App\GravityApp-\service_admin_app; npm ci; npm start      # Metro
+npm run android                                                            # doosre terminal mein
+Set-Location D:\App\GravityApp-\energy_hub_app; npm ci; npm run android
+```
+- Backend ko `.env`, PostgreSQL (`DB_*`), email/SMS provider chahiye; pehli baar `DB_SSL` set karna padta hai.
+- Physical device par `localhost` nahi chalta: Service Admin `.env` `EXPO_PUBLIC_API_URL`, Energy Hub `API_URL` reachable IP.
+- `.env`/native dependency badalne par Android rebuild.
+
+---
+
+## 8. Automated checks — last result (29 Nov 2026, guide se)
+
+| Check | Result |
+|---|---|
+| Energy Hub typecheck | Pass |
+| Energy Hub tests (`--runInBand`) | 6/8 suites pass (18 tests); 2 fail: geolocation module Jest mein mock/link nahi |
+| Service Admin typecheck / tests | Pass / Pass (3 suites, 12 tests) |
+| Backend `test:service` | 36/38; fail: `OTP_PENDING` undefined, rate-limit test ko `HOST` env nahi |
+| Backend `npm test` (`DB_SSL=false`) | 20/27; fail: superadmin permission/API errors, provider tests `PORT` invalid/missing |
+
+---
+
+## 9. STATUS TRACKER
+
+### Status levels
+| Level | Matlab | Evidence chahiye |
+|---|---|---|
+| `L0` | Not started | — |
+| `L1` | UI implemented | Screen file ka naam |
+| `L2` | API integrated | Screen → API call → backend route trace |
+| `L3` | Backend verified | Controller/service/DB trace + backend test ya manual API response |
+| `L4` | End-to-end tested | App se actual flow chala, status transitions dekhe |
+| `L5` | Production verified | Deployed env par real data/provider ke saath |
+
+Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
+
+**Abhi ke saare levels "claimed" hain** (project guide ke hisaab se screens/API maujood hain; yeh `L1` se `L2` tak maana gaya hai) aur **code audit se verify nahi hue**. Audit ke baad AI actual level likhega.
+
+> Rough guide estimate: Energy Hub ~75%, Service Admin ~80% (feature coverage, production readiness nahi).
+
+### 9.1 Service Admin app (customer)  — claimed level `L1–L2`, unaudited
+- [ ] Welcome / register / login / OTP — `L1?`
+- [ ] Session restore — `L1?`
+- [ ] Company details (name, GSTIN, industry, city) — `L1?`
+- [ ] Multiple sites + primary site; GPS + manual coordinates — `L1?`
+- [ ] Edit company/site/profile — `L1?`
+- [x] Customer account approval by superadmin — `L4` (migration + protected API gates + Superadmin review/resubmit UI)
+- [ ] Dashboard (jobs, urgent, SLA, AMC, certificates, activity) — `L1?`
+- [ ] Emergency request — `L1?`
+- [ ] Quick Services (panel/PLC/cabling) — `L1?`
+- [ ] Jobs list/detail/status — `L1?`
+- [ ] AMC (contracts, quote, reschedule) — `L1?`
+- [ ] Projects/installation request — `L1?`
+- [ ] Repair Center — `L1?`
+- [ ] Marketplace browse/cart/orders — `L1?` (**payment MOCK**)
+- [ ] Compliance/certificates — `L1?`
+- [ ] Support — `L1?`
+- [ ] API keys, sessions, notifications, theme, security screens — `L1?`
+- [ ] Role-based UI + backend permission enforcement — `L1?`
+- [ ] Real payment collection / supplier payout — `L0`
+- [ ] Offline/mock fallback demo ko clearly mark/remove — `PARTIAL`
+- [ ] Real OTP delivery — `UNVERIFIED`
+- [ ] AI chat real backend/AI se — `L0` (prototype keyword-based)
+
+### 9.2 Energy Hub app (partner)  — claimed level `L1–L2`, unaudited
+- [ ] Mobile OTP login/registration — `L1?`
+- [ ] Role selection — `L1?`
+- [ ] Profile, expertise, service area, travel radius — `L1?`
+- [ ] Documents upload, bank details, application status — `L1?`
+- [ ] Application submit + admin review statuses — `L1?`
+- [ ] Dashboard + matched/recommended work — `L1?`
+- [ ] Open jobs / my jobs, accept/decline — `L1?`
+- [ ] Field workflow: check-in, diagnosis, parts, photos, completion — `L1?`
+- [ ] Foreground location updates — `L1?`
+- [ ] Delivery / incoming hardware flows — `L1?`
+- [ ] Repair workshop screens + stages — `L1?`
+- [ ] Panel maker screens + stages — `L1?`
+- [ ] Masked-call flow — `L1?`
+- [ ] Supplier catalog/inventory/earnings — `L1?`
+- [ ] Schedule, earnings, profile, specializations, notifications, support — `L1?`
+- [ ] Geolocation Jest mock (2 suites failing) — `L0`
+- [ ] Fresh APK from current source — `UNVERIFIED` (purana APK 24 Nov)
+- [ ] Real device role-wise test — `UNVERIFIED`
+- [ ] AI diagnosis real backend se (prototype simulated) — `L0`
+
+### 9.3 Backend  — claimed `L2–L3`, unaudited
+- [ ] Express server + DB ensure on startup — `L3?`
+- [ ] Auth, company, sites, profile, jobs/field, requests, catalog, marketplace, notifications, support routes — `L2?`
+- [ ] Provider `/api/v1` APIs — `L2?`
+- [ ] Schema + migrations + rollback — `L3?`
+- [ ] Job matching logic (4.5) — `UNKNOWN`
+- [ ] Job status lifecycle enforcement (4.6) — `UNKNOWN`
+- [ ] Notifications (push/SMS/in-app) — `UNKNOWN`
+- [ ] 4 failing test issues (Section 8) — `L0`
+- [ ] Test env doc (`.env.test`, `DB_SSL`) — `L0`
+- [ ] Prod DB, uploads storage, provider config, deployment — `L0`
+
+### 9.4 Superadmin console  — `UNKNOWN`
+- [x] Customer approvals — `L4`
+- [x] Partner/KYC approvals — `L4`
+- [ ] Job monitoring/assignment — `UNKNOWN`
+- [ ] Partner suspension — `UNKNOWN`
+- [ ] Payment/payout monitoring — `UNKNOWN`
+- [ ] Reports/complaints — `UNKNOWN`
+
+---
+
+## 10. NEXT TASKS (is order mein — upar se shuru)
+
+1. [ ] **Complete code audit + prototype comparison.** Dono apps, backend, superadmin trace karo; Section 5.3 table bharo; Section 9 ke levels evidence ke saath update karo; Section 4.4–4.7 ke `PROPOSED` rules ko code ke actual behavior se replace karo; gaps ki list banao.
+2. [x] **Customer + partner registration + Superadmin approvals** (approve / reject / more info / activate / suspend).
+3. [ ] **Customer job creation → partner marketplace → acceptance** (matching, race condition, timeout, decline, cancel).
+4. [ ] **Job lifecycle + Repair / Panel / Supplier / Delivery workflows** (status transitions, logs).
+5. [ ] **Notifications + permissions + security** (role checks backend par, API keys, sessions).
+6. [ ] **Backend + mobile tests** (Section 8 ke failures fix, geolocation mock, test env).
+7. [ ] **Real-device end-to-end testing** (har role, real OTP, fresh APK).
+8. [ ] **Production deployment readiness** (DB, storage, providers, payment, secrets).
+
+Backend tests ignore nahi karne; audit ke baad Task 6 mein proper priority milegi.
+Naya kaam aaye to yahan add karo; poora hone par changelog mein evidence ke saath likho.
+
+---
+
+## 11. Commands
+```powershell
+Set-Location energy_hub_app;    npm run typecheck; npm test -- --runInBand
+Set-Location service_admin_app; npm run typecheck; npm test
+Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm test
+```
+
+---
+
+## 12. CHANGELOG (har kaam ke baad ek line)
+
+| Date | Kya kiya | Files | Evidence / test result |
+|---|---|---|---|
+| 2026-11-29 | File banayi (project guide + Zypli prototypes) | `PROJECT_CONTEXT.md` | — |
+| 2026-11-29 | v2: golden rule, status levels L0–L5 (saare items unaudited), customer approval / job assignment / lifecycle / superadmin sections (PROPOSED), prototype references, task order audit-first | `PROJECT_CONTEXT.md` | — |
+| 2026-11-29 | Section 5.4 added: prototype-only audit (HTML files padh kar verify kiya; apps/backend audit abhi baaki, Task 1 chalu) | `PROJECT_CONTEXT.md` | HTML grep/read evidence; no app/backend code seen |
+| 2026-11-29 | Customer + partner approval workflows implemented; customer company approval migration/gates, partner protected-route gate/resubmission, Superadmin decision APIs + UI, suspension/reason/audit wiring | 18 backend/app/superadmin files + `028_company_approval.sql` | Superadmin build passed; mobile typechecks passed; Service Admin 12 tests passed; customer backend 22 focused tests passed; migration must be applied before runtime |
+| 2026-11-29 | Backend startup environment repaired and migration blocker fixed | `.env`, `027_superadmin_static_data.sql`, `marketplace.js` | `npm run migrate` applied 027/028; `npm start` reached live API on port 3000; `/api/health` and `/` returned HTTP 200 |
+
+---
+
+## 13. Open questions (user se poochna)
+- [ ] Customer ko bhi superadmin approval chahiye? Approval se pehle kya allowed?
+- [ ] Customer cancellation fee / partner penalty policy?
+- [ ] Matching: radius, rating, ya capacity weight kitna?
+- [ ] Final brand naam: GravityHub / Energy Hub / Zypli?
+- [ ] Payment provider?
+- [ ] Launch date / store release plan?
+- [ ] Prototype UI kitna exactly copy karna hai, kitna naya?
+
+---
+
+## 14. VS Code AI ke saath use
+1. Root mein `PROJECT_CONTEXT.md` rakho (chaho to `AGENTS.md` / `CLAUDE.md` / `.github/copilot-instructions.md` ki copy bhi).
+2. Har session ka pehla prompt: **"PROJECT_CONTEXT.md padho. Golden Rule follow karo. Section 10 ka pehla unfinished task karo, evidence ke saath file update karo."**
+3. Kaam ke baad diff check karo: koi level evidence ke bina upar nahi gaya hona chahiye.

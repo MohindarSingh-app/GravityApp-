@@ -1,50 +1,59 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, OnDestroy, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
-import { FormsModule } from '@angular/forms';
-import type { ChartDataset } from 'chart.js';
-import { RouterLink } from '@angular/router';
-import type {
-  PartnerSkillTier,
-  PartnerVerificationDecision,
-  VerificationDocument,
-  VerificationRequest,
-} from '../../../../core/models/verification.model';
-import { AdminApiService } from '../../../../core/services/admin-api.service';
-import { AuthService } from '../../../../core/services/auth.service';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { OperationsService } from '../../../../core/services/operations.service';
-import { AdminChart } from '../../../../shared/admin-chart/admin-chart';
-
-type VerificationFilter = 'all' | 'needs_information' | 'reverification';
-
-const TIER_LABELS: Record<PartnerSkillTier, string> = {
-  L1_DELIVERY: 'L1 · Delivery & site survey',
-  L2_PANEL_WIREMAN: 'L2 · Panel & switchgear',
-  L3_VFD_PLC: 'L3 · VFD & PLC specialist',
-};
-
-function isReviewQueueItem(application: VerificationRequest): boolean {
-  return ['submitted', 'pending', 'under_review', 'needs_information'].includes(application.status) ||
-    application.reverificationRequired;
-}
 
 @Component({
   selector: 'app-verification-page',
-  imports: [CommonModule, FormsModule, RouterLink, AdminChart],
+  imports: [],
   templateUrl: './verification-page.html',
   styleUrl: './verification-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class VerificationPage implements OnDestroy {
+export class VerificationPage {
   readonly ops = inject(OperationsService);
+  readonly selectedId = signal<string | null>(null);
+  readonly selected = computed(() =>
+    this.ops.verifications().find((item) => item.id === this.selectedId()) ?? null,
+  );
+  readonly busy = signal(false);
+  readonly error = signal<string | null>(null);
 
-  approve(id: string): void {
-    void this.ops.approvePartner(id);
+  select(id: string): void {
+    this.selectedId.set(id);
+    this.error.set(null);
   }
 
-  reject(id: string): void {
-    const reason = window.prompt('Enter the rejection reason');
-    if (!reason || reason.trim().length < 3) return;
-    void this.ops.rejectPartner(id, reason.trim());
+  async approve(id: string): Promise<void> {
+    await this.review(() => this.ops.approvePartner(id));
+  }
+
+  async requestInformation(id: string): Promise<void> {
+    const reason = window.prompt('What information should the partner update?')?.trim();
+    if (!reason || reason.length < 3) return;
+    await this.review(() => this.ops.requestPartnerInformation(id, reason));
+  }
+
+  async reject(id: string): Promise<void> {
+    const reason = window.prompt('Enter the rejection reason')?.trim();
+    if (!reason || reason.length < 3) return;
+    await this.review(() => this.ops.rejectPartner(id, reason));
+  }
+
+  private async review(action: () => Promise<boolean>): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await action();
+      this.selectedId.set(null);
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Could not save the verification decision.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  statusTone(status: string): string {
+    if (['approved', 'verified'].includes(status)) return 'ok';
+    if (['rejected', 'expired', 'suspended'].includes(status)) return 'bad';
+    return 'warn';
   }
 }
