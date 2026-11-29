@@ -718,14 +718,25 @@ export class OperationsService {
     return this.loadDomain('projects');
   }
 
-  async approvePartner(id: string): Promise<void> {
-    await this.api.reviewRegistration(id, 'approved');
-    await this.loadDomain('verification');
+  refreshVerification(): Promise<boolean> {
+    return this.loadDomain('verification');
   }
 
-  async rejectPartner(id: string, reason: string): Promise<void> {
-    await this.api.reviewRegistration(id, 'rejected', reason);
-    await this.loadDomain('verification');
+  async reviewPartnerApplication(id: string, input: VerificationReviewInput): Promise<boolean> {
+    await this.api.reviewPartnerApplication(id, input);
+    return this.loadDomain('verification');
+  }
+
+  async approvePartner(id: string): Promise<boolean> {
+    return this.reviewPartnerApplication(id, { decision: 'approved' });
+  }
+
+  async requestPartnerInformation(id: string, reason: string): Promise<boolean> {
+    return this.reviewPartnerApplication(id, { decision: 'needs_information', reason });
+  }
+
+  async rejectPartner(id: string, reason: string): Promise<boolean> {
+    return this.reviewPartnerApplication(id, { decision: 'rejected', reason });
   }
 
   async updateDisputeStatus(id: string, status: DisputeStatus): Promise<boolean> {
