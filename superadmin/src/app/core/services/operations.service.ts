@@ -718,13 +718,14 @@ export class OperationsService {
     return this.loadDomain('projects');
   }
 
-  async refreshVerification(): Promise<boolean> {
-    return this.loadDomain('verification');
+  async approvePartner(id: string): Promise<void> {
+    await this.api.reviewRegistration(id, 'approved');
+    await this.loadDomain('verification');
   }
 
-  async reviewPartnerApplication(id: string, input: VerificationReviewInput): Promise<boolean> {
-    await this.api.reviewPartnerApplication(id, input);
-    return this.loadDomain('verification');
+  async rejectPartner(id: string, reason: string): Promise<void> {
+    await this.api.reviewRegistration(id, 'rejected', reason);
+    await this.loadDomain('verification');
   }
 
   async updateDisputeStatus(id: string, status: DisputeStatus): Promise<boolean> {

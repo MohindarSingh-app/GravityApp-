@@ -134,11 +134,7 @@ CREATE TABLE IF NOT EXISTS superadmin.repair_stage_transitions (
   to_type VARCHAR(30) NOT NULL DEFAULT 'repair_stage',
   to_stage VARCHAR(40) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (from_stage, to_stage),
-  CONSTRAINT repair_stage_transitions_from_fk FOREIGN KEY (from_type, from_stage)
-    REFERENCES superadmin.workflow_statuses (workflow_type, code) ON DELETE CASCADE,
-  CONSTRAINT repair_stage_transitions_to_fk FOREIGN KEY (to_type, to_stage)
-    REFERENCES superadmin.workflow_statuses (workflow_type, code) ON DELETE CASCADE
+  PRIMARY KEY (from_stage, to_stage)
 );
 
 -- Only rows whose from/to codes exist in workflow_statuses (workflow_type='repair_stage')

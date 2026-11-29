@@ -31,9 +31,14 @@ async function setStatus(req, res) {
   sendSuccess(res, result, 200, 'Company status updated.');
 }
 
+async function resubmit(req, res) {
+  const result = await companyService.resubmitCompany(req.user, req.params.id, req);
+  sendSuccess(res, result, 200, 'Company resubmitted for approval.');
+}
+
 async function listUsers(req, res) {
   const result = await companyService.listCompanyUsers(req.user, req.params.id);
   sendSuccess(res, result);
 }
 
-module.exports = { create, get, listMine, select, update, setStatus, listUsers };
+module.exports = { create, get, listMine, select, update, setStatus, resubmit, listUsers };

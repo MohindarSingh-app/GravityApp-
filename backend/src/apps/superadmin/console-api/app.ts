@@ -16,6 +16,7 @@ export interface AppOptions {
   platformDirectory?: {
     listRegistrations(): Promise<PlatformRegistration[]>;
     getRegistrationDetails(id: string): Promise<PlatformRegistrationDetails | null>;
+    reviewRegistration?(id: string, decision: string, reason?: string): Promise<PlatformRegistrationDetails | null>;
   };
   operationsDirectory?: {
     getData(domain: string): Promise<unknown>;

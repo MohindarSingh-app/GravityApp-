@@ -35,6 +35,7 @@ interface ApiDependencies {
   platformDirectory?: {
     listRegistrations(): Promise<PlatformRegistration[]>;
     getRegistrationDetails(id: string): Promise<PlatformRegistrationDetails | null>;
+    reviewRegistration?(id: string, decision: string, reason?: string): Promise<PlatformRegistrationDetails | null>;
   };
   operationsDirectory?: {
     getData(domain: string, options?: { role?: string }): Promise<unknown>;
@@ -1618,6 +1619,46 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
         response.status(404).json({ message: 'The registered account was not found.' });
         return;
       }
+      response.json({ details });
+    },
+  );
+
+  router.post(
+    '/admin/registrations/:id/review',
+    authenticate,
+    requirePermission(access, 'directory', 'edit'),
+    async (request, response): Promise<void> => {
+      if (!platformDirectory?.reviewRegistration) {
+        response.status(503).json({ message: 'The platform registration review service is unavailable.' });
+        return;
+      }
+      const body = request.body as Record<string, unknown>;
+      const decision = body?.decision;
+      const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+      if (!['approved', 'rejected', 'needs_information', 'suspended'].includes(String(decision))) {
+        response.status(400).json({ message: 'A valid review decision is required.' });
+        return;
+      }
+      if (['rejected', 'needs_information', 'suspended'].includes(String(decision)) && reason.length < 3) {
+        response.status(400).json({ message: 'A review reason is required.' });
+        return;
+      }
+      const details = await platformDirectory.reviewRegistration(
+        request.params['id'],
+        String(decision),
+        reason,
+      );
+      if (!details) {
+        response.status(404).json({ message: 'The registered account was not found or could not be reviewed.' });
+        return;
+      }
+      await store.recordAudit(
+        request.authUser!,
+        `registration.${String(decision)}`,
+        'registration',
+        request.params['id'],
+        { decision: String(decision), reason: reason || null },
+      );
       response.json({ details });
     },
   );

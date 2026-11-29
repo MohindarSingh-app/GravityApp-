@@ -18,6 +18,8 @@ async function attachUser(req, user, extras) {
     role: user.role,
     roleId: user.role_id,
     companyId: user.company_id || null,
+    companyApprovalStatus: user.company_approval_status || null,
+    companyApprovalReason: user.company_approval_reason || null,
     sessionId: extras.sessionId || null,
     emailVerified: Boolean(user.email_verified),
     phoneVerified: Boolean(user.phone_verified),

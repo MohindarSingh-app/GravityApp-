@@ -15,6 +15,33 @@ function requireAccess(action) {
     if (!req.auth || !can(req.auth.role, action)) {
       return next(new AppError('You do not have access to this area.', 403, 'FORBIDDEN'));
     }
+    const companyManagementActions = new Set([
+      'profile.read',
+      'profile.update',
+      'companies.create',
+      'companies.read',
+      'companies.update',
+      'companies.status',
+    ]);
+    if (
+      !companyManagementActions.has(action)
+      && (!req.auth.companyId || req.auth.companyApprovalStatus !== 'approved')
+    ) {
+      const status = req.auth.companyApprovalStatus;
+      const reason = req.auth.companyApprovalReason;
+      const message = status === 'suspended'
+        ? 'Company access is suspended.'
+        : status === 'rejected'
+          ? 'Company registration was rejected.'
+          : status === 'needs_information'
+            ? 'Additional company information is required.'
+            : 'Company approval is pending.';
+      return next(new AppError(
+        reason ? `${message} ${reason}` : message,
+        403,
+        'COMPANY_NOT_APPROVED',
+      ));
+    }
     return next();
   };
 }

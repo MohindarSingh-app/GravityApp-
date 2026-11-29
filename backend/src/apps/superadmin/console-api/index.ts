@@ -15,6 +15,7 @@ const { createPlatformDirectory } = require('./services/platform-directory.js') 
   createPlatformDirectory: () => {
     listRegistrations(): Promise<PlatformRegistration[]>;
     getRegistrationDetails(id: string): Promise<PlatformRegistrationDetails | null>;
+    reviewRegistration(id: string, decision: string, reason?: string): Promise<PlatformRegistrationDetails | null>;
   };
 };
 const { createOperationsDirectory } = require('./services/operations-directory.js') as {

@@ -184,7 +184,7 @@ function buildServiceRegistrations(users) {
       email: text(user.email),
       phone: text(user.phone),
       role: text(user.role) || 'user',
-      status: text(user.status) || 'active',
+      status: text(user.company_approval_status) || text(user.status) || 'active',
       registeredAt: asIso(user.created_at),
       profile: {
         businessName: null,
@@ -573,7 +573,7 @@ async function getServiceAdminDetails(connections, userId) {
      SELECT u.id, u.name AS full_name, u.email, u.phone, u.secondary_phone,
             u.email_verified, u.phone_verified, u.status, u.avatar_url,
             u.last_login_at, u.created_at, u.updated_at, role.name AS role,
-            co.company_name, co.city AS company_city,
+            co.company_name, co.city AS company_city, co.approval_status AS company_approval_status,
             COALESCE(totals.total_services, 0) AS total_services,
             COALESCE(totals.completed_services, 0) AS completed_services,
             latest.request_number AS latest_service_id,
@@ -613,7 +613,8 @@ async function getServiceAdminDetails(connections, userId) {
   ] = await Promise.all([
     servicePool.query(
       `SELECT company.company_name, company.industry, company.city, company.state,
-              company.country, company.address, company.status
+              company.country, company.address, company.status,
+              company.approval_status, company.approval_reason
          FROM public.companies company
         WHERE company.id = (SELECT company_id FROM public.users WHERE id = $1)
            OR EXISTS (
@@ -911,7 +912,8 @@ async function getServiceAdminDetails(connections, userId) {
     name: text(company.company_name) || 'Company',
     industry: text(company.industry),
     location: [text(company.city), text(company.state), text(company.country)].filter(Boolean).join(', ') || text(company.address),
-    status: text(company.status),
+    status: text(company.approval_status) || text(company.status),
+    approvalReason: text(company.approval_reason),
   }));
 
   return {
@@ -1023,7 +1025,7 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
               ORDER BY customer.user_id, request.created_at DESC
            )
            SELECT u.id, u.name AS full_name, u.email, u.phone, role.name AS role, u.status, u.created_at,
-                  co.company_name, co.city AS company_city,
+                  co.company_name, co.city AS company_city, co.approval_status AS company_approval_status,
                   COALESCE(totals.total_services, 0) AS total_services,
                   COALESCE(totals.completed_services, 0) AS completed_services,
                   latest.request_number AS latest_service_id,
@@ -1061,6 +1063,64 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
         return getProviderDetails(connections, match[2]);
       }
       return getServiceAdminDetails(connections, match[2]);
+    },
+    async reviewRegistration(id, decision, reason = '') {
+      const match = /^(energy-hub|service-admin):(.+)$/.exec(String(id));
+      if (!match) return null;
+      if (!['approved', 'rejected', 'needs_information', 'suspended'].includes(decision)) {
+        return null;
+      }
+      if (decision !== 'suspended' && !reason && decision !== 'approved') {
+        return null;
+      }
+      if (match[1] === 'energy-hub') {
+        if (!/^\d+$/.test(match[2])) return null;
+        const userId = Number(match[2]);
+        const application = await connections.providerDb.query(
+          `SELECT id, user_id FROM partner_applications
+            WHERE user_id = ? ORDER BY id DESC LIMIT 1`,
+          [userId],
+        );
+        if (!application[0]) return null;
+        const applicationId = application[0].id;
+        await connections.providerDb.run(
+          `UPDATE partner_applications
+              SET status = ?, rejection_reason = ?, updated_at = ?
+            WHERE id = ?`,
+          [decision, reason || null, new Date().toISOString(), applicationId],
+        );
+        await connections.providerDb.run(
+          `UPDATE users SET status = ?, updated_at = ? WHERE id = ?`,
+          [decision, new Date().toISOString(), userId],
+        );
+        await connections.providerDb.run(
+          `INSERT INTO audit_logs (actor_id, entity, entity_id, action, before_state, after_state, created_at)
+           VALUES (?, 'partner_application', ?, 'review_decision', NULL, ?, ?)`,
+          [null, applicationId, JSON.stringify({ status: decision, reason }), new Date().toISOString()],
+        );
+      } else {
+        const userId = match[2];
+        const companyResult = await connections.servicePool.query(
+          `SELECT company_id FROM public.users WHERE id = $1`,
+          [userId],
+        );
+        const companyId = companyResult.rows[0]?.company_id;
+        if (!companyId) return null;
+        await connections.servicePool.query(
+          `UPDATE public.companies
+              SET approval_status = $2, approval_reason = $3, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id`,
+          [companyId, decision, reason || null],
+        );
+        await connections.servicePool.query(
+          `INSERT INTO public.audit_logs
+             (company_id, action, entity_type, entity_id, description, metadata)
+           VALUES ($1, 'company.review_decision', 'company', $1, $2, $3::jsonb)`,
+          [companyId, `Company review decision: ${decision}`, JSON.stringify({ status: decision, reason })],
+        );
+      }
+      return this.getRegistrationDetails(id);
     },
   };
 }

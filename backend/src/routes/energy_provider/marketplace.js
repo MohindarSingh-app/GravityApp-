@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../../middleware/energy_provider/auth');
+const { authenticate, requireApprovedPartner } = require('../../middleware/energy_provider/auth');
 const {
   listProducts,
   listMyProducts,
@@ -22,7 +22,7 @@ const {
   raiseDispute,
 } = require('../../controllers/energy_provider/marketplaceController');
 
-router.use(authenticate);
+router.use(authenticate, requireApprovedPartner);
 
 // Supplier catalogue
 router.get('/products', listProducts);
