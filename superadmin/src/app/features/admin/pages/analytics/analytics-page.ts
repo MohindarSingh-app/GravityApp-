@@ -653,7 +653,7 @@ export class AnalyticsPage {
   }
 
   exportPdf(): void {
-    if (typeof window.print === 'function') window.print();
+    window.open('/api/superadmin/console/admin/operations/jobs/report.pdf', '_blank', 'noopener');
   }
 
   private aggregate(range: DateRange, granularity: Exclude<Granularity, 'auto'>): PeriodMetrics {

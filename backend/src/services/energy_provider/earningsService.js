@@ -7,7 +7,9 @@
  */
 
 const { EarningsModel } = require('../../models/energy_provider/MarketplaceModels');
+const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const { ApiError } = require('../../utils/energy_provider/apiError');
+const { db } = require('../../db/energy_provider/index');
 
 const EarningsService = {
   /** Every earnings row for the partner, newest first. */
@@ -64,14 +66,39 @@ const EarningsService = {
     const rows = await EarningsModel.findByPartner(user.id);
     const row = rows.find((entry) => String(entry.id) === String(earningId));
     if (!row) throw ApiError.notFound('Earning not found');
-    if (row.status === 'paid') {
-      throw ApiError.conflict('This earning has already been paid');
+    let application = await RegistrationModel.findLatestSubmittedByUserAndRole(user.id, user.role);
+    application = await RegistrationModel.restoreExpiredDisputeSuspension(application);
+    if (application && (
+      application.status !== 'approved' ||
+      application.reverification_required ||
+      !application.penny_drop_verified
+    )) {
+      throw ApiError.conflict('Payouts are locked until partner verification and bank confirmation are complete.');
     }
 
-    const updated = await EarningsModel.updateById(earningId, {
-      status: 'paid',
-      payoutDate: new Date().toISOString(),
-      bankReference: bankReference || row.bank_reference || '',
+    const updated = await db.transaction(async (handle) => {
+      const current = await handle.get('SELECT * FROM `earnings` WHERE `id` = ? FOR UPDATE', [earningId]);
+      if (!current) throw ApiError.notFound('Earning not found');
+      if (current.status === 'paid') throw ApiError.conflict('This earning has already been paid');
+      if (current.status !== 'pending') {
+        throw ApiError.conflict('Only pending earnings can be marked as paid.');
+      }
+      if (current.job_id !== null && current.job_id !== undefined) {
+        const activeDispute = await handle.get(
+          `SELECT reference FROM energy_provider.dispute_cases
+           WHERE job_id = ? AND is_demo = FALSE AND escrow_status <> 'RELEASED'
+           LIMIT 1`,
+          [String(current.job_id)],
+        );
+        if (activeDispute) {
+          throw ApiError.conflict('Payout is held by an unresolved dispute or pending settlement instruction.');
+        }
+      }
+      return EarningsModel.updateById(earningId, {
+        status: 'paid',
+        payoutDate: new Date().toISOString(),
+        bankReference: bankReference || current.bank_reference || '',
+      }, handle);
     });
 
     return EarningsModel.toApi(updated);

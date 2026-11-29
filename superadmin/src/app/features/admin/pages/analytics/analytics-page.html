@@ -16,8 +16,14 @@
         Analytics source unavailable
       }
     </span>
-    <button class="btn btn-ghost" type="button" (click)="exportCsv()">Export CSV</button>
-    <button class="btn btn-primary" type="button" (click)="exportPdf()">Print / Save PDF</button>
+    <button class="btn btn-ghost icon-only-button" type="button" (click)="exportCsv()"
+      aria-label="Export CSV" title="Export CSV">
+      <span class="menu-icon button-icon" data-icon="download" aria-hidden="true"></span>
+    </button>
+    <button class="btn btn-primary icon-only-button" type="button" (click)="exportPdf()"
+      aria-label="Print or save PDF" title="Print or save PDF">
+      <span class="menu-icon button-icon" data-icon="printer" aria-hidden="true"></span>
+    </button>
   </div>
 </section>
 
@@ -300,7 +306,10 @@
       </p>
     </div>
     @if (selectedPartner() || selectedCategory() !== 'all') {
-      <button class="btn btn-ghost" type="button" (click)="clearDrilldown()">Clear drilldown</button>
+      <button class="btn btn-ghost icon-only-button" type="button" (click)="clearDrilldown()"
+        aria-label="Clear drilldown" title="Clear drilldown">
+        <span class="menu-icon button-icon" data-icon="filter-clear" aria-hidden="true"></span>
+      </button>
     }
   </div>
   <div class="analytics-table-wrap">

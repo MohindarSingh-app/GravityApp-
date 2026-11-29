@@ -1,30 +1,301 @@
-<section class="page-head">
-  <div>
-    <h1>Partner Verification</h1>
-    <p>Submitted applications from the live partner database. Review actions are not connected.</p>
-  </div>
-  <span class="badge b-y">{{ ops.verifications().length }} pending</span>
-</section>
-
-@if (ops.sourceStatus('verification') === 'loading') {
-<div class="panel"><div class="panel-body empty-state">Loading submitted applications…</div></div>
-} @else if (ops.sourceStatus('verification') === 'not-connected') {
-<div class="panel"><div class="panel-body empty-state">No partner application source is connected.</div></div>
-} @else {
-<div class="card-list">
-  @for (v of ops.verifications(); track v.id) {
-  <div class="op-card">
-    <div class="oc-icon">{{ v.name.charAt(0) }}</div>
-    <div class="oc-main">
-      <strong>{{ v.name }} <span class="badge b-b">{{ v.type }}</span></strong>
-      <small>Applied {{ v.appliedAt }} · Documents: {{ v.documents.join(', ') }}</small>
+<main class="verification-page">
+  <header class="page-head verification-heading">
+    <div>
+      <span class="verification-eyebrow">FIELD PARTNERS · GRAPHICAL KYC &amp; COMPLIANCE</span>
+      <h1>Partner Verification</h1>
+      <p>Review partner identity, qualifications, bank confirmation and document health from onboarding records.</p>
     </div>
-    <div class="oc-actions"><span class="status-pill info">Read-only</span></div>
-  </div>
-  } @empty {
-  <div class="panel">
-    <div class="panel-body empty-state">No submitted partner applications are pending review.</div>
-  </div>
+    <div class="verification-heading-actions">
+      <span class="verification-live"><i></i> {{ ops.sourceStatus('verification') === 'connected' ? 'Live partner database' : 'Connecting partner database' }}</span>
+      <button class="verification-button verification-button-secondary" type="button" (click)="refresh()" [disabled]="busy()">
+        Refresh data
+      </button>
+    </div>
+  </header>
+
+  @if (ops.loadErrors()['verification']; as loadError) {
+    <div class="verification-alert" role="alert">{{ loadError }}</div>
   }
-</div>
-}
+  @if (actionError(); as error) {
+    <div class="verification-alert" role="alert">{{ error }}</div>
+  }
+  @if (actionMessage(); as message) {
+    <div class="verification-success" role="status">{{ message }}</div>
+  }
+
+  @if (ops.sourceStatus('verification') === 'loading' && !ops.verificationDashboard()) {
+    <section class="panel verification-empty" aria-live="polite">Loading partner applications and verification history…</section>
+  } @else if (ops.sourceStatus('error') && !ops.verificationDashboard()) {
+    <section class="panel verification-empty">
+      <strong>Verification data is unavailable</strong>
+      <span>Check the partner database connection and refresh this page.</span>
+    </section>
+  } @else {
+    <section class="verification-kpis" aria-label="Partner verification summary">
+      <article class="verification-kpi">
+        <span class="verification-kpi-symbol">KYC</span>
+        <div><strong>{{ ops.verificationMetrics()?.pendingKyc ?? 0 }}</strong><span>Pending KYC queue</span></div>
+        <small>{{ ops.verificationMetrics()?.urgentOver24Hours ?? 0 }} beyond 24-hour review SLA</small>
+      </article>
+      <article class="verification-kpi">
+        <span class="verification-kpi-symbol verification-kpi-green">✓</span>
+        <div><strong>{{ ops.verificationMetrics()?.verifiedActiveFleet ?? 0 }}</strong><span>Verified active partners</span></div>
+        <small>{{ ops.verificationMetrics()?.complianceRate ?? 0 }}% approved of submitted applications</small>
+      </article>
+      <article class="verification-kpi">
+        <span class="verification-kpi-symbol verification-kpi-violet">SLA</span>
+        <div><strong>{{ ops.verificationMetrics()?.averageApprovalSlaHours === null ? '—' : (ops.verificationMetrics()?.averageApprovalSlaHours | number:'1.1-1') + 'h' }}</strong><span>Average approval time</span></div>
+        <small>Measured from submission to stored approval time</small>
+      </article>
+      <article class="verification-kpi verification-kpi-warning">
+        <span class="verification-kpi-symbol verification-kpi-amber">!</span>
+        <div><strong>{{ ops.verificationMetrics()?.expiringDocuments ?? 0 }}</strong><span>Expiring in 30 days</span></div>
+        <small>Based on document expiry dates in partner records</small>
+      </article>
+    </section>
+
+    @if (ops.verificationDashboard(); as dashboard) {
+      <section class="verification-analytics" aria-label="Verification analytics">
+        <article class="panel verification-chart-card">
+          <header><span>ONBOARDING · {{ dashboard.metrics.complianceRate ?? 0 }}% CONVERSION</span><h2>Partner onboarding &amp; KYC funnel</h2></header>
+          @if (dashboard.charts.funnel.length) {
+            <app-admin-chart type="bar" [compact]="true" [labels]="funnelLabels()" [datasets]="funnelDatasets()" label="Partner onboarding and KYC funnel" />
+          } @else { <p class="verification-chart-empty">Submitted partner applications will populate the funnel.</p> }
+        </article>
+
+        <article class="panel verification-chart-card">
+          <header><span>DOCUMENT VAULT · STATUS BY TYPE</span><h2>Document verification health</h2></header>
+          @if (dashboard.charts.documentHealth.length) {
+            <app-admin-chart type="bar" [compact]="true" [labels]="documentHealthLabels()" [datasets]="documentHealthDatasets()" label="Document verification health by document type" />
+          } @else { <p class="verification-chart-empty">Uploaded KYC and compliance documents will appear here.</p> }
+        </article>
+
+        <article class="panel verification-chart-card">
+          <header><span>QUALIFICATION REVIEW · L1–L3</span><h2>Verified technical skill tiers</h2></header>
+          @if (dashboard.charts.skillTiers.length) {
+            <app-admin-chart type="doughnut" [compact]="true" [labels]="skillTierLabels()" [datasets]="skillTierDatasets()" label="Verified partners by technical skill tier" />
+          } @else { <p class="verification-chart-empty">Reviewers can assign a tier when a partner is approved.</p> }
+        </article>
+
+        <article class="panel verification-chart-card">
+          <header><span>FIELD COVERAGE · CITY</span><h2>City-wise partner coverage</h2></header>
+          @if (dashboard.charts.cityCoverage.length) {
+            <app-admin-chart type="bar" [compact]="true" [labels]="cityLabels()" [datasets]="cityDatasets()" label="Partner coverage by assigned city" />
+          } @else { <p class="verification-chart-empty">Assigned service cities will be compared here.</p> }
+        </article>
+
+        <article class="panel verification-chart-card">
+          <header><span>WEEKLY REVIEW THROUGHPUT</span><h2>Approvals vs. re-upload requests</h2></header>
+          <app-admin-chart type="bar" [compact]="true" [labels]="weeklyLabels()" [datasets]="weeklyDatasets()" label="Weekly partner approvals and re-upload requests" />
+        </article>
+
+        <article class="panel verification-chart-card">
+          <header><span>QUALITY AUDIT · HOLD REASONS</span><h2>Top rejection &amp; hold reasons</h2></header>
+          @if (dashboard.charts.rejectionReasons.length) {
+            <app-admin-chart type="bar" [compact]="true" [labels]="rejectionLabels()" [datasets]="rejectionDatasets()" label="Top partner rejection and hold reasons" />
+          } @else { <p class="verification-chart-empty">Recorded review reason codes will appear here.</p> }
+        </article>
+      </section>
+    }
+
+    <section class="panel verification-workspace" aria-label="Partner review queue and document inspector">
+      <aside class="verification-queue">
+        <div class="verification-queue-heading">
+          <div>
+            <span class="verification-chart-kicker">REVIEW QUEUE</span>
+            <h2>{{ pendingCount() }} applications</h2>
+          </div>
+          <span class="verification-queue-count">{{ reviewQueue().length }} shown</span>
+        </div>
+        <label class="verification-search">
+          <span class="sr-only">Search partner applications</span>
+          <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Search name, city, role or ID" />
+        </label>
+        <div class="verification-filters" role="group" aria-label="Filter partner queue">
+          <button type="button" [class.active]="filter() === 'all'" (click)="filter.set('all')">All</button>
+          <button type="button" [class.active]="filter() === 'needs_information'" (click)="filter.set('needs_information')">Re-upload</button>
+          <button type="button" [class.active]="filter() === 'reverification'" (click)="filter.set('reverification')">Re-verification</button>
+        </div>
+        <div class="verification-queue-list">
+          @for (application of reviewQueue(); track application.id) {
+            <button type="button" class="verification-queue-item" [class.selected]="selectedApplication()?.id === application.id" (click)="selectApplication(application)">
+              <span class="verification-avatar">{{ application.name.charAt(0).toUpperCase() }}</span>
+              <span class="verification-queue-copy">
+                <strong>{{ application.name }}</strong>
+                <small>{{ application.type.replace('_', ' ') }} · {{ application.city || 'City not assigned' }}</small>
+                <span class="verification-pill" [class]="statusTone(application)">{{ statusLabel(application) }}</span>
+              </span>
+              <span class="verification-queue-arrow" aria-hidden="true">›</span>
+            </button>
+          } @empty {
+            <div class="verification-queue-empty">
+              <strong>No applications in this queue</strong>
+              <span>Submitted partner applications awaiting review will appear here.</span>
+            </div>
+          }
+        </div>
+      </aside>
+
+      <section class="verification-inspector">
+        @if (selectedApplication(); as applicant) {
+          <header class="verification-inspector-heading">
+            <div>
+              <span class="verification-chart-kicker">APPLICATION · #{{ applicant.id }}</span>
+              <h2>{{ applicant.name }}</h2>
+              <p>{{ applicant.contactName }} · {{ applicant.type.replace('_', ' ') }} · Submitted {{ formatDate(applicant.appliedAt) }}</p>
+            </div>
+            <span class="verification-pill" [class]="statusTone(applicant)">{{ statusLabel(applicant) }}</span>
+          </header>
+
+          <div class="verification-profile-grid">
+            <div><span>Qualification</span><strong>{{ applicant.qualification || 'Not provided' }}</strong></div>
+            <div><span>Experience</span><strong>{{ applicant.experience || 'Not provided' }}</strong></div>
+            <div><span>Service city</span><strong>{{ applicant.city || 'Unassigned' }}</strong></div>
+            <div><span>Trust score</span><strong>{{ applicant.trustScore === null ? 'Not assessed' : applicant.trustScore + ' / 100' }}</strong></div>
+            <div><span>Selfie match</span><strong>{{ applicant.faceMatchPct === null ? 'Not assessed' : (applicant.faceMatchPct | number:'1.0-1') + '%' }}</strong></div>
+            <div><span>Bank penny-drop</span><strong [class.verification-text-good]="applicant.pennyDropVerified">{{ applicant.pennyDropVerified ? 'Verified' : 'Payout locked · pending' }}</strong></div>
+          </div>
+
+          <div class="verification-documents-heading">
+            <div><span class="verification-chart-kicker">KYC &amp; LICENSE VAULT</span><h3>Submitted documents</h3></div>
+            <span>{{ applicant.documents.length }} records · masked identifiers</span>
+          </div>
+          <div class="verification-document-layout">
+            <div class="verification-document-list">
+              @for (document of applicant.documents; track document.id) {
+                <article class="verification-document" [class.document-active]="selectedDocument()?.id === document.id">
+                  <button type="button" class="verification-document-open" (click)="previewDocument(document)" [disabled]="!canPreviewDocuments || !document.canPreview || previewBusy()">
+                    <span class="verification-file-mark">{{ document.mimeType === 'application/pdf' ? 'PDF' : 'DOC' }}</span>
+                    <span class="verification-document-copy">
+                      <strong>{{ documentLabel(document) }}</strong>
+                      <small>{{ (isSuperadmin && document.documentNumberUnmasked) ? document.documentNumberUnmasked : (document.documentNumberMasked || document.fileName || 'Identifier not stored') }}</small>
+                      <small>{{ document.expiryDate ? 'Expires ' + formatDate(document.expiryDate) : 'No expiry date recorded' }}</small>
+                    </span>
+                    <span class="verification-pill" [class]="documentTone(document.status)">{{ document.status }}</span>
+                  </button>
+                  @if (isSuperadmin && document.canPreview) {
+                    <button class="verification-button verification-button-secondary" type="button" (click)="downloadDocument(document)">Download original</button>
+                  }
+                  @if (document.rejectionReason) { <p class="verification-document-reason">{{ document.rejectionReason }}</p> }
+                  @if (canEdit) {
+                    <label class="verification-reupload-check">
+                      <input type="checkbox" [checked]="isMarkedForReupload(document.id)" (change)="toggleReuploadEvent(document, $event)" />
+                      <span>Request re-upload</span>
+                    </label>
+                  }
+                </article>
+              } @empty {
+                <div class="verification-document-empty">No partner documents were submitted with this application.</div>
+              }
+            </div>
+            <div class="verification-document-viewer">
+              @if (previewBusy()) {
+                <span>Opening secure document preview…</span>
+              } @else if (previewUrl() && isImagePreview()) {
+                <div class="verification-viewer-tools">
+                  <button type="button" (click)="adjustZoom(-0.25)" aria-label="Zoom out">−</button>
+                  <span>{{ (imageZoom() * 100) | number:'1.0-0' }}%</span>
+                  <button type="button" (click)="adjustZoom(0.25)" aria-label="Zoom in">+</button>
+                  <button type="button" (click)="rotateImage()">Rotate</button>
+                  <button type="button" (click)="resetImageView()">Reset</button>
+                </div>
+                <div class="verification-image-stage">
+                  <img [src]="previewUrl()" [style.transform]="'scale(' + imageZoom() + ') rotate(' + imageRotation() + 'deg)'" alt="Selected partner verification document" />
+                </div>
+              } @else if (previewUrl() && isPdfPreview()) {
+                <iframe [src]="previewResourceUrl()" title="Partner verification document preview"></iframe>
+              } @else if (selectedDocument(); as document) {
+                <div class="verification-viewer-empty">
+                  <strong>{{ canPreviewDocuments ? (document.canPreview ? 'Select the document to preview' : 'Secure preview unavailable') : 'Document preview restricted' }}</strong>
+                  <span>{{ canPreviewDocuments ? (document.canPreview ? 'The file opens only after an authorized preview request.' : 'This document is stored outside the supported secure preview service.') : 'Your role can view masked document details only.' }}</span>
+                  @if (isSuperadmin && document.canPreview) {
+                    <button class="verification-button verification-button-secondary" type="button" (click)="downloadDocument(document)">Download original</button>
+                  }
+                </div>
+              } @else {
+                <div class="verification-viewer-empty">
+                  <strong>Document inspector</strong>
+                  <span>Select a submitted document to inspect its status and available preview.</span>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="verification-review-fields">
+            <label>
+              <span>Assign city</span>
+              <input type="text" maxlength="120" [(ngModel)]="reviewCity" [disabled]="!canEdit" placeholder="Jaipur" />
+            </label>
+            <label>
+              <span>Verified skill tier</span>
+              <select [(ngModel)]="reviewSkillTier" [disabled]="!canEdit">
+                <option value="">Not assigned</option>
+                <option value="L1_DELIVERY">L1 · Delivery &amp; site survey</option>
+                <option value="L2_PANEL_WIREMAN">L2 · Panel &amp; switchgear</option>
+                <option value="L3_VFD_PLC">L3 · VFD &amp; PLC specialist</option>
+              </select>
+            </label>
+            <label>
+              <span>Trust score (0–100)</span>
+              <input type="number" min="0" max="100" step="1" [(ngModel)]="reviewTrustScore" [disabled]="!canEdit" placeholder="Not assessed" />
+            </label>
+            <label>
+              <span>Selfie match %</span>
+              <input type="number" min="0" max="100" step="0.1" [(ngModel)]="reviewFaceMatchPct" [disabled]="!canEdit" placeholder="Not assessed" />
+            </label>
+            <label class="verification-bank-check">
+              <input type="checkbox" [(ngModel)]="reviewPennyDropVerified" [disabled]="!canEdit" />
+              <span>Bank penny-drop verified — release payout lock</span>
+            </label>
+          </div>
+
+          @if (canEdit) {
+            <div class="verification-review-fields verification-review-reason">
+              <label>
+                <span>Review note / reason</span>
+                <textarea rows="2" maxlength="500" [(ngModel)]="reviewReason" placeholder="Explain what needs to be corrected or why this decision was made"></textarea>
+              </label>
+              <label>
+                <span>Reason code</span>
+                <select [(ngModel)]="reviewReasonCode">
+                  <option value="">Choose if applicable</option>
+                  <option value="BLURRY_INVALID_DOC">Blurry / invalid document</option>
+                  <option value="BANK_NAME_MISMATCH">Bank name mismatch</option>
+                  <option value="POLICE_VERIFICATION_PENDING">Police verification pending</option>
+                  <option value="LICENSE_EXPIRED">Expired electrical license</option>
+                  <option value="IDENTITY_MISMATCH">Identity mismatch</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+            </div>
+            <div class="verification-actions">
+              <button class="verification-button verification-button-approve" type="button" (click)="review('approved')" [disabled]="busy() || !applicant.documents.length">Approve partner</button>
+              <button class="verification-button verification-button-warning" type="button" (click)="review('needs_information')" [disabled]="busy() || !selectedReuploadDocumentIds().length">Request re-upload</button>
+              <button class="verification-button verification-button-danger" type="button" (click)="review('rejected')" [disabled]="busy()">Reject</button>
+              @if (!applicant.reverificationRequired) {
+                <button class="verification-button verification-button-secondary" type="button" (click)="review('reverification_required')" [disabled]="busy() || !selectedReuploadDocumentIds().length">Flag for re-verification</button>
+              }
+            </div>
+          } @else {
+            <p class="verification-readonly-note">Your role can inspect masked application details but does not have review permissions.</p>
+          }
+
+          <div class="verification-connections">
+            <span>CONNECTED WORKFLOWS</span>
+            <a routerLink="/partner-app">Partner onboarding</a>
+            <a routerLink="/jobs">Job eligibility</a>
+            <a routerLink="/livemonitor">Live Monitor</a>
+            <a routerLink="/finance">Payout verification</a>
+            <a routerLink="/disputes">Disputes &amp; re-verification</a>
+            <a routerLink="/inventory">Van inventory</a>
+          </div>
+        } @else {
+          <div class="verification-inspector-empty">
+            <strong>No submitted applications awaiting review</strong>
+            <span>The database-backed funnel and document analytics remain available above.</span>
+          </div>
+        }
+      </section>
+    </section>
+  }
+</main>

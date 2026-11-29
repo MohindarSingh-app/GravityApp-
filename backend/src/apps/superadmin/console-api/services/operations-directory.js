@@ -2,6 +2,11 @@ const { pool: servicePool } = require('../../../../config/energy_service/db');
 const { createAdminJobAssignmentService } = require('./admin-job-assignment');
 const { createAdminRepairWorkflowService } = require('./admin-repair-workflow');
 const { createAdminProjectWorkflow } = require('./admin-project-workflow');
+const { createAdminInventoryWorkflow } = require('./admin-inventory-workflow');
+const { createAdminPartnerVerification } = require('./admin-partner-verification');
+const { createAdminDisputesWorkflow } = require('./admin-disputes-workflow');
+const { createAdminCompanyAccounts } = require('./admin-company-accounts');
+const companyAccounts = createAdminCompanyAccounts(servicePool);
 
 const numeric = (value) => {
   const parsed = Number(value);
@@ -191,6 +196,7 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
     amountSource: totalBill > 0 ? 'customer quote' : basePay + serviceCharge > 0 ? 'base pay and service charge' : null,
     site: text(row.site_area || row.site_address) || '—',
     companyAmc,
+    companyCreditHold: row.company_credit_hold === true,
     companySiteCount: optionalNumeric(row.company_site_count),
     category: text(row.category) || undefined,
     priority: ['critical', 'urgent', 'emergency'].includes(String(row.urgency).toLowerCase())
@@ -246,18 +252,21 @@ async function getJobs() {
               partner.full_name AS partner_name, partner.business_name AS partner_business_name,
               customer_sites.site_count AS company_site_count,
               customer_amc.status AS company_amc_status,
-              customer_amc.end_date AS company_amc_end_date
+              customer_amc.end_date AS company_amc_end_date,
+              customer_account.credit_hold_flag AS company_credit_hold
          FROM energy_provider.jobs job
          LEFT JOIN energy_provider.users partner ON partner.id = job.assigned_partner_id
          LEFT JOIN energy_provider.job_live_locations live ON live.job_id = job.id
          LEFT JOIN LATERAL (
-           SELECT company.id
+           SELECT company.id, company.account_id
              FROM public.companies company
             WHERE LOWER(TRIM(company.company_name)) =
                   LOWER(TRIM(COALESCE(job.customer_company, job.customer_name)))
             ORDER BY company.id
             LIMIT 1
          ) customer_company ON TRUE
+         LEFT JOIN public.company_accounts customer_account
+           ON customer_account.id = customer_company.account_id
          LEFT JOIN LATERAL (
            SELECT COUNT(*)::int AS site_count
              FROM public.sites site
@@ -351,111 +360,59 @@ async function getPartnerRoleCounts() {
   })));
 }
 
-async function getVerifications() {
-  const rows = await providerQuery(
-    `SELECT application.id, application.partner_role, application.submitted_at,
-            partner.full_name, partner.business_name,
-            COALESCE(
-              json_agg(DISTINCT document.doc_type)
-                FILTER (WHERE document.doc_type IS NOT NULL),
-              '[]'::json
-            ) AS documents
-       FROM energy_provider.partner_applications application
-       JOIN energy_provider.users partner ON partner.id = application.user_id
-       LEFT JOIN energy_provider.partner_documents document ON document.application_id = application.id
-      WHERE application.status IN ('submitted', 'pending', 'under_review')
-      GROUP BY application.id, partner.full_name, partner.business_name
-      ORDER BY application.submitted_at DESC NULLS LAST, application.id DESC`,
-  );
-  return source(rows.map((row) => ({
-    id: String(row.id),
-    name: text(row.business_name || row.full_name) || `Application ${row.id}`,
-    type: text(row.partner_role) || 'Partner',
-    documents: jsonArray(row.documents).map(text).filter(Boolean),
-    appliedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : '',
-  })));
+async function getCompanies() {
+  return companyAccounts.getDashboard();
 }
 
-async function getCompanies() {
-  const result = await servicePool.query(
-    `SELECT company.id, company.company_name, company.gst_number, company.status,
-            (SELECT COUNT(*)::int FROM sites site WHERE site.company_id = company.id) AS sites,
-            (SELECT COUNT(*)::int FROM users member WHERE member.company_id = company.id) AS users,
-            (SELECT COUNT(*)::int FROM energy_provider.jobs job
-              WHERE LOWER(TRIM(job.customer_company)) = LOWER(TRIM(company.company_name))) AS total_jobs,
-            COALESCE((
-              SELECT SUM(order_row.total)
-                FROM orders order_row
-               WHERE order_row.company_id = company.id AND order_row.status <> 'cancelled'
-            ), 0) +
-            COALESCE((
-              SELECT SUM(earning.gross_amount)
-                FROM energy_provider.jobs job
-                JOIN energy_provider.earnings earning ON earning.job_id = job.id
-               WHERE LOWER(TRIM(job.customer_company)) = LOWER(TRIM(company.company_name))
-            ), 0) AS revenue,
-            (SELECT contract.status FROM amc_contracts contract
-              WHERE contract.company_id = company.id
-              ORDER BY contract.end_date DESC NULLS LAST LIMIT 1) AS amc_status,
-            (SELECT contract.end_date FROM amc_contracts contract
-              WHERE contract.company_id = company.id
-              ORDER BY contract.end_date DESC NULLS LAST LIMIT 1) AS amc_end_date,
-            GREATEST(
-              (SELECT MAX(COALESCE(job.completed_at, job.created_at))
-                 FROM energy_provider.jobs job
-                WHERE LOWER(TRIM(COALESCE(job.customer_company, job.customer_name))) =
-                      LOWER(TRIM(company.company_name))
-                  AND job.status NOT IN ('cancelled', 'declined')),
-              (SELECT MAX(COALESCE(request.completed_at, request.submitted_at, request.created_at))
-                 FROM service_requests request
-                WHERE request.company_id = company.id
-                  AND request.status NOT IN ('draft', 'cancelled')),
-              (SELECT MAX(COALESCE(ticket.completed_at, ticket.submitted_at, ticket.created_at))
-                 FROM repair_tickets ticket
-                WHERE ticket.company_id = company.id
-                  AND ticket.status NOT IN ('draft', 'cancelled'))
-            ) AS last_activity_at
-       FROM companies company
-      ORDER BY company.company_name, company.id`,
-  );
-  return source(result.rows.map((row) => {
-    const daysLeft = row.amc_end_date
-      ? Math.ceil((new Date(row.amc_end_date).getTime() - Date.now()) / 86_400_000)
-      : null;
-    const amc = row.amc_status !== 'active' ? 'None'
-      : daysLeft !== null && daysLeft <= 30 ? 'Expiring' : 'Active';
-    return {
-      id: String(row.id),
-      name: text(row.company_name),
-      gst: text(row.gst_number),
-      sites: numeric(row.sites),
-      users: numeric(row.users),
-      amc,
-      totalJobs: numeric(row.total_jobs),
-      revenue: numeric(row.revenue),
-      lastActivityAt: row.last_activity_at ? new Date(row.last_activity_at).toISOString() : null,
-    };
-  }));
+async function getCompanyInvoices() {
+  return companyAccounts.getInvoices();
 }
 
 async function getAmcs() {
   const result = await servicePool.query(
     `SELECT contract.id, contract.contract_number, contract.contract_type, contract.coverage,
-            contract.end_date, contract.status, contract.company_id, company.company_name
+            contract.start_date, contract.end_date, contract.visit_frequency,
+            contract.visits_per_year, contract.next_visit_date,
+            contract.assigned_engineer_name, contract.assigned_service_team,
+            contract.service_contact, contract.status, contract.is_demo,
+            contract.company_id, company.company_name
        FROM amc_contracts contract
        LEFT JOIN companies company ON company.id = contract.company_id
       ORDER BY contract.end_date ASC NULLS LAST, contract.id`,
   );
   return source(result.rows.map((row) => {
     const endDate = row.end_date ? new Date(row.end_date) : null;
+    const startDate = row.start_date ? new Date(row.start_date) : null;
+    const nextVisitDate = row.next_visit_date ? new Date(row.next_visit_date) : null;
+    const daysLeft = endDate ? Math.ceil((endDate.getTime() - Date.now()) / 86_400_000) : 0;
+    const isDemo = row.is_demo === true
+      || String(row.is_demo).toLowerCase() === 'true'
+      || String(row.contract_number || '').toUpperCase().includes('DEMO');
+    const recordedStatus = text(row.status).toLowerCase();
+    const status = daysLeft < 0
+      ? 'expired'
+      : daysLeft <= 30
+        ? 'expiring_soon'
+        : (recordedStatus || 'active');
     return {
       id: text(row.contract_number || row.id),
       company: text(row.company_name) || '—',
-      plan: [row.contract_type, row.coverage].filter(Boolean).map(text).join(' — ') || 'AMC',
+      plan: text(row.contract_type) || '—',
+      coverage: text(row.coverage) || '—',
+      startDate: startDate ? startDate.toISOString().slice(0, 10) : '',
       expires: endDate ? endDate.toISOString().slice(0, 10) : '',
-      daysLeft: endDate ? Math.ceil((endDate.getTime() - Date.now()) / 86_400_000) : 0,
-      compliance: text(row.status) || 'Unknown',
+      daysLeft,
+      compliance: status,
       value: null,
+      visitFrequency: text(row.visit_frequency) || '—',
+      visitsPerYear: row.visits_per_year === null || row.visits_per_year === undefined
+        ? null
+        : numeric(row.visits_per_year),
+      nextVisitDate: nextVisitDate ? nextVisitDate.toISOString().slice(0, 10) : '',
+      assignedEngineer: text(row.assigned_engineer_name) || null,
+      assignedTeam: text(row.assigned_service_team) || null,
+      serviceContact: text(row.service_contact) || null,
+      isDemo,
     };
   }));
 }
@@ -463,9 +420,20 @@ async function getAmcs() {
 async function getPayouts() {
   const rows = await providerQuery(
     `SELECT earning.id, earning.partner_id, earning.job_id, earning.net_amount,
-            earning.status, earning.created_at, partner.full_name, partner.business_name
+            earning.status, earning.created_at, partner.full_name, partner.business_name,
+            dispute.reference AS dispute_reference
        FROM energy_provider.earnings earning
        LEFT JOIN energy_provider.users partner ON partner.id = earning.partner_id
+       LEFT JOIN LATERAL (
+         SELECT case_row.reference
+           FROM energy_provider.dispute_cases case_row
+          WHERE case_row.job_id = earning.job_id::text
+            AND case_row.is_demo = FALSE
+            AND case_row.escrow_status <> 'RELEASED'
+            AND earning.status <> 'paid'
+          ORDER BY case_row.created_at DESC
+          LIMIT 1
+       ) dispute ON TRUE
       ORDER BY earning.created_at DESC, earning.id DESC`,
   );
   return source(rows.map((row) => ({
@@ -473,24 +441,11 @@ async function getPayouts() {
     partner: text(row.business_name || row.full_name) || `Partner ${row.partner_id}`,
     period: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : '',
     jobs: row.job_id ? 1 : 0,
+    jobId: row.job_id ? String(row.job_id) : null,
     amount: numeric(row.net_amount),
     status: row.status === 'paid' ? 'paid' : 'pending',
-  })));
-}
-
-async function getInventory() {
-  const rows = await providerQuery(
-    `SELECT id, name, sku, category, quantity, reorder_level
-       FROM energy_provider.inventory_items
-      ORDER BY name, id`,
-  );
-  return source(rows.map((row) => ({
-    sku: text(row.sku || row.id),
-    name: text(row.name),
-    category: text(row.category),
-    stock: numeric(row.quantity),
-    low: numeric(row.reorder_level),
-    supplier: '—',
+    disputeHold: !!row.dispute_reference,
+    disputeRef: row.dispute_reference ? String(row.dispute_reference) : null,
   })));
 }
 
@@ -1165,16 +1120,10 @@ const readers = {
   jobs: getJobs,
   livemonitor: getJobs,
   'partner-app': getPartnerRoleCounts,
-  verification: getVerifications,
-  disputes: async () => ({
-    ...source([], 'not-connected'),
-    message: 'No connected disputes data source is configured.',
-  }),
   companies: getCompanies,
   amc: getAmcs,
   finance: getPayouts,
-  invoices: async () => ({ ...source([], 'not-connected'), message: 'No invoice table or API is connected.' }),
-  inventory: getInventory,
+  invoices: getCompanyInvoices,
   repair: getRepairs,
   projects: getProjects,
   analytics: getAnalytics,
@@ -1184,11 +1133,31 @@ function createOperationsDirectory() {
   const assignmentService = createAdminJobAssignmentService();
   const repairWorkflowService = createAdminRepairWorkflowService(servicePool);
   const projectWorkflowService = createAdminProjectWorkflow(servicePool);
+  const inventoryWorkflow = createAdminInventoryWorkflow(servicePool);
+  const partnerVerification = createAdminPartnerVerification(servicePool);
+  const disputesWorkflow = createAdminDisputesWorkflow(servicePool);
   return {
-    async getData(domain) {
+    async getData(domain, options = {}) {
+      if (domain === 'inventory') return inventoryWorkflow.getInventory({ includeCosts: false });
+      if (domain === 'verification') return partnerVerification.getDashboard();
+      if (domain === 'disputes') return disputesWorkflow.getDashboard(options);
       const reader = readers[domain];
       return reader ? reader() : null;
     },
+    getVerificationDashboard: partnerVerification.getDashboard,
+    reviewPartnerApplication: partnerVerification.reviewApplication,
+    getVerificationDocumentContent: partnerVerification.getDocumentContent,
+    createDisputeCase: disputesWorkflow.createCase,
+    updateDisputeStatus: disputesWorkflow.updateStatus,
+    resolveDisputeCase: disputesWorkflow.resolveCase,
+    getInventory: inventoryWorkflow.getInventory,
+    createInventoryItem: inventoryWorkflow.createItem,
+    importInventoryItems: inventoryWorkflow.importItems,
+    updateInventoryItem: inventoryWorkflow.updateItem,
+    deleteInventoryItem: inventoryWorkflow.deleteItem,
+    createInventorySupplier: inventoryWorkflow.createSupplier,
+    createInventoryLocation: inventoryWorkflow.createLocation,
+    recordInventoryMovement: inventoryWorkflow.recordMovement,
     assignJob: assignmentService.assignJob,
     transitionRepairStage: repairWorkflowService.transitionStage,
     updateRepairWorkshop: repairWorkflowService.updateWorkshopDetails,
@@ -1196,6 +1165,10 @@ function createOperationsDirectory() {
     transitionProjectStatus: projectWorkflowService.transitionStatus,
     createProjectMilestone: projectWorkflowService.createMilestone,
     updateProjectMilestone: projectWorkflowService.updateMilestone,
+    getCompanyAccountDetail: companyAccounts.getAccountDetail,
+    updateCompanyCreditHold: companyAccounts.updateCreditHold,
+    updateCompanyAssetSerial: companyAccounts.updateAssetSerial,
+    markCompanyInvoicePaid: companyAccounts.markInvoicePaid,
   };
 }
 

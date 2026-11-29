@@ -5,12 +5,12 @@ import { RouterLink } from '@angular/router';
 import { interval } from 'rxjs';
 import { AdminApiService } from '../../../../core/services/admin-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import type { InventoryItem } from '../../../../core/models/inventory.model';
 import type { PlatformRegistrationDetails } from '../../../../core/models/user.model';
 import { AdminChart } from '../../../../shared/admin-chart/admin-chart';
 import {
   OperationsService,
   jobSkillMatchCount,
-  type InventoryItem,
   type Job,
   type JobActivity,
   type Partner,

@@ -12,8 +12,10 @@
       </label>
     }
     @if (canLoadPlatformData()) {
-      <button class="refresh-button" type="button" (click)="loadPlatformData()" [disabled]="loadingPlatformData()">
-        {{ loadingPlatformData() ? 'Refreshing…' : 'Refresh live data' }}
+      <button class="refresh-button icon-only-button" type="button" (click)="loadPlatformData()"
+        [disabled]="loadingPlatformData()" [attr.aria-label]="loadingPlatformData() ? 'Refreshing live data' : 'Refresh live data'"
+        title="Refresh live data">
+        <span class="menu-icon button-icon" data-icon="refresh" [class.spinning]="loadingPlatformData()" aria-hidden="true"></span>
       </button>
     }
   </div>
@@ -246,8 +248,6 @@
                   <small>Not rated yet</small>
                 } @else {
                   <small>Saved profile score</small>
-                } @else {
-                  <small>No saved rating</small>
                 }
               </span>
               <strong class="provider-score">{{ formatRating(provider.profile.rating) }}</strong>

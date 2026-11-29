@@ -181,7 +181,7 @@
 .projects-timeline-unplanned { display: block; padding: 4px 6px; color: var(--t-3); font-size: 8px; }
 
 .projects-drawer-backdrop { position: fixed; z-index: 1250; inset: 0; display: flex; justify-content: flex-end; background: rgba(10, 18, 30, .52); backdrop-filter: blur(2px); }
-.projects-drawer { display: flex; width: min(760px, 94vw); height: 100%; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); background: var(--surface); box-shadow: -12px 0 35px rgba(15, 23, 42, .2); }
+.projects-drawer { display: flex; width: min(462px, 100%); height: 100%; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); background: var(--surface); box-shadow: -12px 0 35px rgba(15, 23, 42, .2); }
 .projects-drawer-header { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 19px 20px 14px; border-bottom: 1px solid var(--border); }
 .projects-drawer-header > div { min-width: 0; }
 .projects-drawer-header h2 { margin: 4px 0; color: var(--t); font-size: 17px; overflow-wrap: anywhere; }

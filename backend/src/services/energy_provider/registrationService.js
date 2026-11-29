@@ -296,7 +296,9 @@ const RegistrationService = {
   async uploadDocument(id, { type, name, file, mimeType, sizeBytes }) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
     if (!type || !file) {
       throw ApiError.badRequest('Document type and file are required');
     }
@@ -334,7 +336,9 @@ const RegistrationService = {
   async deleteDocument(id, docId) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
     const documents = await DocumentModel.findByApplication(id);
     const found = documents.find((doc) => String(doc.id) === String(docId));
     if (!found) throw ApiError.notFound('Document not found');

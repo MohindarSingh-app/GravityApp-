@@ -2,14 +2,22 @@ import { inject, Injectable, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AdminApiService, type OperationAssignment } from './admin-api.service';
 import { AuthService } from './auth.service';
+import type { InventoryDashboardData, InventoryItem } from '../models/inventory.model';
+import type {
+  VerificationDashboard,
+  VerificationMetricSet,
+  VerificationRequest,
+  VerificationReviewInput,
+} from '../models/verification.model';
+import type { Dispute, DisputeStatus, DisputeVerdict, DisputesDashboard } from '../models/dispute.model';
+import type { CompanyAccount, CompanyPortfolio } from '../models/company.model';
 import type { PageKey } from '../models/user.model';
 
 export type JobStatus = 'unassigned' | 'progress' | 'completed' | 'sla-risk';
 export type JobPriority = 'low' | 'normal' | 'high' | 'critical';
 export type JobStage = 'triage' | 'assigned' | 'scheduled' | 'on-site' | 'in-service' | 'quality-check';
-export type DisputeStatus = 'open' | 'investigating' | 'resolved';
 export type InvoiceType = 'customer' | 'partner';
-export type InvoiceStatus = 'paid' | 'unpaid' | 'overdue';
+export type InvoiceStatus = 'paid' | 'unpaid' | 'overdue' | 'void';
 export type ProjectStatus =
   | 'draft'
   | 'submitted'
@@ -72,6 +80,7 @@ export interface Job {
   amount: number;
   site: string;
   companyAmc?: 'active' | 'expiring' | 'none';
+  companyCreditHold?: boolean;
   companySiteCount?: number | null;
   jobType?: string;
   targetRole?: string;
@@ -138,44 +147,25 @@ export function jobSkillMatchCount(job: Job, partner: Partner): number {
   }).length;
 }
 
-export interface VerificationRequest {
-  id: string;
-  name: string;
-  type: string;
-  documents: string[];
-  appliedAt: string;
-}
-
-export interface Dispute {
-  id: string;
-  job: string;
-  partner: string;
-  reason: string;
-  status: DisputeStatus;
-  openedAt: string;
-  amount: number;
-}
-
-export interface Company {
-  id?: string;
-  name: string;
-  gst: string;
-  sites: number;
-  users: number;
-  amc: string;
-  totalJobs: number;
-  revenue: number;
-  lastActivityAt?: string | null;
-}
+export type Company = CompanyAccount;
 
 export interface AmcContract {
   id: string;
   company: string;
   plan: string;
+  coverage: string;
+  startDate: string;
   expires: string;
   daysLeft: number;
   compliance: string;
   value: number | null;
+  visitFrequency: string;
+  visitsPerYear: number | null;
+  nextVisitDate: string;
+  assignedEngineer: string | null;
+  assignedTeam: string | null;
+  serviceContact: string | null;
+  isDemo: boolean;
 }
 
 export interface Payout {
@@ -185,24 +175,19 @@ export interface Payout {
   jobs: number;
   amount: number;
   status: 'pending' | 'paid';
+  jobId?: string | null;
+  disputeHold?: boolean;
+  disputeRef?: string | null;
 }
 
 export interface Invoice {
   id: string;
+  number?: string;
   type: InvoiceType;
   party: string;
   amount: number;
   status: InvoiceStatus;
   due: string;
-}
-
-export interface InventoryItem {
-  sku: string;
-  name: string;
-  category: string;
-  stock: number;
-  low: number;
-  supplier: string | null;
 }
 
 export interface RepairTicket {
@@ -376,8 +361,10 @@ export class OperationsService {
   private readonly auth = inject(AuthService);
   private started = false;
   private readonly _companies = signal<Company[]>([]);
+  readonly companyPortfolio = signal<CompanyPortfolio | null>(null);
   private readonly _amcs = signal<AmcContract[]>([]);
   private readonly _inventory = signal<InventoryItem[]>([]);
+  readonly inventoryDashboard = signal<InventoryDashboardData | null>(null);
   private readonly analyticsEvents = signal<AnalyticsEvent[]>([]);
   private readonly _analyticsInsights = signal<AnalyticsInsights>(EMPTY_ANALYTICS_INSIGHTS);
   private readonly sourceStatuses = signal<Record<string, SourceStatus>>({});
@@ -387,7 +374,10 @@ export class OperationsService {
   readonly jobsLastSyncedAt = signal<string | null>(null);
   readonly partnerRoleCounts = signal<PartnerRoleCount[]>([]);
   readonly verifications = signal<VerificationRequest[]>([]);
+  readonly verificationMetrics = signal<VerificationMetricSet | null>(null);
+  readonly verificationDashboard = signal<VerificationDashboard | null>(null);
   readonly disputes = signal<Dispute[]>([]);
+  readonly disputeDashboard = signal<DisputesDashboard | null>(null);
   readonly payouts = signal<Payout[]>([]);
   readonly invoices = signal<Invoice[]>([]);
   readonly repairs = signal<RepairTicket[]>([]);
@@ -543,18 +533,64 @@ export class OperationsService {
         this.sourceStatuses.update((statuses) => ({ ...statuses, analytics: result.sourceStatus }));
         return true;
       }
+      if (domain === 'inventory') {
+        const result = await this.api.getOperations<InventoryDashboardData>(domain);
+        this._inventory.set(result.items);
+        this.inventoryDashboard.set(result);
+        this.sourceStatuses.update((statuses) => ({ ...statuses, inventory: result.sourceStatus }));
+        this.loadErrors.update((errors) => {
+          const next = { ...errors };
+          delete next['inventory'];
+          return next;
+        });
+        return true;
+      }
+      if (domain === 'verification') {
+        const result = await this.api.getOperations<VerificationDashboard>(domain);
+        this.verifications.set(result.items);
+        this.verificationMetrics.set(result.metrics);
+        this.verificationDashboard.set(result);
+        this.sourceStatuses.update((statuses) => ({ ...statuses, verification: result.sourceStatus }));
+        this.loadErrors.update((errors) => {
+          const next = { ...errors };
+          delete next['verification'];
+          return next;
+        });
+        return true;
+      }
+      if (domain === 'disputes') {
+        const result = await this.api.getOperations<DisputesDashboard>(domain);
+        this.disputes.set(result.items);
+        this.disputeDashboard.set(result);
+        this.sourceStatuses.update((statuses) => ({ ...statuses, disputes: result.sourceStatus }));
+        this.loadErrors.update((errors) => {
+          const next = { ...errors };
+          delete next['disputes'];
+          return next;
+        });
+        return true;
+      }
+      if (domain === 'companies') {
+        const result = await this.api.getCompanyPortfolio();
+        this._companies.set(result.items);
+        this.companyPortfolio.set(result);
+        this.sourceStatuses.update((statuses) => ({ ...statuses, companies: result.sourceStatus }));
+        this.loadErrors.update((errors) => {
+          const next = { ...errors };
+          delete next['companies'];
+          return next;
+        });
+        return true;
+      }
       const result = await this.api.getOperations<OperationsResponse<
-        VerificationRequest | Dispute | Company | AmcContract | Payout | Invoice |
-        InventoryItem | RepairTicket | ProjectRequest
+        Dispute | Company | AmcContract | Payout | Invoice |
+        RepairTicket | ProjectRequest
       >>(domain);
       this.sourceStatuses.update((statuses) => ({ ...statuses, [domain]: result.sourceStatus }));
-      if (domain === 'verification') this.verifications.set(result.items as VerificationRequest[]);
       if (domain === 'disputes') this.disputes.set(result.items as Dispute[]);
-      if (domain === 'companies') this._companies.set(result.items as Company[]);
       if (domain === 'amc') this._amcs.set(result.items as AmcContract[]);
       if (domain === 'finance') this.payouts.set(result.items as Payout[]);
       if (domain === 'invoices') this.invoices.set(result.items as Invoice[]);
-      if (domain === 'inventory') this._inventory.set(result.items as InventoryItem[]);
       if (domain === 'repair') this.repairs.set(result.items as RepairTicket[]);
       if (domain === 'projects') this.projects.set(result.items as ProjectRequest[]);
       return true;
@@ -573,6 +609,19 @@ export class OperationsService {
     }
   }
 
+  refreshInventory(): Promise<boolean> {
+    return this.loadDomain('inventory');
+  }
+
+  refreshCompanies(): Promise<boolean> {
+    return this.loadDomain('companies');
+  }
+
+  async updateCompanyCreditHold(id: string, creditHold: boolean): Promise<boolean> {
+    await this.api.updateCompanyCreditHold(id, creditHold);
+    return this.loadDomain('companies');
+  }
+
   /* -------- dashboard aggregates -------- */
   readonly liveJobs = () => this.jobs().filter((job) => job.status !== 'completed');
   readonly unassignedJobs = () => this.liveJobs().filter((job) => job.status === 'unassigned');
@@ -582,9 +631,14 @@ export class OperationsService {
   );
   readonly slaRiskJobs = () => this.jobs().filter((j) => j.status === 'sla-risk');
   readonly partnersOnline = () => this.partners().filter((p) => p.online);
-  readonly pendingApprovals = () => this.verifications().length;
+  readonly pendingApprovals = () => this.verificationMetrics()?.pendingKyc ??
+    this.verifications().filter((item) =>
+      ['submitted', 'pending', 'under_review', 'needs_information'].includes(item.status) ||
+      item.reverificationRequired,
+    ).length;
   readonly openDisputes = () => this.disputes().filter((d) => d.status !== 'resolved');
   readonly pendingPayouts = () => this.payouts().filter((p) => p.status === 'pending');
+  readonly heldPayouts = () => this.pendingPayouts().filter((p) => p.disputeHold);
   readonly pendingPayoutTotal = () => this.pendingPayouts().reduce((n, p) => n + p.amount, 0);
   readonly monthRevenue = () => this.revenueTrend.at(-1)?.value ?? 0;
   readonly todayServiceEarnings = () => {
@@ -664,19 +718,32 @@ export class OperationsService {
     return this.loadDomain('projects');
   }
 
-  approvePartner(id: string): void {
-    this.verifications.update((list) => list.filter((v) => v.id !== id));
+  async refreshVerification(): Promise<boolean> {
+    return this.loadDomain('verification');
   }
 
-  rejectPartner(id: string): void {
-    this.verifications.update((list) => list.filter((v) => v.id !== id));
+  async reviewPartnerApplication(id: string, input: VerificationReviewInput): Promise<boolean> {
+    await this.api.reviewPartnerApplication(id, input);
+    return this.loadDomain('verification');
   }
 
-  resolveDispute(id: string, resolution: DisputeStatus): void {
-    this.disputes.update((list) => list.map((d) => (d.id === id ? { ...d, status: resolution } : d)));
+  async updateDisputeStatus(id: string, status: DisputeStatus): Promise<boolean> {
+    await this.api.updateDisputeStatus(id, status);
+    return this.loadDomain('disputes');
   }
 
-  markInvoicePaid(id: string): void {
-    this.invoices.update((list) => list.map((i) => (i.id === id ? { ...i, status: 'paid' as const } : i)));
+  async resolveDispute(id: string, verdict: DisputeVerdict, note: string): Promise<boolean> {
+    await this.api.resolveDispute(id, verdict, note);
+    return this.loadDomain('disputes');
+  }
+
+  async markInvoicePaid(id: string): Promise<boolean> {
+    const invoice = this.invoices().find((item) => item.id === id);
+    if (!invoice) throw new Error('Invoice is not available in the current list.');
+    if (invoice.type !== 'customer') {
+      throw new Error('Partner invoice payment updates are not connected.');
+    }
+    await this.api.markCompanyInvoicePaid(id);
+    return this.loadDomain('invoices');
   }
 }

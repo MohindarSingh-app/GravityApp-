@@ -177,6 +177,80 @@
   }
 }
 
+.inventory-page .inventory-chart-card,
+.verification-page .verification-chart-card,
+.disputes-page .disputes-chart,
+.disputes-page .case-register-row,
+.inventory-page .inventory-item-card,
+.inventory-page .inventory-kanban > section > article,
+.verification-page .verification-document {
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.inventory-page .inventory-chart-card:hover,
+.verification-page .verification-chart-card:hover,
+.disputes-page .disputes-chart:hover,
+.inventory-page .inventory-item-card:hover,
+.inventory-page .inventory-kanban > section > article:hover,
+.verification-page .verification-document:hover {
+  border-color: color-mix(in srgb, var(--theme-1) 32%, var(--border));
+  box-shadow: 0 6px 20px rgba(var(--theme-1-rgb), .1);
+  transform: translateY(-1px);
+}
+
+.inventory-page .inventory-item-card:focus-within,
+.verification-page .verification-document:focus-within,
+.disputes-page .dossier-resolution:focus-within {
+  border-color: color-mix(in srgb, var(--theme-1) 45%, var(--border));
+  box-shadow: 0 0 0 3px rgba(var(--theme-1-rgb), .1);
+}
+
+.inventory-page :focus-visible,
+.verification-page :focus-visible,
+.disputes-page :focus-visible {
+  outline: 2px solid var(--theme-1);
+  outline-offset: 2px;
+}
+
+.inventory-page :is(.inventory-table-scroll, .inventory-modal),
+.verification-page :is(.verification-queue-list, .verification-document-list, .verification-image-stage),
+.disputes-page .case-register-scroll {
+  overscroll-behavior: contain;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.inventory-page :is(.inventory-table-scroll, .inventory-modal)::-webkit-scrollbar,
+.verification-page :is(.verification-queue-list, .verification-document-list, .verification-image-stage)::-webkit-scrollbar,
+.disputes-page .case-register-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.inventory-page :is(.inventory-table-scroll, .inventory-modal)::-webkit-scrollbar-track,
+.verification-page :is(.verification-queue-list, .verification-document-list, .verification-image-stage)::-webkit-scrollbar-track,
+.disputes-page .case-register-scroll::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: transparent;
+}
+
+.inventory-page :is(.inventory-table-scroll, .inventory-modal)::-webkit-scrollbar-thumb,
+.verification-page :is(.verification-queue-list, .verification-document-list, .verification-image-stage)::-webkit-scrollbar-thumb,
+.disputes-page .case-register-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--border-strong);
+  background-clip: padding-box;
+}
+
+.inventory-page :is(.inventory-table-scroll, .inventory-modal)::-webkit-scrollbar-thumb:hover,
+.verification-page :is(.verification-queue-list, .verification-document-list, .verification-image-stage)::-webkit-scrollbar-thumb:hover,
+.disputes-page .case-register-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--t-2);
+  background-clip: padding-box;
+}
+
 .insight-item {
   display: grid;
   align-content: start;

@@ -2,6 +2,15 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 
+jest.mock('@react-native-community/geolocation', () => ({
+  __esModule: true,
+  default: {
+    getCurrentPosition: jest.fn(),
+    watchPosition: jest.fn(() => 1),
+    clearWatch: jest.fn(),
+  },
+}));
+
 jest.mock('react-native-config', () => ({
   __esModule: true,
   default: { API_URL: 'http://127.0.0.1:3000' },

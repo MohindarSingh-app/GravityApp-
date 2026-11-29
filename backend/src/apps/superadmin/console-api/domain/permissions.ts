@@ -28,38 +28,39 @@ export const DEFAULT_PAGES = [
   { key: 'settings', label: 'Settings', group: 'Apps & Admin' },
 ] as const;
 
+export type Page = { key: string; label: string; group: string };
 export type PageKey = (typeof DEFAULT_PAGES)[number]['key'];
 export type PagePermissions = Record<PermissionAction, boolean>;
 export type RolePermissions = Record<PageKey, PagePermissions>;
 export type PermissionMatrix = Record<Role, RolePermissions>;
 
-let pagesCache: typeof DEFAULT_PAGES | null = null;
+let pagesCache: Page[] | null = null;
 let pagesCacheTime = 0;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
-async function loadPagesFromDb(): Promise<typeof DEFAULT_PAGES> {
+async function loadPagesFromDb(): Promise<Page[]> {
   const now = Date.now();
   if (pagesCache && now - pagesCacheTime < CACHE_TTL_MS) {
     return pagesCache;
   }
   try {
     const { rows } = await pool.query(
-      `SELECT key, label, group_name AS group FROM superadmin.pages WHERE is_active = TRUE ORDER BY sort_order ASC`
+      `SELECT key, label, group_name AS group_name FROM superadmin.pages WHERE is_active = TRUE ORDER BY sort_order ASC`
     );
     if (rows && rows.length > 0) {
-      const pages = rows.map((row: any) => ({
-        key: row.key,
-        label: row.label,
-        group: row.group,
+      const pages = (rows as Array<Record<string, unknown>>).map((row) => ({
+        key: String(row.key),
+        label: String(row.label),
+        group: String(row.group_name),
       }));
-      pagesCache = pages as typeof DEFAULT_PAGES;
+      pagesCache = pages;
       pagesCacheTime = now;
       return pagesCache;
     }
   } catch (error) {
     // Fall back to defaults
   }
-  pagesCache = [...DEFAULT_PAGES] as typeof DEFAULT_PAGES;
+  pagesCache = [...DEFAULT_PAGES];
   pagesCacheTime = now;
   return pagesCache;
 }
@@ -74,21 +75,22 @@ const EMPTY_ACTIONS: PagePermissions = {
 function buildRolePermissions(
   enabledPages: readonly PageKey[],
   allowedActions: readonly PermissionAction[],
-  pages: typeof DEFAULT_PAGES = DEFAULT_PAGES,
-  actions: readonly PermissionAction[] = DEFAULT_ACTIONS,
+  pages: readonly Page[] = DEFAULT_PAGES,
 ): RolePermissions {
   return Object.fromEntries(
     pages.map(({ key }) => [
       key,
       enabledPages.includes(key as PageKey)
-        ? Object.fromEntries(actions.map((action) => [action, actions.includes(action)]))
+        ? Object.fromEntries(
+            DEFAULT_ACTIONS.map((action) => [action, allowedActions.includes(action)]),
+          )
         : { ...EMPTY_ACTIONS },
     ]),
   ) as RolePermissions;
 }
 
 export async function createDefaultPermissionMatrix(): Promise<PermissionMatrix> {
-  const pages = await loadPagesFromDb();
+  const pages: readonly Page[] = await loadPagesFromDb();
   const allPages = pages.map(({ key }) => key as PageKey);
   const allActions = [...DEFAULT_ACTIONS];
   const adminPages = allPages.filter((key) => !['users', 'activity'].includes(key));
@@ -104,7 +106,7 @@ export async function createDefaultPermissionMatrix(): Promise<PermissionMatrix>
 }
 
 export function createDefaultPermissionMatrixSync(): PermissionMatrix {
-  const pages = pagesCache || DEFAULT_PAGES;
+  const pages: readonly Page[] = pagesCache ?? DEFAULT_PAGES;
   const allPages = pages.map(({ key }) => key as PageKey);
   const allActions = [...DEFAULT_ACTIONS];
   const adminPages = allPages.filter((key) => !['users', 'activity'].includes(key));
@@ -113,9 +115,9 @@ export function createDefaultPermissionMatrixSync(): PermissionMatrix {
   );
 
   return {
-    superadmin: buildRolePermissions(allPages, allActions, pages as typeof DEFAULT_PAGES),
-    admin: buildRolePermissions(adminPages, ['view', 'create', 'edit', 'delete'], pages as typeof DEFAULT_PAGES),
-    viewer: buildRolePermissions(viewerPages, ['view'], pages as typeof DEFAULT_PAGES),
+    superadmin: buildRolePermissions(allPages, allActions, pages),
+    admin: buildRolePermissions(adminPages, ['view', 'create', 'edit', 'delete'], pages),
+    viewer: buildRolePermissions(viewerPages, ['view'], pages),
   };
 }
 
@@ -124,7 +126,7 @@ export function isRole(value: unknown): value is Role {
 }
 
 export function isPageKey(value: unknown): value is PageKey {
-  const pages = pagesCache || DEFAULT_PAGES;
+  const pages: readonly Page[] = pagesCache ?? DEFAULT_PAGES;
   return typeof value === 'string' && pages.some((page) => page.key === value);
 }
 
@@ -133,7 +135,7 @@ export function isPermissionAction(value: unknown): value is PermissionAction {
 }
 
 export function validateRolePermissions(value: unknown): value is RolePermissions {
-  const pages = pagesCache || DEFAULT_PAGES;
+  const pages: readonly Page[] = pagesCache ?? DEFAULT_PAGES;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const permissions = value as Record<string, unknown>;
 
@@ -163,10 +165,10 @@ export function getACTIONS(): readonly PermissionAction[] {
   return DEFAULT_ACTIONS;
 }
 
-export async function getPAGES(): Promise<typeof DEFAULT_PAGES> {
-  return loadPagesFromDb();
+export function getPAGESsync(): readonly Page[] {
+  return pagesCache ?? DEFAULT_PAGES;
 }
 
-export function getPAGESsync(): typeof DEFAULT_PAGES {
-  return pagesCache || DEFAULT_PAGES;
+export async function getPAGES(): Promise<readonly Page[]> {
+  return loadPagesFromDb();
 }
