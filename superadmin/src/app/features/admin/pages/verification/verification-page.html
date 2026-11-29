@@ -19,7 +19,10 @@
       <strong>{{ v.name }} <span class="badge b-b">{{ v.type }}</span></strong>
       <small>Applied {{ v.appliedAt }} · Documents: {{ v.documents.join(', ') }}</small>
     </div>
-    <div class="oc-actions"><span class="status-pill info">Read-only</span></div>
+    <div class="oc-actions">
+      <button type="button" class="status-pill info" (click)="approve(v.id)">Approve</button>
+      <button type="button" class="status-pill danger" (click)="reject(v.id)">Reject</button>
+    </div>
   </div>
   } @empty {
   <div class="panel">

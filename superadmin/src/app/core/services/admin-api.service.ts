@@ -187,6 +187,21 @@ export class AdminApiService {
     return response.details;
   }
 
+  async reviewRegistration(
+    id: string,
+    decision: 'approved' | 'rejected' | 'needs_information' | 'suspended',
+    reason = '',
+  ): Promise<PlatformRegistrationDetails> {
+    const response = await firstValueFrom(
+      this.http.post<{ details: PlatformRegistrationDetails }>(
+        `${API_PREFIX}/admin/registrations/${encodeURIComponent(id)}/review`,
+        { decision, reason },
+        { withCredentials: true },
+      ),
+    );
+    return response.details;
+  }
+
   async openTrackingProfile(id: string): Promise<PlatformRegistrationDetails> {
     const response = await firstValueFrom(
       this.http.post<{ details: PlatformRegistrationDetails }>(

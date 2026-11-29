@@ -219,6 +219,7 @@ export interface PlatformRegistrationDetails {
       industry: string | null;
       location: string | null;
       status: string | null;
+      approvalReason?: string | null;
     }>;
     sites: Array<{
       name: string;

@@ -6,6 +6,7 @@ export const companyApi = {
   get: (id) => request(`/api/companies/${id}`),
   select: (id) => request(`/api/companies/${id}/select`, { method: 'POST', body: {} }),
   update: (id, body) => request(`/api/companies/${id}`, { method: 'PATCH', body }),
+  resubmit: (id) => request(`/api/companies/${id}/resubmit`, { method: 'POST', body: {} }),
 };
 
 export const siteApi = {

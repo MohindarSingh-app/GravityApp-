@@ -4,6 +4,7 @@ const catalogService = require('../../services/energy_service/catalog.service');
 const { asyncHandler } = require('../../utils/energy_service/asyncHandler');
 const { validate } = require('../../middleware/energy_service/validate.middleware');
 const { requireAuth } = require('../../middleware/energy_service/auth.middleware');
+const { requireAccess } = require('../../middleware/energy_service/role.middleware');
 const { sendSuccess } = require('../../utils/energy_service/response');
 const { can } = require('../../services/energy_service/rbac.service');
 const AppError = require('../../utils/energy_service/AppError');
@@ -36,7 +37,7 @@ function requireManufacturerWrite(req, _res, next) {
   return next(new AppError('You do not have access to add a make or brand.', 403, 'FORBIDDEN'));
 }
 
-router.get('/', requireAuth, validate(listSchema), asyncHandler(async (req, res) => {
+router.get('/', requireAuth, requireAccess('marketplace.read'), validate(listSchema), asyncHandler(async (req, res) => {
   const groups = [...new Set(req.query.groups.split(','))];
   res.set('Cache-Control', 'private, max-age=300');
   sendSuccess(res, await catalogService.list(groups));

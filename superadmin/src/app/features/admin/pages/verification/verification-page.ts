@@ -9,4 +9,14 @@ import { OperationsService } from '../../../../core/services/operations.service'
 })
 export class VerificationPage {
   readonly ops = inject(OperationsService);
+
+  approve(id: string): void {
+    void this.ops.approvePartner(id);
+  }
+
+  reject(id: string): void {
+    const reason = window.prompt('Enter the rejection reason');
+    if (!reason || reason.trim().length < 3) return;
+    void this.ops.rejectPartner(id, reason.trim());
+  }
 }

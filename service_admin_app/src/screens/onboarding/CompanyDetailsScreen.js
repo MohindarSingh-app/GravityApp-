@@ -8,6 +8,9 @@ import { Screen } from '../../components/Screen';
 import { ONBOARDING } from '../../constants/onboarding';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../theme/ThemeContext';
+import { Banner } from '../../components/Banner';
+import { Button } from '../../components/ui/Button';
+import { useState } from 'react';
 
 export function CompanyDetailsScreen() {
   const navigation = useNavigation();
@@ -17,6 +20,24 @@ export function CompanyDetailsScreen() {
   } = useAuth();
   const { type } = useTheme();
   const settings = route.name === 'Company';
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalError, setApprovalError] = useState('');
+  const approvalStatus = company?.approvalStatus || 'approved';
+  const canResubmit = ['needs_information', 'rejected'].includes(approvalStatus);
+
+  async function resubmitApproval() {
+    if (!company?.id) return;
+    setApprovalBusy(true);
+    setApprovalError('');
+    try {
+      await companyApi.resubmit(company.id);
+      await refreshAccount();
+    } catch (error) {
+      setApprovalError(error?.message || 'Could not resubmit company approval.');
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
 
   async function goBack() {
     if (navigation.canGoBack()) {
@@ -59,6 +80,24 @@ export function CompanyDetailsScreen() {
         />
       )}
       <Text style={type.display} accessibilityRole="header">Company details</Text>
+      {approvalStatus !== 'approved' ? (
+        <>
+          <Banner
+            tone={approvalStatus === 'rejected' || approvalStatus === 'suspended' ? 'error' : 'warning'}
+            message={company?.approvalReason
+              ? `Company status: ${approvalStatus}. ${company.approvalReason}`
+              : `Company status: ${approvalStatus}.`}
+          />
+          {canResubmit ? (
+            <Button
+              title="Resubmit for approval"
+              loading={approvalBusy}
+              onPress={resubmitApproval}
+            />
+          ) : null}
+          {approvalError ? <Banner message={approvalError} tone="error" /> : null}
+        </>
+      ) : null}
       <Text style={type.muted}>
         {settings
           ? 'Edits are saved to the currently selected company workspace.'

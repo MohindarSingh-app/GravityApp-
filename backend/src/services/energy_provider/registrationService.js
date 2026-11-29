@@ -74,9 +74,10 @@ const RegistrationService = {
 
     const roleApplications = role ? await RegistrationModel.findByMobile(mobile) : [];
     const existingRoleApplication = roleApplications.find(
-      (item) => item.partner_role === role && item.status !== 'rejected'
+      (item) => item.partner_role === role && ['draft', 'needs_information'].includes(item.status)
     );
-    if (existingRoleApplication && existingRoleApplication.status !== 'draft') {
+    if (existingRoleApplication && existingRoleApplication.status !== 'draft'
+      && existingRoleApplication.status !== 'needs_information') {
       throw ApiError.conflict('This partner role is already registered for this mobile number. Please log in instead.');
     }
 
@@ -129,7 +130,9 @@ const RegistrationService = {
   async savePersonalDetails(id, details) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
 
     const emergencyContact = String(details.emergencyContact || details.emergencyContactPhone || '').trim();
     const emergencyContactName = String(details.emergencyContactName || '').trim();
@@ -196,7 +199,7 @@ const RegistrationService = {
     if (application.partner_role && application.partner_role !== role) {
       throw ApiError.badRequest('The selected partner type must match this role-specific registration');
     }
-    if (application.status !== 'draft') {
+    if (!['draft', 'needs_information'].includes(application.status)) {
       throw ApiError.conflict('Submitted role registrations cannot be changed; start a separate role application');
     }
     const updated = await RegistrationModel.updateById(id, {
@@ -225,7 +228,9 @@ const RegistrationService = {
   async saveBankDetails(id, details) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
 
     if (!details.accountNumber || !details.ifscCode) {
       throw ApiError.badRequest('Account number and IFSC code are required');
@@ -258,7 +263,9 @@ const RegistrationService = {
   async saveServiceArea(id, { serviceAreas, serviceArea, travelRadiusKm }) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
 
     const areas = Array.isArray(serviceAreas)
       ? serviceAreas
@@ -296,7 +303,9 @@ const RegistrationService = {
   async uploadDocument(id, { type, name, file, mimeType, sizeBytes }) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
     if (!type || !file) {
       throw ApiError.badRequest('Document type and file are required');
     }
@@ -334,7 +343,9 @@ const RegistrationService = {
   async deleteDocument(id, docId) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
     const documents = await DocumentModel.findByApplication(id);
     const found = documents.find((doc) => String(doc.id) === String(docId));
     if (!found) throw ApiError.notFound('Document not found');

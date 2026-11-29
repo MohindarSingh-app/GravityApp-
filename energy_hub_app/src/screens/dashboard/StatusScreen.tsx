@@ -127,6 +127,16 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ route, navigation })
           {status === 'approved' && (
             <AppButton title="Go to Dashboard" onPress={() => navigation.navigate('Home')} />
           )}
+          {status === 'needs_information' && (
+            <AppButton
+              title="Update & Resubmit"
+              onPress={() => navigation.navigate('PersonalInfo', {
+                registrationId,
+                mobile: user?.mobile || '',
+                email: user?.email || '',
+              })}
+            />
+          )}
           <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
             <Text style={styles.logoutText}>Logout</Text>
           </TouchableOpacity>

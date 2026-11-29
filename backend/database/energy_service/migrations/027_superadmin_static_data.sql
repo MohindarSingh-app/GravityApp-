@@ -130,9 +130,7 @@ CREATE TABLE IF NOT EXISTS superadmin.repair_stage_transitions (
   from_stage VARCHAR(40) NOT NULL,
   to_stage VARCHAR(40) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (from_stage, to_stage),
-  CONSTRAINT repair_stage_transitions_from_fk FOREIGN KEY (from_stage) REFERENCES superadmin.workflow_statuses(code),
-  CONSTRAINT repair_stage_transitions_to_fk FOREIGN KEY (to_stage) REFERENCES superadmin.workflow_statuses(code)
+  PRIMARY KEY (from_stage, to_stage)
 );
 
 INSERT INTO superadmin.repair_stage_transitions (from_stage, to_stage) VALUES

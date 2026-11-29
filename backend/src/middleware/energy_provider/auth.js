@@ -47,4 +47,25 @@ const authenticate = async (req, res, next) => {
   }
 };
 
-module.exports = { authenticate };
+const requireApprovedPartner = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  if (req.user.status !== 'approved') {
+    const reason = req.user.status === 'suspended'
+      ? 'Your partner account has been suspended.'
+      : req.user.status === 'rejected'
+        ? 'Your partner application was rejected.'
+        : req.user.status === 'needs_information'
+          ? 'Additional information is required for your partner application.'
+          : 'Your partner application is pending approval.';
+    return res.status(403).json({
+      success: false,
+      code: 'PARTNER_NOT_APPROVED',
+      message: reason,
+    });
+  }
+  return next();
+};
+
+module.exports = { authenticate, requireApprovedPartner };

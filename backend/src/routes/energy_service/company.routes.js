@@ -71,6 +71,13 @@ router.patch(
   validate(updateCompanySchema),
   asyncHandler(companyController.update),
 );
+router.post(
+  '/:id/resubmit',
+  requireAuth,
+  requireAccess('companies.update'),
+  validate(companyIdSchema),
+  asyncHandler(companyController.resubmit),
+);
 
 router.post(
   '/:companyId/sites',

@@ -1,6 +1,6 @@
 ﻿const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../../middleware/energy_provider/auth');
+const { authenticate, requireApprovedPartner } = require('../../middleware/energy_provider/auth');
 const {
   listOpenJobs,
   listMyJobs,
@@ -19,6 +19,7 @@ const {
   maskedCall,
 } = require('../../controllers/energy_provider/jobController');
 router.use(authenticate);
+router.use(requireApprovedPartner);
 // Reads
 router.get('/open', listOpenJobs);
 router.get('/mine', listMyJobs);

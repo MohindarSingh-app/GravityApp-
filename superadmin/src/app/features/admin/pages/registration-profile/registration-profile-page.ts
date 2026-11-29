@@ -70,6 +70,29 @@ export class RegistrationProfilePage {
     this.activeTab.set(tab);
   }
 
+  async review(decision: 'approved' | 'rejected' | 'needs_information' | 'suspended'): Promise<void> {
+    const details = this.details();
+    if (!details) return;
+    let reason = '';
+    if (decision !== 'approved') {
+      const entered = window.prompt(
+        decision === 'suspended'
+          ? 'Enter the suspension reason'
+          : decision === 'rejected'
+            ? 'Enter the rejection reason'
+            : 'Enter the information the account must correct',
+      );
+      if (!entered || entered.trim().length < 3) return;
+      reason = entered.trim();
+    }
+    try {
+      const reviewed = await this.api.reviewRegistration(details.registration.id, decision, reason);
+      this.details.set(reviewed);
+    } catch (error) {
+      this.error.set(this.api.errorMessage(error, 'Unable to save the review decision.'));
+    }
+  }
+
   countBarHeight(value: number): number {
     return Math.max(value > 0 ? 8 : 0, (value / this.maxMonthlyCount()) * 100);
   }

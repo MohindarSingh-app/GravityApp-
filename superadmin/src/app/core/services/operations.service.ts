@@ -664,12 +664,14 @@ export class OperationsService {
     return this.loadDomain('projects');
   }
 
-  approvePartner(id: string): void {
-    this.verifications.update((list) => list.filter((v) => v.id !== id));
+  async approvePartner(id: string): Promise<void> {
+    await this.api.reviewRegistration(id, 'approved');
+    await this.loadDomain('verification');
   }
 
-  rejectPartner(id: string): void {
-    this.verifications.update((list) => list.filter((v) => v.id !== id));
+  async rejectPartner(id: string, reason: string): Promise<void> {
+    await this.api.reviewRegistration(id, 'rejected', reason);
+    await this.loadDomain('verification');
   }
 
   resolveDispute(id: string, resolution: DisputeStatus): void {

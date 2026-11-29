@@ -26,6 +26,8 @@ function toPublicCompany(row) {
     pincode: row.pincode,
     address: row.address,
     status: row.status,
+    approvalStatus: row.approval_status || 'approved',
+    approvalReason: row.approval_reason || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -76,6 +78,7 @@ async function createCompany(user, input, req) {
         pincode: input.pincode,
         address: input.address,
         status: 'active',
+        approvalStatus: 'pending',
         ownerUserId: user.id,
       }, client);
       const owner = await roleModel.findByName(ROLES.OWNER, client);
@@ -202,6 +205,32 @@ async function setCompanyStatus(user, companyId, status, req) {
   return updateCompany(user, companyId, { status }, req);
 }
 
+async function resubmitCompany(user, companyId, req) {
+  if (!rbacService.canAccessCompany(user, companyId)) {
+    throw new AppError('You do not have access to this company.', 403, 'FORBIDDEN');
+  }
+  return withTransaction(async (client) => {
+    const company = await companyModel.findById(companyId, client);
+    if (!company) throw new AppError('Company not found.', 404, 'NOT_FOUND');
+    if (!['needs_information', 'rejected'].includes(company.approval_status)) {
+      throw new AppError('Only a company asked for changes or rejected can be resubmitted.', 409, 'INVALID_APPROVAL_STATE');
+    }
+    const updated = await companyModel.updateApprovalStatus(companyId, 'pending', null, client);
+    await auditService.createAuditLog({
+      userId: user.id,
+      companyId,
+      action: 'company.review_resubmitted',
+      entityType: 'company',
+      entityId: companyId,
+      description: 'Company resubmitted for approval',
+      req,
+      metadata: { previousStatus: company.approval_status },
+      client,
+    });
+    return { company: toPublicCompany(updated) };
+  });
+}
+
 async function listCompanyUsers(user, companyId) {
   if (!rbacService.canAccessCompany(user, companyId)) {
     throw new AppError('You do not have access to this company.', 403, 'FORBIDDEN');
@@ -218,5 +247,6 @@ module.exports = {
   selectCompany,
   updateCompany,
   setCompanyStatus,
+  resubmitCompany,
   listCompanyUsers,
 };
