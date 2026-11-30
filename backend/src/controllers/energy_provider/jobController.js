@@ -61,14 +61,24 @@ const saveParts = asyncHandler(async (req, res) =>
   ok(res, 'Parts saved', await JobService.saveParts(req.user, req.params.id, req.body || {}))
 );
 
+/** POST /api/v1/jobs/:id/workflow/estimate */
+const submitEstimate = asyncHandler(async (req, res) =>
+  ok(res, 'Estimate submitted for customer approval', await JobService.submitEstimate(req.user, req.params.id, req.body || {}))
+);
+
 /** POST /api/v1/jobs/:id/workflow/photos */
 const savePhotos = asyncHandler(async (req, res) =>
   ok(res, 'Photos saved', await JobService.savePhotos(req.user, req.params.id, req.body || {}))
 );
 
+/** POST /api/v1/jobs/:id/workflow/request-signoff-otp */
+const requestCompletionOtp = asyncHandler(async (req, res) =>
+  ok(res, 'Customer sign-off code requested', await JobService.requestCompletionOtp(req.user, req.params.id, req))
+);
+
 /** POST /api/v1/jobs/:id/workflow/complete - sign off and close the job. */
 const completeJob = asyncHandler(async (req, res) =>
-  ok(res, 'Job completed', await JobService.completeJob(req.user, req.params.id, req.body || {}))
+  ok(res, 'Job completed', await JobService.completeJob(req.user, req.params.id, req.body || {}, req))
 );
 
 /** POST /api/v1/jobs/:id/masked-call - open a protected call session (GAP-01). */
@@ -120,7 +130,9 @@ module.exports = {
   recordLiveLocation,
   saveDiagnosis,
   saveParts,
+  submitEstimate,
   savePhotos,
+  requestCompletionOtp,
   completeJob,
   listOpenDeliveryJobs,
   acceptDelivery,

@@ -96,6 +96,7 @@ const makeJob = async (overrides) =>
     customerName: 'Ravi Kumar',
     customerCompany: 'Acme Industries',
     customerPhone: '9876543210',
+    customerOtp: overrides.customerOtp || '482193',
     siteAddress: 'Plot 21, MIDC',
     siteArea: 'Pune',
     basePay: 1000,

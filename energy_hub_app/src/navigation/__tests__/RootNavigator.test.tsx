@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { describe, expect, it, jest } from '@jest/globals';
 import { RootNavigator } from '../RootNavigator';
 import { UserPreferencesProvider } from '../../providers/UserPreferencesProvider';
@@ -9,7 +9,11 @@ const mockAuthState = {
   isAuthenticated: false,
   user: null as any,
   previewRole: null as any,
+  postLoginRoute: null as any,
   setPreviewRole: jest.fn(),
+  clearPostLoginRoute: jest.fn(() => {
+    mockAuthState.postLoginRoute = null;
+  }),
   logout: jest.fn(),
 };
 
@@ -77,6 +81,7 @@ jest.mock('../../services/api', () => ({
     getProfile: () => Promise.resolve({
       data: { role: 'service_partner', fullName: 'Test Partner', isOnline: false, isBusy: false, jobsCompleted: 3, rating: 4.8, roleAccounts: [{ role: 'service_partner', status: 'approved', userId: 1 }] },
     }),
+    getDocumentChecklist: () => Promise.resolve({ data: [] }),
   },
 }));
 
@@ -126,6 +131,7 @@ describe('RootNavigator', () => {
     mockAuthState.isLoading = false;
     mockAuthState.isAuthenticated = true;
     mockAuthState.user = { id: '1', mobile: '9876543210', role: 'service_partner', status: 'approved' };
+    mockAuthState.postLoginRoute = null;
     const screen = renderNavigator();
     await waitFor(() => expect(screen.getByLabelText('Home')).toBeTruthy());
     expect(screen.getByText('Good day,')).toBeTruthy();
@@ -135,6 +141,39 @@ describe('RootNavigator', () => {
     expect(screen.queryByLabelText('Schedule')).toBeNull();
     expect(screen.getByLabelText('Profile')).toBeTruthy();
     expect(screen.getByText('Service work overview')).toBeTruthy();
+  });
+
+  it('opens the pending post-login route after authentication changes the screen set', async () => {
+    mockAuthState.isLoading = true;
+    mockAuthState.isAuthenticated = false;
+    mockAuthState.user = null;
+    mockAuthState.postLoginRoute = null;
+    mockAuthState.clearPostLoginRoute.mockClear();
+    const screen = renderNavigator();
+
+    await act(async () => {
+      mockAuthState.isLoading = false;
+      mockAuthState.isAuthenticated = true;
+      mockAuthState.user = { id: '12', mobile: '6377595936', role: 'service_partner', status: 'pending' };
+      mockAuthState.postLoginRoute = {
+        name: 'PersonalInfo',
+        params: {
+          registrationId: '6',
+          mobile: '6377595936',
+          email: 'partner@example.com',
+          partnerRole: 'service_partner',
+        },
+      };
+      screen.rerender(
+        <UserPreferencesProvider>
+          <RootNavigator />
+        </UserPreferencesProvider>
+      );
+    });
+
+    expect(await screen.findByText('Current Address')).toBeTruthy();
+    expect(mockAuthState.clearPostLoginRoute).toHaveBeenCalledTimes(1);
+    expect(mockAuthState.postLoginRoute).toBeNull();
   });
 
   it('routes a pre-provisioned admin to the dispatcher schedule module', async () => {

@@ -1,14 +1,116 @@
+const { normalizePhone } = require('../../../utils/energy_service/phone');
 const AppError = require('../../../utils/energy_service/AppError');
 const { withTransaction } = require('../../../utils/energy_service/transaction');
 const { assertStatusChange } = require('../../../domain/energy_service/customerStatus');
 const { resolveSubmission, validateAnswers } = require('../../../domain/energy_service/serviceFlow');
 const serviceModel = require('../../../models/energy_service/customer/service.model');
+const customerModel = require('../../../models/energy_service/customer/customer.model');
 const attachmentModel = require('../../../models/energy_service/customer/attachment.model');
 const historyModel = require('../../../models/energy_service/customer/history.model');
 const presenters = require('./presenters');
 const support = require('./support');
 
 const MANAGE = 'customer.services.manage';
+const MARKETPLACE_CATEGORIES = {
+  electrician: 'Electrician',
+  panel_mcc: 'Panel / MCC',
+  cabling: 'Cabling',
+  electrical_safety_audit: 'Compliance & Audit',
+  vfd_servo: 'VFD / Drives',
+  plc: 'PLC / SCADA',
+  hmi: 'PLC / SCADA',
+  scada: 'PLC / SCADA',
+};
+
+function answerValue(answers, keys) {
+  const answer = answers.find((item) => keys.includes(String(item.field.key || '').toLowerCase()));
+  return answer ? String(answer.valueText || '').trim() : '';
+}
+
+function marketplaceUrgency(priority) {
+  const normalized = String(priority || '').toLowerCase();
+  if (normalized === 'emergency') return 'urgent';
+  if (['low', 'medium', 'high', 'urgent'].includes(normalized)) return normalized;
+  return 'medium';
+}
+
+function marketplaceSchedule(date, time) {
+  if (!date || !time) return null;
+  const iso = new Date(`${support.asDateString(date)}T${time}:00+05:30`);
+  return Number.isNaN(iso.getTime()) ? null : iso.toISOString();
+}
+
+function marketplaceJobRecord({ row, site, user, flow, resolved, details }) {
+  const phone = user.phone ? normalizePhone(user.phone) : '';
+  const email = String(user.email || '').trim().toLowerCase();
+  if (!phone && !email) {
+    throw new AppError(
+      'Add a verified phone number or email before requesting a service partner.',
+      422,
+      'CUSTOMER_CONTACT_REQUIRED',
+    );
+  }
+
+  const answers = details.answers;
+  const equipment = answerValue(answers, ['equipment', 'equipment_type', 'device', 'device_type']);
+  const brand = answerValue(answers, ['brand', 'make', 'manufacturer']);
+  const equipmentModel = answerValue(answers, ['model', 'equipment_model']);
+  const selections = resolved.choices.map((choice) => choice.option.name).filter(Boolean);
+  const title = `${flow.category.name}: ${selections.slice(0, 2).join(' / ') || 'Service request'}`.slice(0, 160);
+  const description = [
+    flow.category.summary,
+    ...selections.map((selection) => `Selected service: ${selection}`),
+    ...answers.map((answer) => `${answer.field.label}: ${answer.valueText}`),
+  ].filter(Boolean).join('\n').slice(0, 4000);
+  const issueTags = selections.concat(
+    answers
+      .filter((answer) => /issue|fault|work_type|service_type/i.test(answer.field.key || ''))
+      .map((answer) => answer.valueText),
+  );
+
+  return {
+    referenceId: row.request_number,
+    title,
+    description,
+    category: MARKETPLACE_CATEGORIES[flow.category.code] || flow.category.name,
+    equipment: equipment || flow.category.name,
+    equipmentModel,
+    brand,
+    issueTags: [...new Set(issueTags)].slice(0, 30),
+    urgency: marketplaceUrgency(details.priority),
+    customerName: user.name || user.email || 'Customer',
+    customerCompany: row.company_name,
+    customerPhone: phone,
+    customerEmail: email,
+    siteAddress: site.address,
+    siteArea: site.city,
+    latitude: site.latitude,
+    longitude: site.longitude,
+    scheduledAt: marketplaceSchedule(row.preferred_date, row.preferred_time),
+  };
+}
+
+function marketplaceQuote(job) {
+  if (!job || !job.quote_id) return null;
+  let parts = [];
+  try {
+    parts = Array.isArray(job.quote_parts) ? job.quote_parts : JSON.parse(job.quote_parts || '[]');
+  } catch (_err) {
+    throw new AppError('The partner estimate could not be read.', 500, 'INVALID_PARTNER_QUOTE');
+  }
+  return {
+    id: job.quote_id,
+    revision: job.quote_revision,
+    serviceCharge: Number(job.quote_service_charge || 0),
+    partsTotal: Number(job.quote_parts_total || 0),
+    totalAmount: Number(job.quote_total_amount || 0),
+    parts,
+    status: job.quote_status,
+    decisionNote: job.quote_decision_note || '',
+    createdAt: job.quote_created_at,
+    decidedAt: job.quote_decided_at,
+  };
+}
 
 function categoryJson(row) {
   return {
@@ -159,12 +261,13 @@ function shapeSelections(rows) {
 }
 
 async function presentRequest(companyId, row, client, withHistory) {
-  const [attachments, history, selectionRows, answerRows, statuses] = await Promise.all([
+  const [attachments, history, selectionRows, answerRows, statuses, marketplaceJob] = await Promise.all([
     attachmentModel.listByEntity(companyId, 'service_request', row.id, client),
     withHistory ? historyModel.list(companyId, 'service_request', row.id, client) : Promise.resolve(null),
     serviceModel.listSelections(row.id, client),
     serviceModel.listAnswers(row.id, client),
     withHistory ? serviceModel.listStatuses(client) : Promise.resolve([]),
+    serviceModel.findMarketplaceJob(row.request_number, client),
   ]);
   const shaped = shapeSelections(selectionRows);
   const answers = await shapeAnswers(answerRows, client);
@@ -175,6 +278,8 @@ async function presentRequest(companyId, row, client, withHistory) {
   return presenters.serviceRequest(row, {
     ...shaped,
     answers,
+    marketplaceJobStatus: marketplaceJob ? marketplaceJob.job_status : null,
+    quote: marketplaceQuote(marketplaceJob),
     attachments,
     history: withHistory ? history : null,
     statusLabels,
@@ -228,7 +333,7 @@ async function createRequest(user, body, req) {
   assertStatusChange('service_request', 'submitted', 'searching', actor);
   try {
     return await withTransaction(async (client) => {
-      await support.assertSite(companyId, body.siteId, client);
+      const site = await support.assertSite(companyId, body.siteId, client);
       const customer = await support.ensureCustomer(user, client);
       const row = await serviceModel.insertRequest({
         customerId: customer.id,
@@ -242,6 +347,10 @@ async function createRequest(user, body, req) {
       }, client);
       await serviceModel.insertSelections(row.id, resolved.choices, client);
       await serviceModel.insertAnswers(row.id, details.answers, client);
+      await serviceModel.insertMarketplaceJob(
+        marketplaceJobRecord({ row, site, user, flow, resolved, details }),
+        client,
+      );
       await support.recordStatus(client, {
         companyId,
         entityType: 'service_request',
@@ -298,9 +407,22 @@ async function transitionRequest(user, id, toStatus, req, body) {
   const note = body && body.note;
   try {
     return await withTransaction(async (client) => {
+      const unlocked = await serviceModel.findRequest(id, companyId, client);
+      if (!unlocked) support.notFound('Service request');
+      if (toStatus === 'cancelled') {
+        await serviceModel.findMarketplaceJobForUpdate(unlocked.request_number, client);
+      }
       const current = await serviceModel.findRequest(id, companyId, client, true);
       if (!current) support.notFound('Service request');
       assertStatusChange('service_request', current.status, toStatus, actor);
+      const marketplaceJob = await serviceModel.findMarketplaceJob(current.request_number, client);
+      if (marketplaceJob && ['assigned', 'in_progress', 'completed'].includes(toStatus)) {
+        throw new AppError(
+          'Assignment, work progress, and completion are controlled by the partner workflow.',
+          409,
+          'STATUS_MANAGED_BY_PARTNER_WORKFLOW',
+        );
+      }
       if (toStatus === 'assigned' && !(body && body.assignedEngineerName)) {
         throw new AppError('Enter the assigned specialist name.', 422, 'VALIDATION_ERROR', [{
           path: 'assignedEngineerName',
@@ -312,6 +434,9 @@ async function transitionRequest(user, id, toStatus, req, body) {
         setEngineer: toStatus === 'assigned',
         assignedEngineerName: body && body.assignedEngineerName,
       }, client);
+      if (toStatus === 'cancelled') {
+        await serviceModel.cancelMarketplaceJob(current.request_number, client);
+      }
       await support.recordStatus(client, {
         companyId,
         entityType: 'service_request',
@@ -346,6 +471,56 @@ function changeStatus(user, id, body, req) {
   return transitionRequest(user, id, body.status, req, body);
 }
 
+async function decideQuote(user, id, body, req) {
+  const companyId = support.companyIdOf(user);
+  try {
+    return await withTransaction(async (client) => {
+      const unlocked = await serviceModel.findRequest(id, companyId, client);
+      if (!unlocked) support.notFound('Service request');
+      const job = await serviceModel.findMarketplaceJobForUpdate(unlocked.request_number, client);
+      const request = await serviceModel.findRequest(id, companyId, client, true);
+      if (!request) support.notFound('Service request');
+      if (support.actorKind(user, MANAGE) !== 'manage') {
+        const customer = await customerModel.findByUserAndCompany(user.id, companyId, client);
+        if (!customer || customer.id !== request.customer_id) {
+          throw new AppError('Only the requester or a company manager can decide this estimate.', 403, 'FORBIDDEN');
+        }
+      }
+      if (request.status !== 'in_progress') {
+        throw new AppError('A service estimate can be reviewed after the partner diagnosis.', 409, 'QUOTE_NOT_READY');
+      }
+      if (!job) support.notFound('Marketplace job');
+      if (job.stage !== 'diagnosed' || !job.assigned_partner_id) {
+        throw new AppError('The partner has not submitted a reviewable estimate.', 409, 'QUOTE_NOT_READY');
+      }
+      const quote = await serviceModel.findPendingMarketplaceQuote(job.id, client);
+      if (!quote || quote.status !== 'pending_customer') {
+        throw new AppError('There is no pending partner estimate to review.', 409, 'QUOTE_NOT_PENDING');
+      }
+
+      await serviceModel.decideMarketplaceQuote({
+        job,
+        quote,
+        decision: body.decision,
+        note: body.note,
+      }, client);
+      await support.audit(
+        req,
+        user,
+        `customer.service.quote.${body.decision}`,
+        'service_request',
+        request.id,
+        request.site_id,
+        `Partner estimate ${body.decision}d.`,
+        client,
+      );
+      return { serviceRequest: await presentRequest(companyId, request, client, true) };
+    });
+  } catch (err) {
+    support.mapDbError(err);
+  }
+}
+
 async function requestHistory(user, id) {
   const companyId = support.companyIdOf(user);
   const row = await serviceModel.findRequest(id, companyId);
@@ -375,5 +550,6 @@ module.exports = {
   createRequest,
   cancelRequest,
   changeStatus,
+  decideQuote,
   requestHistory,
 };

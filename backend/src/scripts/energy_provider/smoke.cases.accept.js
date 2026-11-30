@@ -176,7 +176,7 @@ module.exports = async function acceptanceCases() {
     'completion requires the full checklist',
     () =>
       JobService.completeJob(partnerA, job.id, {
-        customerOtp: '1234',
+        customerOtp: '482193',
         checklist: [{ id: 'work_completed', checked: true }],
       }),
     400
@@ -192,8 +192,28 @@ module.exports = async function acceptanceCases() {
     400
   );
 
+  await expectError(
+    'completion rejects a customer OTP that does not match the stored sign-off code',
+    () =>
+      JobService.completeJob(partnerA, job.id, {
+        customerOtp: '123456',
+        checklist: fullChecklist,
+      }),
+    400
+  );
+  await expectError(
+    'completion rejects a client-supplied parts total',
+    () =>
+      JobService.completeJob(partnerA, job.id, {
+        customerOtp: '482193',
+        checklist: fullChecklist,
+        partsTotal: 0,
+      }),
+    400
+  );
+
   const completion = await JobService.completeJob(partnerA, job.id, {
-    customerOtp: '4821',
+    customerOtp: '482193',
     checklist: fullChecklist,
   });
   check('job completes', completion.status === 'completed');
@@ -213,7 +233,7 @@ module.exports = async function acceptanceCases() {
     'a completed job cannot be completed again',
     () =>
       JobService.completeJob(partnerA, job.id, {
-        customerOtp: '4821',
+        customerOtp: '482193',
         checklist: fullChecklist,
       }),
     409

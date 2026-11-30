@@ -258,6 +258,12 @@ class Database {
         `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, 'assigned_at')} ${renderType(this.driver, assignedAtColumn)}`
       );
     }
+    const customerEmailColumn = tables.jobs.columns.customer_email;
+    if (!await this.hasColumn('jobs', 'customer_email')) {
+      await this.run(
+        `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, 'customer_email')} ${renderType(this.driver, customerEmailColumn)}`
+      );
+    }
     const specializationStatusColumn = tables.partner_applications.columns.specialization_status;
     if (!await this.hasColumn('partner_applications', 'specialization_status')) {
       await this.run(

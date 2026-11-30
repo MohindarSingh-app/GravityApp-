@@ -510,7 +510,7 @@ CREATE TABLE public.otp_verifications (
     verified_at timestamp with time zone,
     status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
     CONSTRAINT otp_verifications_attempt_count_check CHECK ((attempts >= 0)),
-    CONSTRAINT otp_verifications_purpose_check CHECK (((purpose)::text = ANY ((ARRAY['signup'::character varying, 'login'::character varying, 'forgot_password'::character varying, 'phone_verification'::character varying, 'email_verification'::character varying])::text[]))),
+    CONSTRAINT otp_verifications_purpose_check CHECK (((purpose)::text = ANY ((ARRAY['signup'::character varying, 'login'::character varying, 'forgot_password'::character varying, 'phone_verification'::character varying, 'email_verification'::character varying])::text[]) OR (purpose)::text ~ '^svc_completion:QS-[0-9]{4}-[0-9]{6}$'::text)),
     CONSTRAINT otp_verifications_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'verified'::character varying, 'expired'::character varying, 'invalidated'::character varying])::text[])))
 );
 
