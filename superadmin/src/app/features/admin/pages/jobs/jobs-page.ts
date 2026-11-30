@@ -34,6 +34,7 @@ export class JobsPage {
   readonly clockNow = signal(Date.now());
   readonly assignmentNotice = signal<string | null>(null);
   readonly assignmentError = signal<string | null>(null);
+  readonly refreshingJobs = signal(false);
 
   readonly filters: { value: JobFilter; label: string }[] = [
     { value: 'all', label: 'All jobs' },
@@ -71,7 +72,22 @@ export class JobsPage {
   });
 
   constructor() {
-    interval(60_000).pipe(takeUntilDestroyed()).subscribe(() => this.clockNow.set(Date.now()));
+    interval(30_000).pipe(takeUntilDestroyed()).subscribe(() => {
+      this.clockNow.set(Date.now());
+      if (!this.refreshingJobs() && this.ops.sourceStatus('jobs') !== 'loading') {
+        void this.ops.refreshOperations('jobs');
+      }
+    });
+  }
+
+  async refreshJobs(): Promise<void> {
+    if (this.refreshingJobs()) return;
+    this.refreshingJobs.set(true);
+    try {
+      await this.ops.refreshOperations('jobs');
+    } finally {
+      this.refreshingJobs.set(false);
+    }
   }
 
   readonly filteredJobs = computed(() => {
@@ -233,6 +249,25 @@ export class JobsPage {
       currency: 'INR',
       maximumFractionDigits: 0,
     }).format(amount);
+  }
+
+  estimatedValueLabel(job: Job): string {
+    if (job.amount > 0) return this.formatCurrency(job.amount);
+    return job.jobType === 'service' ? 'Estimate after diagnosis' : 'Not recorded';
+  }
+
+  customerPaymentLabel(job: Job): string {
+    if (job.jobType !== 'service') return 'Not applicable';
+    const labels: Record<string, string> = {
+      paid: 'Paid',
+      pending: 'Payment due',
+      processing: 'Link processing',
+      due: 'Payment due',
+      expired: 'Link expired',
+      failed: 'Link failed',
+      not_due: 'Due after completion',
+    };
+    return labels[job.customerPaymentStatus || 'not_due'] || 'Status unavailable';
   }
 
   formatDate(value: string | null | undefined): string {

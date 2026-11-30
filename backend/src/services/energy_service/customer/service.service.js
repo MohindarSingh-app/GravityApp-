@@ -9,6 +9,7 @@ const attachmentModel = require('../../../models/energy_service/customer/attachm
 const historyModel = require('../../../models/energy_service/customer/history.model');
 const presenters = require('./presenters');
 const support = require('./support');
+const JobService = require('../../energy_provider/jobService');
 
 const MANAGE = 'customer.services.manage';
 const MARKETPLACE_CATEGORIES = {
@@ -332,7 +333,7 @@ async function createRequest(user, body, req) {
   const actor = support.actorKind(user, MANAGE);
   assertStatusChange('service_request', 'submitted', 'searching', actor);
   try {
-    return await withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       const site = await support.assertSite(companyId, body.siteId, client);
       const customer = await support.ensureCustomer(user, client);
       const row = await serviceModel.insertRequest({
@@ -396,6 +397,20 @@ async function createRequest(user, body, req) {
         },
       };
     });
+    let offerDispatchStatus = 'failed';
+    try {
+      const dispatch = await JobService.dispatchJobOffers(result.confirmation.requestNumber);
+      offerDispatchStatus = dispatch.offeredCount ? 'offers_created' : 'no_matching_online_partners';
+    } catch (error) {
+      console.error('Could not dispatch service request offers:', {
+        requestNumber: result.confirmation.requestNumber,
+        message: error.message,
+      });
+    }
+    return {
+      ...result,
+      confirmation: { ...result.confirmation, offerDispatchStatus },
+    };
   } catch (err) {
     support.mapDbError(err);
   }

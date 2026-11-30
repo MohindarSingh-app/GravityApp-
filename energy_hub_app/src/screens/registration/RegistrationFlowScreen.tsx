@@ -18,6 +18,7 @@ import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
 import { AppTextInput } from '../../components/AppTextInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
 import { SelectionCard } from '../../components/SelectionCard';
 import { StepProgress } from '../../components/StepProgress';
 import { theme } from '../../components/theme';
@@ -278,6 +279,11 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       setError('Complete all required personal details to continue.');
       return false;
     }
+    const emergencyContact = normalizeIndianMobileInput(personal.emergencyContact);
+    if (!isValidIndianMobile(emergencyContact)) {
+      setError('Enter a valid 10-digit Indian emergency contact mobile number.');
+      return false;
+    }
     let encodedPhoto = photoBase64;
     let mimeType = photoMimeType;
     if (personal.profilePhoto && !encodedPhoto) {
@@ -289,10 +295,10 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       dateOfBirth: personal.dateOfBirth,
       address: personal.address,
       emergencyContactName: personal.emergencyContactName,
-      emergencyContact: personal.emergencyContact,
+      emergencyContact,
       ...(encodedPhoto ? { profilePhotoBase64: `data:${mimeType};base64,${encodedPhoto}` } : {}),
     });
-    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: personal });
+    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: { ...personal, emergencyContact } });
     return true;
   };
 
@@ -502,9 +508,9 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
           <AppTextInput
             label="Emergency Contact Phone"
             value={personal.emergencyContact}
-            onChangeText={(value) => setPersonal({ ...personal, emergencyContact: value.replace(/\D/g, '').slice(0, 10) })}
+            onChangeText={(value) => setPersonal({ ...personal, emergencyContact: normalizeIndianMobileInput(value) })}
             keyboardType="phone-pad"
-            maxLength={10}
+            maxLength={16}
             styleOverride={{ paddingLeft: 40 }}
           />
           <Text style={styles.helper}>+91 India</Text>

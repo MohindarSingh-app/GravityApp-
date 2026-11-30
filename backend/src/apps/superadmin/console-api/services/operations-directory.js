@@ -7,6 +7,7 @@ const { createAdminPartnerVerification } = require('./admin-partner-verification
 const { createAdminDisputesWorkflow } = require('./admin-disputes-workflow');
 const { createAdminCompanyAccounts } = require('./admin-company-accounts');
 const { createAdminRazorpayXPayouts } = require('./admin-razorpayx-payouts');
+const RegistrationService = require('../../../../services/energy_provider/registrationService');
 const companyAccounts = createAdminCompanyAccounts(servicePool);
 
 const numeric = (value) => {
@@ -142,12 +143,70 @@ const cityName = (value) => {
 
 const source = (items, sourceStatus = 'connected') => ({ items, sourceStatus });
 const providerQuery = async (sql) => (await servicePool.query(sql)).rows;
+const EXPERTISE_METADATA_KEYS = new Set([
+  'approvalStatus',
+  'approvedCategories',
+  'approvedProfileCategories',
+  'approvedSkillsExplicit',
+  'profileCategories',
+  'reviewReason',
+  'reviewedAt',
+  'reviewedBy',
+  'submittedAt',
+]);
+
+function mapExpertiseReview(application) {
+  const specializations = application.specializations || {};
+  const requestedCategories = specializations.categories || specializations;
+  const expertise = Object.entries(requestedCategories)
+    .filter(([category, value]) => !EXPERTISE_METADATA_KEYS.has(category) && value && typeof value === 'object')
+    .flatMap(([category, value]) => {
+      const skills = [
+        ...(Array.isArray(value.skills) ? value.skills : []),
+        ...(value.groups && typeof value.groups === 'object'
+          ? Object.values(value.groups).flatMap((group) => Array.isArray(group) ? group : [])
+          : []),
+      ].filter((skill) => typeof skill === 'string' && skill.trim());
+      if (value.enabled === false && !skills.length) return [];
+      const label = category.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ');
+      return [skills.length ? `${label}: ${skills.join(', ')}` : label];
+    });
+  const personalDetails = application.personalDetails || {};
+  const professionalDetails = application.professionalDetails || {};
+
+  return {
+    id: String(application.id),
+    name: text(personalDetails.fullName || professionalDetails.businessName || application.mobile),
+    partnerRole: text(application.partnerRole || 'Partner'),
+    qualification: text(professionalDetails.qualification || professionalDetails.qualificationDetails),
+    experience: text(professionalDetails.experience || professionalDetails.yearsExperience),
+    submittedAt: specializations.submittedAt || application.updatedAt || null,
+    expertise,
+  };
+}
 
 function jobStatus(row) {
   if (row.status === 'completed') return 'completed';
   const dueAt = row.sla_due_at ? new Date(row.sla_due_at).getTime() : NaN;
   if (Number.isFinite(dueAt) && dueAt < Date.now()) return 'sla-risk';
   return row.assigned_partner_id ? 'progress' : 'unassigned';
+}
+
+function summarizeJobs(rows) {
+  const counts = {
+    totalJobs: rows.length,
+    activeJobs: 0,
+    completedJobs: 0,
+    cancelledJobs: 0,
+    declinedJobs: 0,
+  };
+  for (const row of rows) {
+    if (row.status === 'completed') counts.completedJobs += 1;
+    else if (row.status === 'cancelled') counts.cancelledJobs += 1;
+    else if (row.status === 'declined') counts.declinedJobs += 1;
+    else if (['open', 'accepted', 'in_progress'].includes(row.status)) counts.activeJobs += 1;
+  }
+  return counts;
 }
 
 function jobStage(row) {
@@ -170,6 +229,12 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
   const totalBill = numeric(row.total_bill);
   const basePay = numeric(row.base_pay);
   const serviceCharge = numeric(row.service_charge);
+  const paymentStatus = text(row.customer_payment_status).toLowerCase();
+  const customerPaymentStatus = row.job_type === 'service'
+    ? ({ creating: 'processing', created: 'pending' }[paymentStatus]
+      || paymentStatus
+      || (row.status === 'completed' ? 'due' : 'not_due'))
+    : null;
   const lastLocationAt = isoDate(row.live_location_updated_at);
   const locationAge = lastLocationAt ? Date.now() - Date.parse(lastLocationAt) : Infinity;
   const liveLocation = optionalNumeric(row.live_latitude) !== null &&
@@ -220,6 +285,10 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
     totalBill: optionalNumeric(row.total_bill),
     payoutAmount: optionalNumeric(row.payout_amount),
     partsTotal: optionalNumeric(row.parts_total),
+    customerPaymentStatus,
+    customerPaymentAmount: optionalNumeric(row.customer_payment_amount_paise) === null
+      ? null
+      : Number(row.customer_payment_amount_paise) / 100,
     beforePhotoCount: numeric(row.before_photo_count),
     afterPhotoCount: numeric(row.after_photo_count),
     rawStage: text(row.stage) || null,
@@ -242,6 +311,8 @@ async function getJobs() {
               job.customer_company, job.customer_phone, job.site_address, job.site_area,
               job.latitude, job.longitude, job.total_bill, job.base_pay, job.service_charge,
               job.payout_amount, job.parts_total, job.completed_at,
+              customer_payment.status AS customer_payment_status,
+              customer_payment.amount_paise AS customer_payment_amount_paise,
               job.status, job.stage, job.assigned_partner_id, job.assigned_at,
               job.scheduled_at, job.sla_due_at, job.checklist, job.created_at, job.updated_at,
               live.latitude AS live_latitude, live.longitude AS live_longitude,
@@ -258,6 +329,13 @@ async function getJobs() {
          FROM energy_provider.jobs job
          LEFT JOIN energy_provider.users partner ON partner.id = job.assigned_partner_id
          LEFT JOIN energy_provider.job_live_locations live ON live.job_id = job.id
+         LEFT JOIN LATERAL (
+           SELECT payment.status, payment.amount_paise
+             FROM public.service_job_payments payment
+            WHERE payment.job_id = job.id
+            ORDER BY payment.attempt_number DESC
+            LIMIT 1
+         ) customer_payment ON job.job_type = 'service'
          LEFT JOIN LATERAL (
            SELECT company.id, company.account_id
              FROM public.companies company
@@ -313,6 +391,7 @@ async function getJobs() {
   return {
     jobs: rows.map((row) => mapJob(row, activityByJob, stageHistoryByJob)),
     partners: partnerRows.items,
+    summary: summarizeJobs(rows),
     sourceStatus: 'connected',
   };
 }
@@ -1156,16 +1235,33 @@ function createOperationsDirectory() {
   const partnerVerification = createAdminPartnerVerification(servicePool);
   const disputesWorkflow = createAdminDisputesWorkflow(servicePool);
   const razorpayxPayouts = createAdminRazorpayXPayouts(servicePool);
+  const getVerificationDashboard = async (options = {}) => {
+    const [dashboard, expertiseReviews] = await Promise.all([
+      partnerVerification.getDashboard(options),
+      RegistrationService.listSpecializationReviews(),
+    ]);
+    return {
+      ...dashboard,
+      expertiseReviews: expertiseReviews.map(mapExpertiseReview),
+    };
+  };
   return {
     async getData(domain, options = {}) {
       if (domain === 'inventory') return inventoryWorkflow.getInventory({ includeCosts: false });
-      if (domain === 'verification') return partnerVerification.getDashboard();
+      if (domain === 'verification') return getVerificationDashboard(options);
       if (domain === 'disputes') return disputesWorkflow.getDashboard(options);
       const reader = readers[domain];
       return reader ? reader() : null;
     },
-    getVerificationDashboard: partnerVerification.getDashboard,
+    getVerificationDashboard,
     reviewPartnerApplication: partnerVerification.reviewApplication,
+    async reviewPartnerExpertise(reference, input) {
+      const reviewed = await RegistrationService.reviewSpecializations({ id: null }, reference, input);
+      return {
+        id: String(reviewed.id),
+        specializationStatus: reviewed.specializationStatus,
+      };
+    },
     getVerificationDocumentContent: partnerVerification.getDocumentContent,
     createDisputeCase: disputesWorkflow.createCase,
     updateDisputeStatus: disputesWorkflow.updateStatus,
@@ -1198,9 +1294,11 @@ module.exports = {
   createOperationsDirectory,
   cleanFaultDescription,
   mapJob,
+  summarizeJobs,
   getPartners,
   getProjects,
   getRepairs,
+  mapExpertiseReview,
   repairStage,
   isTestRepair,
 };

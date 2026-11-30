@@ -20,6 +20,11 @@ export interface AppOptions {
   };
   operationsDirectory?: {
     getData(domain: string): Promise<unknown>;
+    reviewPartnerExpertise?(
+      id: string,
+      input: { decision: 'approved' | 'rejected'; reason: string },
+      actor: import('./domain/models.js').StoredUser,
+    ): Promise<{ id: string; specializationStatus: string }>;
     transitionRepairStage?(
       reference: string,
       stage: string,

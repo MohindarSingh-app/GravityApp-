@@ -14,6 +14,7 @@ const {
 
 const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
+const { NotificationModel } = require('../../models/energy_provider/MarketplaceModels');
 const JobService = require('../../services/energy_provider/jobService');
 
 module.exports = async function acceptanceCases() {
@@ -30,6 +31,19 @@ module.exports = async function acceptanceCases() {
   });
 
   const job = await makeJob({ referenceId: 'EC-IND-0001', targetRole: 'service_partner' });
+  const offerWrites = await Promise.all([
+    NotificationModel.createJobOfferIfMissing({
+      partnerId: partnerA.id,
+      jobId: job.id,
+      title: 'New service job available',
+    }),
+    NotificationModel.createJobOfferIfMissing({
+      partnerId: partnerA.id,
+      jobId: job.id,
+      title: 'New service job available',
+    }),
+  ]);
+  check('parallel offer writes persist one offer only', offerWrites.filter(Boolean).length === 1);
 
   const openJobs = await JobService.listOpenJobs(partnerA);
   check('open job is listed for the marketplace', openJobs.length === 1);

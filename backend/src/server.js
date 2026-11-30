@@ -72,6 +72,9 @@ async function start() {
     if (req.method === 'POST' && req.path === '/api/superadmin/console/webhooks/razorpayx') {
       return express.raw({ type: 'application/json', limit: '64kb' })(req, res, next);
     }
+    if (req.method === 'POST' && req.path === '/api/webhooks/razorpay') {
+      return express.raw({ type: 'application/json', limit: '64kb' })(req, res, next);
+    }
     if (req.path.startsWith('/api/v1')) {
       return express.urlencoded({ extended: true, limit: '10mb' })(req, res, () => {
         express.json({ limit: '10mb' })(req, res, next);
@@ -138,6 +141,7 @@ async function start() {
 
   app.use('/api/website/contact', require('./routes/energy_website/contact.routes'));
   app.use('/api/website', require('./routes/energy_website/health.routes'));
+  app.use('/api/webhooks/razorpay', require('./routes/energy_service/razorpayWebhook.routes'));
   app.use('/api/superadmin/auth', require('./routes/superadmin/auth.routes'));
   app.use('/api/superadmin', require('./routes/superadmin/userManage.routes'));
   app.use('/api', serviceRoutes);

@@ -122,5 +122,7 @@ export const customerApi = {
   serviceCategory: (categoryId) => request(`/api/customer/service-categories/${categoryId}/services`),
   createServiceRequest: (body) => request('/api/customer/service-requests', { method: 'POST', body }),
   serviceRequest: (id) => request(`/api/customer/service-requests/${id}`),
+  servicePayment: (id) => request(`/api/customer/service-requests/${id}/payment`),
+  createServicePaymentLink: (id) => request(`/api/customer/service-requests/${id}/payment-link`, { method: 'POST' }),
   decideServiceQuote: (id, body) => request(`/api/customer/service-requests/${id}/quote-decision`, { method: 'POST', body }),
 };

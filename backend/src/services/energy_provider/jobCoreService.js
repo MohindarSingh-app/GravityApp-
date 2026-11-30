@@ -23,6 +23,7 @@ const {
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const { FIELD_WORKFLOW_STEPS, ISSUE_TAGS } = require('../../utils/energy_provider/constants');
+const { isWithinServiceArea } = require('./serviceOfferDispatch');
 
 const JobService = {
   /** Open requests filtered by role and approved expertise, if configured. */
@@ -36,7 +37,7 @@ const JobService = {
         PartnerResponseModel.findByPartner(user.id),
       ]);
       const declined = new Set(responses.filter((response) => response.response === 'declined').map((response) => String(response.job_id)));
-      return jobs.filter((job) => !declined.has(String(job.id))).map((job) => {
+      return jobs.filter((job) => !declined.has(String(job.id)) && isWithinServiceArea(user, job)).map((job) => {
         const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
         api.customerPhoneMasked = maskPhone(job.customer_phone);
         return api;
@@ -93,7 +94,9 @@ const JobService = {
         .filter((response) => response.response === 'declined')
         .map((response) => String(response.job_id))
     );
-    const visibleJobs = jobs.filter((job) => !declinedJobIds.has(String(job.id)));
+    const visibleJobs = jobs.filter((job) =>
+      !declinedJobIds.has(String(job.id)) && isWithinServiceArea(user, job),
+    );
 
     const selectedTerms = hasSelection
       ? Object.entries(submittedCategories)

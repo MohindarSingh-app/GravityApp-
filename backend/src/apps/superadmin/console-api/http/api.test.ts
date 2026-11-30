@@ -152,6 +152,12 @@ test('API protects user administration and audits denied access', async () => {
   const access = new AccessControlService(store);
   const root = (await store.getUserByEmail('root@example.com'))!;
   const assignmentCalls: Array<{ reference: string; partnerId: string | null; actorId: string }> = [];
+  const expertiseReviewCalls: Array<{
+    id: string;
+    decision: 'approved' | 'rejected';
+    reason: string;
+    actorId: string;
+  }> = [];
   const payoutCalls: Array<{ earningId: string; actorId: string }> = [];
   const projectWorkflowCalls: Array<{ action: string; reference: string; actorId?: string }> = [];
   const trackingDetails: PlatformRegistrationDetails = {
@@ -333,6 +339,10 @@ test('API protects user administration and audits denied access', async () => {
       async getData(domain: string) {
         return { items: [], sourceStatus: 'connected', domain };
       },
+      async reviewPartnerExpertise(id, input, actor) {
+        expertiseReviewCalls.push({ id, decision: input.decision, reason: input.reason, actorId: actor.id });
+        return { id, specializationStatus: input.decision };
+      },
       async initiatePartnerPayout(earningId, actor) {
         payoutCalls.push({ earningId, actorId: actor.id });
         return { earningId, status: 'queued' };
@@ -410,6 +420,45 @@ test('API protects user administration and audits denied access', async () => {
       sourceStatus: 'connected',
       domain: 'jobs',
     });
+    const expertiseReview = await fetch(
+      `${baseUrl}/admin/operations/verification/31/expertise-review`,
+      {
+        method: 'PATCH',
+        headers: { cookie: rootCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ decision: 'approved' }),
+      },
+    );
+    assert.equal(expertiseReview.status, 200);
+    assert.deepEqual(expertiseReviewCalls[0], {
+      id: '31',
+      decision: 'approved',
+      reason: '',
+      actorId: root.id,
+    });
+    const expertiseAudit = (await store.listAuditEvents())
+      .find((event) => event.action === 'verification.expertise_approved');
+    assert.equal(expertiseAudit?.actorId, root.id);
+    const invalidExpertiseReview = await fetch(
+      `${baseUrl}/admin/operations/verification/31/expertise-review`,
+      {
+        method: 'PATCH',
+        headers: { cookie: rootCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ decision: 'pending' }),
+      },
+    );
+    assert.equal(invalidExpertiseReview.status, 400);
+    const deniedExpertiseReview = await fetch(
+      `${baseUrl}/admin/operations/verification/31/expertise-review`,
+      {
+        method: 'PATCH',
+        headers: {
+          cookie: await login('viewer@example.com', 'Viewer-password-123'),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ decision: 'approved' }),
+      },
+    );
+    assert.equal(deniedExpertiseReview.status, 403);
     const confirmedPayout = await fetch(`${baseUrl}/admin/operations/payouts/8/transfer`, {
       method: 'POST',
       headers: { cookie: rootCookie, 'content-type': 'application/json' },

@@ -7,6 +7,7 @@ import { useAuth } from '../../providers/AuthProvider';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { AppButton } from '../../components/AppButton';
 import { AppTextInput } from '../../components/AppTextInput';
+import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
 import { apiService } from '../../services/api';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { UserRole } from '../../types';
@@ -220,10 +221,15 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     setProfileError('');
   };
   const savePersonal = async () => {
+    const emergencyContact = normalizeIndianMobileInput(personalDraft.emergencyContact);
+    if (!isValidIndianMobile(emergencyContact)) {
+      setProfileError('Enter a valid 10-digit Indian emergency contact mobile number.');
+      return;
+    }
     setSaving(true);
     setProfileError('');
     try {
-      await apiService.updatePartnerProfile(personalDraft);
+      await apiService.updatePartnerProfile({ ...personalDraft, emergencyContact });
       const refreshed = await apiService.getProfile();
       setProfile(refreshed.data || {});
       setEditingPersonal(false);
@@ -457,7 +463,7 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                   <AppTextInput label="Full name" value={personalDraft.fullName} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, fullName: value }))} />
                   <AppTextInput label="Date of birth (YYYY-MM-DD)" value={personalDraft.dateOfBirth} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, dateOfBirth: value }))} />
                   <AppTextInput label="Address" value={personalDraft.address} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, address: value }))} multiline />
-                  <AppTextInput label="Emergency contact" value={personalDraft.emergencyContact} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, emergencyContact: value.replace(/\D/g, '').slice(0, 10) }))} keyboardType="phone-pad" />
+                  <AppTextInput label="Emergency contact" value={personalDraft.emergencyContact} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, emergencyContact: normalizeIndianMobileInput(value) }))} keyboardType="phone-pad" maxLength={16} />
                   <AppTextInput label="Qualification details" value={personalDraft.qualificationDetails} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, qualificationDetails: value }))} />
                   <AppButton title="Save personal details" onPress={savePersonal} loading={saving} />
                 </>

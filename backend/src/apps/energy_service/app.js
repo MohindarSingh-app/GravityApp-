@@ -49,6 +49,9 @@ function createApp() {
     });
   });
   app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/api/webhooks/razorpay') {
+      return express.raw({ type: 'application/json', limit: '64kb' })(req, res, next);
+    }
     if (req.method === 'POST' && req.url && req.url.startsWith('/api/profile/avatar')) {
       return jsonAvatar(req, res, next);
     }
@@ -84,6 +87,7 @@ function createApp() {
     }
   });
 
+  app.use('/api/webhooks/razorpay', require('../../routes/energy_service/razorpayWebhook.routes'));
   app.use('/api', routes);
 
   if (env.devMailbox) {

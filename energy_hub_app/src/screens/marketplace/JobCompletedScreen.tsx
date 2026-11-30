@@ -17,7 +17,7 @@ export const JobCompletedScreen: React.FC<{ navigation: any; route: { params: an
         <View style={styles.successCard}>
           <View style={styles.checkCircle}><Text style={styles.checkText}>✓</Text></View>
           <Text style={styles.title}>Job Completed!</Text>
-          <Text style={styles.subtitle}>{referenceId ? `#${referenceId}` : 'Job'} · GST invoice sent to customer</Text>
+          <Text style={styles.subtitle}>{referenceId ? `#${referenceId}` : 'Job'} · Customer payment is collected separately in Service Admin; payout follows payment confirmation.</Text>
         </View>
 
         <View style={styles.breakdownCard}>

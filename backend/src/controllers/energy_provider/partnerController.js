@@ -7,6 +7,7 @@ const UserModel = require('../../models/energy_provider/UserModel');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const DocumentModel = require('../../models/energy_provider/DocumentModel');
 const RegistrationService = require('../../services/energy_provider/registrationService');
+const JobService = require('../../services/energy_provider/jobService');
 const { asyncHandler, ok, ApiError } = require('../../utils/energy_provider/apiError');
 
 /** GET /api/v1/partner/profile */
@@ -88,9 +89,23 @@ const setOnlineStatus = asyncHandler(async (req, res) => {
   }
 
   const user = await UserModel.setOnline(req.user.id, online);
+  let offerDispatchStatus = 'not_applicable';
+  let offeredJobs = 0;
+  if (online && user.role === 'service_partner') {
+    try {
+      const result = await JobService.dispatchOpenJobOffersForPartner(user);
+      offeredJobs = result.offeredCount;
+      offerDispatchStatus = offeredJobs ? 'offers_created' : 'no_matching_open_jobs';
+    } catch (error) {
+      console.error('Could not dispatch existing service jobs when partner went online:', error.message);
+      offerDispatchStatus = 'failed';
+    }
+  }
   return ok(res, online ? 'You are now online' : 'You are now offline', {
     isOnline: !!user.is_online,
     isBusy: !!user.is_busy,
+    offerDispatchStatus,
+    offeredJobs,
   });
 });
 

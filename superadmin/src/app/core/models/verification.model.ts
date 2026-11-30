@@ -62,6 +62,7 @@ export interface VerificationChartDatum {
 
 export interface VerificationDashboard {
   items: VerificationRequest[];
+  expertiseReviews: ExpertiseReview[];
   sourceStatus: 'connected' | 'not-connected';
   metrics: VerificationMetricSet;
   charts: {
@@ -79,6 +80,18 @@ export interface VerificationDashboard {
     rejectionReasons: VerificationChartDatum[];
   };
 }
+
+export interface ExpertiseReview {
+  id: string;
+  name: string;
+  partnerRole: string;
+  qualification: string;
+  experience: string;
+  submittedAt: string | null;
+  expertise: string[];
+}
+
+export type ExpertiseReviewDecision = 'approved' | 'rejected';
 
 export interface VerificationReviewInput {
   decision: PartnerVerificationDecision;

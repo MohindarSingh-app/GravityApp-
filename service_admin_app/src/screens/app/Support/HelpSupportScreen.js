@@ -27,6 +27,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 import { dialPhone, supportPhoneFromEnv } from '../../../constants/supportContact';
+import { normalizePhone } from '../../../utils/phone';
 
 const CALL_NUMBER = supportPhoneFromEnv();
 
@@ -178,9 +179,11 @@ export function HelpSupportScreen() {
   }
 
   async function submitCallbackRequest() {
-    const phone = callbackPhone.trim();
-    if (phone.length < 8) {
-      setError('Enter a valid phone number for the callback.');
+    let phone;
+    try {
+      phone = normalizePhone(callbackPhone);
+    } catch {
+      setError('Enter a valid mobile number for the callback.');
       return;
     }
     setError('');

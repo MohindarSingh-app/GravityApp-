@@ -28,6 +28,13 @@ describe('RegisterScreen', () => {
     expect(isValidIndianMobile('5377595936')).toBe(false);
   });
 
+  it('does not silently truncate overlong or foreign-prefixed input into a valid Indian number', () => {
+    expect(normalizeIndianMobileInput('+91 63775 95936 1')).toBe('9163775959361');
+    expect(isValidIndianMobile('+91 63775 95936 1')).toBe(false);
+    expect(normalizeIndianMobileInput('+1 63775 95936')).toBe('16377595936');
+    expect(isValidIndianMobile('+1 63775 95936')).toBe(false);
+  });
+
   it('hands registration navigation to the authenticated root after OTP verification', async () => {
     mockLogin.mockResolvedValue(undefined);
     mockRegisterStart.mockResolvedValue({
