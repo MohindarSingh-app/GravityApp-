@@ -127,6 +127,16 @@ async function start() {
     });
   });
 
+  app.get('/api/customer-app/config', async (_req, res) => {
+    try {
+      const { getCustomerAppConfig } = require('./apps/superadmin/console-api/services/admin-customer-config');
+      res.set('Cache-Control', 'no-store');
+      res.json({ modules: await getCustomerAppConfig() });
+    } catch (error) {
+      res.status(503).json({ message: 'Customer app configuration is unavailable.' });
+    }
+  });
+
   app.use('/api/v1/auth', require('./routes/energy_provider/auth'));
   app.use('/api/v1/registration', require('./routes/energy_provider/registration'));
   app.use('/api/v1/dashboard', require('./routes/energy_provider/dashboard'));

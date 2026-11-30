@@ -22,8 +22,15 @@ function mapInvoice(row) {
     type: 'customer',
     party: text(row.account_name),
     amount: numeric(row.amount_inr),
+    paidAmount: numeric(row.paid_amount_inr),
     status: text(row.status),
     due: row.due_date ? new Date(row.due_date).toISOString().slice(0, 10) : '',
+    issued: row.issue_date ? new Date(row.issue_date).toISOString().slice(0, 10) : '',
+    description: text(row.description),
+    isDemo: row.is_demo === true || String(row.is_demo).toLowerCase() === 'true',
+    daysOverdue: row.due_date
+      ? Math.max(0, Math.ceil((Date.now() - new Date(row.due_date).getTime()) / 86_400_000))
+      : 0,
   };
 }
 
@@ -362,8 +369,10 @@ function createAdminCompanyAccounts(pool) {
 
   async function getInvoices() {
     const result = await pool.query(
-      `SELECT invoice.id, invoice.invoice_number, invoice.amount_inr,
-              invoice.due_date, invoice.status, account.account_name
+      `SELECT invoice.id, invoice.invoice_number, invoice.description,
+              invoice.amount_inr, invoice.paid_amount_inr,
+              invoice.issue_date, invoice.due_date, invoice.status,
+              invoice.is_demo, account.account_name
          FROM company_invoices invoice
          JOIN company_accounts account ON account.id = invoice.account_id
         WHERE invoice.is_demo = TRUE OR account.is_demo = FALSE

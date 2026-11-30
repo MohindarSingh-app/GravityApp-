@@ -32,6 +32,10 @@ interface ApiDependencies {
   authentication: AuthenticationService;
   sessions: SessionManager;
   secureCookies: boolean;
+  customerAppConfig?: {
+    getCustomerAppConfig(): Promise<Array<Record<string, unknown>>>;
+    updateCustomerAppModule(moduleKey: string, enabled: boolean, reason: string): Promise<Record<string, unknown>>;
+  };
   platformDirectory?: {
     listRegistrations(): Promise<PlatformRegistration[]>;
     getRegistrationDetails(id: string): Promise<PlatformRegistrationDetails | null>;
@@ -348,6 +352,7 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
     secureCookies,
     platformDirectory,
     operationsDirectory,
+    customerAppConfig,
   } = dependencies;
   const router = Router();
   const authenticate = requireAuth(store, sessions, access);
@@ -1879,6 +1884,50 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
         response.status(204).end();
       } catch (error) {
         sendServiceError(response, error);
+      }
+    },
+  );
+
+  router.get(
+    '/admin/customer-app/config',
+    authenticate,
+    requirePermission(access, 'customer-panel', 'view'),
+    async (_request, response): Promise<void> => {
+      if (!customerAppConfig) {
+        response.status(503).json({ message: 'Customer app configuration is unavailable.' });
+        return;
+      }
+      response.json({ modules: await customerAppConfig.getCustomerAppConfig() });
+    },
+  );
+
+  router.put(
+    '/admin/customer-app/modules/:moduleKey',
+    authenticate,
+    requirePermission(access, 'customer-panel', 'edit'),
+    async (request, response): Promise<void> => {
+      if (!customerAppConfig) {
+        response.status(503).json({ message: 'Customer app configuration is unavailable.' });
+        return;
+      }
+      const moduleKey = String(request.params.moduleKey || '');
+      const enabled = request.body?.enabled === true;
+      const reason = String(request.body?.reason || '').trim();
+      try {
+        const result = await customerAppConfig.updateCustomerAppModule(moduleKey, enabled, reason);
+        await store.recordAudit(
+          request.authUser!,
+          'customer_app.module_changed',
+          'customer_app_module',
+          moduleKey,
+          { enabled, reason },
+        );
+        response.json(result);
+      } catch (error) {
+        const statusCode = typeof (error as { statusCode?: number }).statusCode === 'number'
+          ? (error as { statusCode: number }).statusCode
+          : 500;
+        response.status(statusCode).json({ message: error instanceof Error ? error.message : 'Configuration update failed.' });
       }
     },
   );

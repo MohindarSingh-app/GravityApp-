@@ -325,7 +325,7 @@
               <p>Recent server-recorded events attributed to this account.</p>
             </div>
             <div class="activity-actions">
-              <a class="security-link" routerLink="/modules/activity">Full activity log <span aria-hidden="true">→</span></a>
+              <a class="security-link" routerLink="/modules/customer-panel" fragment="activity-log">Full activity log <span aria-hidden="true">→</span></a>
               <button class="refresh-button icon-only-button" type="button" (click)="loadActivity(true)"
                 [disabled]="activityLoading()"
                 [attr.aria-label]="activityLoading() ? 'Refreshing account activity' : 'Refresh account activity'"

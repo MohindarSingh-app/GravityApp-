@@ -1,11 +1,27 @@
 <section class="page-head directory-hero">
   <div class="hero-copy">
     <div class="hero-kicker"><span class="hero-dot"></span> PLATFORM DIRECTORY <span>·</span> CONNECTED APPS</div>
-    <h1>App registrations</h1>
-    <p>Customer and partner accounts, their service activity, and key profile details in one place.</p>
+    <h1>App Registrations &amp; Partner App</h1>
+    <p>Unified customer and partner accounts, app roles, service activity and platform details.</p>
     <div class="hero-highlights">
       <span>✓ Unique registration IDs</span><span>✓ Service and account insights</span>
     </div>
+
+    <section class="partner-overview" aria-label="Partner app overview">
+      <header class="partner-overview-heading">
+        <div><span class="section-eyebrow">Partner app</span><h2>Partner roles</h2></div>
+        <strong>{{ totalPartners() }} database partners</strong>
+      </header>
+      <div class="partner-role-grid">
+        @for (role of partnerRoles(); track role.id) {
+          <button type="button" class="panel partner-role-card" [class.active]="roleFilter() === role.id" (click)="setRoleFilter(role.id)">
+            <span class="partner-role-icon" [attr.data-role]="role.id">{{ role.title.charAt(0) }}</span>
+            <div><strong>{{ role.title }}</strong><p>{{ role.desc }}</p></div>
+            <b>{{ role.count }}</b>
+          </button>
+        }
+      </div>
+    </section>
   </div>
   <button class="btn primary refresh-button icon-only-button" type="button" (click)="load()" [disabled]="loading()"
     aria-label="Refresh registrations" title="Refresh registrations">
@@ -109,6 +125,16 @@
     </div>
   </div>
 }
+
+<section class="partner-flow-strip" aria-label="Partner app flows">
+  @for (flow of partnerFlows; track flow.title) {
+    <article class="panel partner-flow-card">
+      <span>Partner flow</span>
+      <strong>{{ flow.title }}</strong>
+      <p>{{ flow.steps }}</p>
+    </article>
+  }
+</section>
 
 @if (error()) {
   <section class="panel state-panel error-panel" role="alert">

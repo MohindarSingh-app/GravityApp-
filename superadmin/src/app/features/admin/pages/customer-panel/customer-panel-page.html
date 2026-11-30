@@ -1,25 +1,100 @@
-<section class="page-head">
-  <div>
-    <h1>Customer Panel Overview</h1>
-    <p>Code-defined feature inventory. Runtime enable/disable controls are not connected to the customer application.</p>
-  </div>
-  <span class="pill">Informational</span>
-</section>
+<main class="customer-command">
+  <section class="page-head customer-command-heading">
+    <div>
+      <h1>Customer Panel &amp; Activity Log</h1>
+      <p>Live customer-app controls and immutable system audit stream.</p>
+    </div>
+    <div class="heading-actions">
+      <span class="app-status"><i></i> App status live</span>
+      <button type="button" class="secondary-button" (click)="load()" [disabled]="loading()">Refresh</button>
+    </div>
+  </section>
 
-<div class="section-grid">
-  @for (s of sections; track s.id) {
-  <div class="section-card">
-    <div class="sc-top">
-      <div>
-        <strong>{{ s.title }}</strong>
-        <code>{{ s.desc }}</code>
+  @if (error()) { <p class="command-alert" role="alert">{{ error() }}</p> }
+
+  <section class="command-kpis" aria-label="Customer app summary">
+    <article class="command-kpi"><span class="kpi-symbol">CUSTOMER</span><div><strong>{{ customerCount() }}</strong><span>Active customer accounts</span></div></article>
+    <article class="command-kpi"><span class="kpi-symbol partner">PARTNER</span><div><strong>{{ partnerCount() }}</strong><span>Partner app accounts</span></div></article>
+    <article class="command-kpi"><span class="kpi-symbol modules">MODULES</span><div><strong>{{ modules().length }}</strong><span>Controlled app modules</span></div></article>
+    <article class="command-kpi"><span class="kpi-symbol audit">AUDIT</span><div><strong>{{ events().length }}</strong><span>Recorded activity events</span></div></article>
+  </section>
+
+  <section class="command-layout" aria-label="Unified customer app command center">
+    <article class="panel module-workspace">
+      <header class="panel-head">
+        <div><span class="panel-title">Customer app module controls</span><p>Changes require a confirmation note</p></div>
+      </header>
+      <div class="reason-bar">
+        <input type="text" [ngModel]="reason()" (ngModelChange)="reason.set($event)" placeholder="Confirmation note for runtime change" />
       </div>
-      <span class="role-count">Not runtime-controlled</span>
-    </div>
-    <div class="sc-foot">
-      <span class="dot"></span>
-      Informational
-    </div>
-  </div>
-  }
-</div>
+      <div class="module-grid">
+        @for (module of modules(); track module.key) {
+          <article class="module-card" [class.disabled]="!module.enabled">
+            <div class="module-card-head">
+              <div><strong>{{ module.title }}</strong><span>{{ module.description }}</span></div>
+              <span class="runtime-state" [class.on]="module.enabled">{{ module.enabled ? 'LIVE' : 'OFF' }}</span>
+            </div>
+            <div class="module-card-actions">
+              <a [routerLink]="module.route">Open module</a>
+              <button type="button" [disabled]="saving()" (click)="toggleModule(module)">
+                {{ module.enabled ? 'Disable' : 'Enable' }}
+              </button>
+            </div>
+          </article>
+        } @empty {
+          <p class="empty-module">Loading module configuration…</p>
+        }
+      </div>
+    </article>
+
+    <article class="panel telemetry-card">
+      <header class="panel-head"><div><span class="panel-title">Event source split</span><p>24-hour audit actor distribution</p></div></header>
+      <div class="event-telemetry">
+        <div class="telemetry-ring">
+          <div><strong>{{ events().length }}</strong><span>events</span></div>
+        </div>
+        <div class="telemetry-list">
+          <button type="button" [class.active]="logFilter() === 'customer'" (click)="setFilter('customer')"><i class="customer-key"></i><span>Customer actions</span><b>{{ events().length - adminCount() - securityCount() }}</b></button>
+          <button type="button" [class.active]="logFilter() === 'admin'" (click)="setFilter('admin')"><i class="admin-key"></i><span>Admin changes</span><b>{{ adminCount() }}</b></button>
+          <button type="button" [class.active]="logFilter() === 'security'" (click)="setFilter('security')"><i class="security-key"></i><span>Security events</span><b>{{ securityCount() }}</b></button>
+        </div>
+      </div>
+    </article>
+
+    <article id="activity-log" class="panel activity-stream">
+      <header class="panel-head activity-head">
+        <div><span class="panel-title">Unified activity log</span><p>Customer, admin and system events</p></div>
+        <button type="button" class="secondary-button" (click)="load()" [disabled]="loading()">Refresh</button>
+      </header>
+      <div class="activity-toolbar">
+        <input type="search" [ngModel]="search()" (ngModelChange)="setSearch($event)" placeholder="Search actor or entity" />
+        <div class="activity-filters">
+          <button type="button" [class.active]="logFilter() === 'all'" (click)="setFilter('all')">All</button>
+          <button type="button" [class.active]="logFilter() === 'customer'" (click)="setFilter('customer')">Customer</button>
+          <button type="button" [class.active]="logFilter() === 'admin'" (click)="setFilter('admin')">Admin</button>
+          <button type="button" [class.active]="logFilter() === 'security'" (click)="setFilter('security')">Security</button>
+          <button type="button" [class.active]="logFilter() === 'amc'" (click)="setFilter('amc')">AMC/Billing</button>
+        </div>
+      </div>
+      <div class="activity-list">
+        @if (loading()) {
+          <p class="activity-empty">Loading audit events…</p>
+        } @else {
+          @for (event of filteredEvents(); track event.id) {
+            <article class="activity-item">
+              <i [attr.data-action]="event.action"></i>
+              <div>
+                <strong>{{ event.action }}</strong>
+                <small>{{ event.actorEmail || 'System' }} · {{ event.targetType }} {{ event.targetId }}</small>
+                @if (eventDetails(event); as details) { <p>{{ details }}</p> }
+              </div>
+              <time>{{ formatTime(event.at) }}</time>
+            </article>
+          } @empty {
+            <p class="activity-empty">No audit events match this filter.</p>
+          }
+        }
+      </div>
+    </article>
+  </section>
+</main>

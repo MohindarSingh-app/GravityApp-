@@ -418,24 +418,24 @@ async function getAmcs() {
   }));
 }
 
+function classifyPayoutRole(partnerRole, jobTargetRole) {
+  const value = `${partnerRole || ''} ${jobTargetRole || ''}`.toLowerCase();
+  if (value.includes('panel')) return 'panel';
+  if (value.includes('repair')) return 'repair';
+  if (value.includes('demo')) return 'demo';
+  return 'service';
+}
+
 async function getPayouts() {
   const rows = await providerQuery(
     `SELECT earning.id, earning.partner_id, earning.job_id, earning.net_amount,
             earning.status, earning.created_at, partner.full_name, partner.business_name,
-          dispute.reference AS dispute_reference,
-          payout.id AS transfer_id, payout.status AS transfer_status,
-          payout.provider_payout_id, payout.utr, payout.mode AS payout_mode,
-          payout.attempt_number AS payout_attempt, payout.created_at AS payout_created_at
+            partner.role AS partner_role,
+            job.target_role AS job_target_role,
+            dispute.reference AS dispute_reference
        FROM energy_provider.earnings earning
        LEFT JOIN energy_provider.users partner ON partner.id = earning.partner_id
-     LEFT JOIN LATERAL (
-       SELECT transfer.id, transfer.status, transfer.provider_payout_id,
-              transfer.utr, transfer.mode, transfer.attempt_number, transfer.created_at
-         FROM energy_provider.payout_transfers transfer
-        WHERE transfer.earning_id = earning.id
-        ORDER BY transfer.attempt_number DESC
-        LIMIT 1
-     ) payout ON TRUE
+       LEFT JOIN energy_provider.jobs job ON job.id = earning.job_id
        LEFT JOIN LATERAL (
          SELECT case_row.reference
            FROM energy_provider.dispute_cases case_row
@@ -458,13 +458,12 @@ async function getPayouts() {
     status: row.status === 'paid' ? 'paid' : 'pending',
     disputeHold: !!row.dispute_reference,
     disputeRef: row.dispute_reference ? String(row.dispute_reference) : null,
-    transferId: row.transfer_id ? String(row.transfer_id) : null,
-    transferStatus: row.transfer_status ? String(row.transfer_status) : null,
-    providerPayoutId: row.provider_payout_id ? String(row.provider_payout_id) : null,
-    utr: row.utr ? String(row.utr) : null,
-    payoutMode: row.payout_mode ? String(row.payout_mode) : null,
-    payoutAttempt: row.payout_attempt ? numeric(row.payout_attempt) : null,
-    payoutCreatedAt: row.payout_created_at ? new Date(row.payout_created_at).toISOString() : null,
+    role: classifyPayoutRole(row.partner_role, row.job_target_role),
+    ageDays: row.created_at
+      ? Math.max(0, Math.ceil((Date.now() - new Date(row.created_at).getTime()) / 86_400_000))
+      : 0,
+    isDemo: String(row.partner_role || '').toLowerCase().includes('demo')
+      || String(row.business_name || '').toLowerCase().includes('demo'),
   })));
 }
 
