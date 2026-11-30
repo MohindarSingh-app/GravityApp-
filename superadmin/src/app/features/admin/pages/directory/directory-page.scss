@@ -49,6 +49,27 @@
 .clear-search { border: 0; background: transparent; color: var(--t-3); font-size: 17px; cursor: pointer; }
 
 .registration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: stretch; gap: 10px; }
+
+.partner-overview { display: grid; gap: 8px; margin: 0 0 10px; }
+.partner-overview-heading { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
+.partner-overview-heading h2 { margin: 2px 0 0; color: var(--t); font-size: 12px; }
+.partner-overview-heading strong { color: var(--theme-1); font-size: 10px; }
+.partner-role-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.partner-role-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) 34px; height: 82px; align-items: center; gap: 8px; margin: 0; padding: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--t); text-align: left; cursor: pointer; }
+.partner-role-card.active { border-color: rgba(var(--theme-1-rgb), .42); background: rgba(var(--theme-1-rgb), .055); box-shadow: var(--glow); }
+.partner-role-card div { min-width: 0; }
+.partner-role-card strong { display: block; overflow: hidden; color: var(--t); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.partner-role-card p { overflow: hidden; margin: 4px 0 0; color: var(--t-3); font-size: 8px; line-height: 1.35; }
+.partner-role-card b { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--theme-1); font-size: 11px; }
+.partner-role-icon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 10px; background: rgba(var(--theme-1-rgb), .11); color: var(--theme-1); font-size: 13px; font-weight: 850; }
+.partner-role-icon[data-role='repairing'] { background: rgba(217,119,6,.11); color: #b45309; }
+.partner-role-icon[data-role='panelmaker'] { background: rgba(139,92,46,.11); color: #92613a; }
+.partner-role-icon[data-role='supplier'] { background: rgba(22,163,74,.11); color: #15803d; }
+.partner-flow-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.partner-flow-card { height: 82px; margin: 0; padding: 9px 10px; }
+.partner-flow-card > span { color: var(--theme-1); font-size: 8px; font-weight: 800; text-transform: uppercase; }
+.partner-flow-card strong { display: block; margin-top: 4px; color: var(--t); font-size: 10px; }
+.partner-flow-card p { margin: 5px 0 0; color: var(--t-3); font-size: 8px; line-height: 1.35; }
 .registration-card { margin: 0; border-radius: 13px; background: linear-gradient(145deg, rgba(var(--theme-1-rgb), .09), var(--surface) 72%); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .registration-card[data-app='service-admin'] { background: linear-gradient(145deg, rgba(var(--theme-2-rgb), .11), var(--surface) 72%); }
 .registration-card:hover { transform: translateY(-2px); border-color: rgba(var(--theme-1-rgb), .35); box-shadow: 0 10px 24px rgba(var(--theme-1-rgb), .14); }
@@ -81,6 +102,9 @@
 .profile-button { text-decoration: none; }
 
 @media (max-width: 1000px) { .registration-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1000px) {
+  .partner-role-grid, .partner-flow-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) { .directory-hero { padding: 18px; } .directory-toolbar { align-items: stretch; flex-direction: column; } .search-box { width: 100%; } }
 @media (max-width: 540px) {
   .directory-hero { padding: 16px; }
@@ -95,6 +119,7 @@
   .app-tabs .tab { padding: 7px 4px; font-size: 9px; }
   .app-tabs .count { padding: 1px 4px; }
   .registration-grid { grid-template-columns: 1fr; }
+  .partner-role-grid, .partner-flow-strip { grid-template-columns: 1fr; }
   .identity-row { flex-wrap: wrap; }
   .status-badge { margin-left: 48px; }
   .card-footer { align-items: stretch; flex-direction: column; }

@@ -178,6 +178,9 @@ export interface Payout {
   jobId?: string | null;
   disputeHold?: boolean;
   disputeRef?: string | null;
+  role?: 'panel' | 'service' | 'repair' | 'demo';
+  ageDays?: number;
+  isDemo?: boolean;
 }
 
 export interface Invoice {
@@ -188,6 +191,11 @@ export interface Invoice {
   amount: number;
   status: InvoiceStatus;
   due: string;
+  paidAmount?: number;
+  issued?: string;
+  description?: string;
+  isDemo?: boolean;
+  daysOverdue?: number;
 }
 
 export interface RepairTicket {

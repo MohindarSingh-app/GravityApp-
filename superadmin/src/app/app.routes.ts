@@ -158,10 +158,8 @@ export const routes: Routes = [
       },
       {
         path: 'modules/partner-app',
-        loadComponent: () => import('./features/admin/pages/partner-app/partner-app-page')
-          .then((module) => module.PartnerAppPage),
-        canActivate: [permissionGuard('partner-app')],
-        title: 'Partner App Control',
+        redirectTo: '/directory',
+        pathMatch: 'full',
       },
 
       // Administration
@@ -174,9 +172,8 @@ export const routes: Routes = [
       },
       {
         path: 'modules/activity',
-        loadComponent: () => import('./features/admin/pages/activity/activity-page').then((module) => module.ActivityPage),
-        canActivate: [permissionGuard('activity')],
-        title: 'Activity Log',
+        redirectTo: '/modules/customer-panel#activity-log',
+        pathMatch: 'full',
       },
       {
         path: 'modules/settings',

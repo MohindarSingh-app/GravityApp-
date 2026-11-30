@@ -483,6 +483,26 @@ export class AdminApiService {
     return response.events;
   }
 
+  async getCustomerAppConfig(): Promise<Array<{ moduleKey: string; enabled: boolean; maintenanceMode: boolean; config: Record<string, unknown>; updatedAt: string | null }>> {
+    const response = await firstValueFrom(
+      this.http.get<{ modules: Array<{ moduleKey: string; enabled: boolean; maintenanceMode: boolean; config: Record<string, unknown>; updatedAt: string | null }> }>(
+        `${API_PREFIX}/admin/customer-app/config`,
+        { withCredentials: true },
+      ),
+    );
+    return response.modules;
+  }
+
+  async updateCustomerAppModule(moduleKey: string, enabled: boolean, reason: string): Promise<Record<string, unknown>> {
+    return firstValueFrom(
+      this.http.put<Record<string, unknown>>(
+        `${API_PREFIX}/admin/customer-app/modules/${encodeURIComponent(moduleKey)}`,
+        { enabled, reason },
+        { withCredentials: true },
+      ),
+    );
+  }
+
   errorMessage(error: unknown, fallback: string): string {
     if (error instanceof HttpErrorResponse) {
       const message = error.error && typeof error.error === 'object'

@@ -11,6 +11,10 @@ import { createRequire } from 'node:module';
 import type { PlatformRegistration, PlatformRegistrationDetails } from './domain/models.js';
 
 const require = createRequire(import.meta.url);
+const { getCustomerAppConfig, updateCustomerAppModule } = require('./services/admin-customer-config.js') as {
+  getCustomerAppConfig(): Promise<Array<Record<string, unknown>>>;
+  updateCustomerAppModule(moduleKey: string, enabled: boolean, reason: string): Promise<Record<string, unknown>>;
+};
 const { createPlatformDirectory } = require('./services/platform-directory.js') as {
   createPlatformDirectory: () => {
     listRegistrations(): Promise<PlatformRegistration[]>;
@@ -122,5 +126,6 @@ export async function createSuperadminRouter(options: {
     secureCookies: process.env.NODE_ENV === 'production',
     platformDirectory: createPlatformDirectory(),
     operationsDirectory: createOperationsDirectory(),
+    customerAppConfig: { getCustomerAppConfig, updateCustomerAppModule },
   });
 }

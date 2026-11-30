@@ -96,10 +96,8 @@ export class AdminLayout {
       icon: 'gear',
       items: [
         { label: 'Customer Panel', icon: 'users', route: '/modules/customer-panel', page: 'customer-panel' },
-        { label: 'Partner App', icon: 'truck', route: '/modules/partner-app', page: 'partner-app' },
         { label: 'Users & Roles', icon: 'shield', route: '/modules/users', page: 'users' },
         { label: 'Notifications', icon: 'bell', route: '/notifications', superadminOnly: true },
-        { label: 'Activity Log', icon: 'pulse', route: '/modules/activity', page: 'activity' },
         { label: 'Settings', icon: 'gear', route: '/modules/settings', page: 'settings' },
       ],
     },

@@ -1,58 +1,107 @@
-<section class="page-head">
-  <div>
-    <h1>Invoices</h1>
-    <p>Customer & partner invoices — track payments.</p>
-  </div>
-</section>
+<main class="invoices-page">
+  <section class="page-head invoice-heading">
+    <div>
+      <h1>Invoices</h1>
+      <p>Customer invoices, outstanding balances, ageing and payment status.</p>
+    </div>
+    <div class="invoice-heading-actions">
+      <button type="button" class="toggle-button" [class.active]="includeDemo()" (click)="setIncludeDemo(!includeDemo())">
+        {{ includeDemo() ? 'Demo included' : 'Demo excluded' }}
+      </button>
+      <a class="secondary-button" routerLink="/finance">Open finance</a>
+    </div>
+  </section>
 
-@if (ops.sourceStatus('invoices') === 'not-connected') {
-<div class="panel">
-  <div class="panel-body empty-state">No invoice database table or API is connected. No sample invoices are shown.</div>
-</div>
-} @else {
-@if (actionError()) {
-  <div class="panel" role="alert"><div class="panel-body">{{ actionError() }}</div></div>
-}
-<div class="tabs">
-  <button type="button" class="tab" [class.active]="activeFilter === 'all'" (click)="setFilter('all')">All <span class="count">{{ count('all') }}</span></button>
-  <button type="button" class="tab" [class.active]="activeFilter === 'customer'" (click)="setFilter('customer')">Customer Invoices <span class="count">{{ count('customer') }}</span></button>
-  <button type="button" class="tab" [class.active]="activeFilter === 'partner'" (click)="setFilter('partner')">Partner Invoices <span class="count">{{ count('partner') }}</span></button>
-</div>
+  @if (ops.sourceStatus('invoices') === 'not-connected') {
+    <p class="invoice-alert">Invoice database table or API is not connected.</p>
+  } @else {
+    @if (actionError()) { <p class="invoice-alert" role="alert">{{ actionError() }}</p> }
 
-<div class="panel">
-  <div class="tbl-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Invoice</th>
-          <th>Type</th>
-          <th>Party</th>
-          <th>Amount</th>
-          <th>Due / Paid</th>
-          <th>Status</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (i of filtered(); track i.id) {
-        <tr>
-          <td><strong>{{ i.number || i.id }}</strong></td>
-          <td><span class="badge" [class]="i.type === 'customer' ? 'b-b' : 'b-y'">{{ i.type }}</span></td>
-          <td>{{ i.party }}</td>
-          <td>₹{{ i.amount.toLocaleString('en-IN') }}</td>
-          <td>{{ i.due }}</td>
-          <td><span class="status-pill" [class]="statusClass(i.status)">{{ i.status }}</span></td>
-          <td>
-            @if (i.status !== 'paid' && i.status !== 'void') {
-            <button class="btn sm primary" [disabled]="savingInvoiceId() !== null" (click)="markPaid(i.id)">
-              {{ savingInvoiceId() === i.id ? 'Saving…' : 'Mark Paid' }}
+    <section class="invoice-kpis" aria-label="Invoice summary">
+      <article class="invoice-kpi"><span class="kpi-symbol">TOTAL</span><div><strong>₹{{ totalAmount().toLocaleString('en-IN') }}</strong><span>Total invoiced</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol paid">PAID</span><div><strong>₹{{ paidAmount().toLocaleString('en-IN') }}</strong><span>Paid invoices</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol pending">DUE</span><div><strong>₹{{ outstandingAmount().toLocaleString('en-IN') }}</strong><span>Outstanding balance</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol overdue">RISK</span><div><strong>₹{{ overdueAmount().toLocaleString('en-IN') }}</strong><span>Overdue amount</span></div></article>
+    </section>
+
+    <section class="invoice-bento" aria-label="Invoice visual overview">
+      <article class="panel invoice-hero">
+        <header class="panel-head"><div><span class="panel-title">Invoice status flow</span><p>Issued amount split by payment state</p></div></header>
+        <div class="status-flow">
+          @for (row of statusRows(); track row.status) {
+            <button type="button" [class.active]="statusFilter() === row.status" (click)="setStatusFilter(row.status)">
+              <span [class]="'status-dot ' + row.status"></span>
+              <div><strong>{{ row.label }}</strong><small>{{ row.count }} invoices</small></div>
+              <b>₹{{ row.amount.toLocaleString('en-IN') }}</b>
             </button>
-            }
-          </td>
-        </tr>
-        }
-      </tbody>
-    </table>
-  </div>
-</div>
-}
+          }
+        </div>
+      </article>
+
+      <article class="panel aging-card">
+        <header class="panel-head"><div><span class="panel-title">Overdue ageing</span><p>Outstanding overdue buckets</p></div></header>
+        <div class="aging-list">
+          @for (bucket of aging(); track bucket.label) {
+            <button type="button" (click)="setStatusFilter('overdue')">
+              <span>{{ bucket.label }}</span><div><i [style.width.%]="bucket.amount / agingMax() * 100"></i></div><strong>₹{{ bucket.amount.toLocaleString('en-IN') }}</strong>
+            </button>
+          }
+        </div>
+      </article>
+
+      <article class="panel status-card">
+        <header class="panel-head"><div><span class="panel-title">Payment split</span><p>Paid vs. outstanding</p></div></header>
+        <div class="payment-ring" [style.background]="totalAmount() ? ('conic-gradient(#16a34a 0 ' + (paidAmount() / totalAmount() * 100) + '%, #d97706 ' + (paidAmount() / totalAmount() * 100) + '% 100%)') : 'conic-gradient(var(--surface-2) 0 100%)'">
+          <div><strong>{{ totalAmount() ? ((paidAmount() / totalAmount() * 100) | number:'1.0-0') : 0 }}%</strong><span>paid</span></div>
+        </div>
+        <div class="ring-legend"><span><i class="paid-key"></i>Paid ₹{{ paidAmount().toLocaleString('en-IN') }}</span><span><i class="due-key"></i>Due ₹{{ outstandingAmount().toLocaleString('en-IN') }}</span></div>
+      </article>
+
+      <article class="panel invoice-table-card">
+        <header class="panel-head"><div><span class="panel-title">Invoice workspace</span><p>Search, filter and manage payment status</p></div></header>
+        <div class="invoice-toolbar">
+          <input type="search" [ngModel]="search()" (ngModelChange)="setSearch($event)" placeholder="Search invoice, party or status" />
+          <div class="quick-filters">
+            <button type="button" [class.active]="activeFilter() === 'all'" (click)="setFilter('all')">All {{ count('all') }}</button>
+            <button type="button" [class.active]="activeFilter() === 'customer'" (click)="setFilter('customer')">Customer {{ count('customer') }}</button>
+            <button type="button" [class.active]="activeFilter() === 'partner'" (click)="setFilter('partner')">Partner {{ count('partner') }}</button>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table class="invoice-table">
+            <thead><tr><th>Invoice</th><th>Party</th><th>Issued</th><th>Due</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              @for (invoice of pagedInvoices(); track invoice.id) {
+                <tr>
+                  <td><strong>{{ invoice.number || invoice.id }}</strong>@if (invoice.isDemo) {<span class="demo-tag">DEMO</span>}</td>
+                  <td>{{ invoice.party }}</td>
+                  <td>{{ invoice.issued || '—' }}</td>
+                  <td>{{ invoice.due || '—' }}</td>
+                  <td><strong>₹{{ invoice.amount.toLocaleString('en-IN') }}</strong></td>
+                  <td><span class="status-pill" [class]="statusClass(invoice.status)">{{ invoice.status }}</span></td>
+                  <td>
+                    @if (invoice.status !== 'paid' && invoice.status !== 'void') {
+                      <button type="button" class="table-action" [disabled]="savingInvoiceId() !== null" (click)="markPaid(invoice.id)">
+                        {{ savingInvoiceId() === invoice.id ? 'Saving…' : 'Mark paid' }}
+                      </button>
+                    } @else { <span class="table-muted">{{ invoice.status === 'void' ? 'Void' : 'Settled' }}</span> }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="table-empty">No invoices match the active filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <footer class="table-footer">
+          <span>Showing {{ pageRange() }} of {{ filtered().length }} invoices</span>
+          <div>
+            <button type="button" class="secondary-button" [disabled]="pageIndex() === 0" (click)="previousPage()">Previous</button>
+            <span>Page {{ pageIndex() + 1 }} / {{ totalPages() }}</span>
+            <button type="button" class="secondary-button" [disabled]="pageIndex() + 1 >= totalPages()" (click)="nextPage()">Next</button>
+          </div>
+        </footer>
+      </article>
+    </section>
+  }
+</main>
