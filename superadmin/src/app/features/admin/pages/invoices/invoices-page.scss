@@ -16,6 +16,11 @@
 .kpi-symbol.paid { background: rgba(22,163,74,.10); color: #15803d; }
 .kpi-symbol.pending { background: rgba(217,119,6,.10); color: #b45309; }
 .kpi-symbol.overdue { background: rgba(220,38,38,.10); color: #dc2626; }
+.kpi-symbol.orange { background: rgba(249,115,22,.10); color: #f97316; }
+.kpi-symbol.pink { background: rgba(236,72,153,.10); color: #ec4899; }
+.kpi-symbol.lime { background: rgba(132,204,22,.10); color: #84cc16; }
+.kpi-symbol.teal { background: rgba(20,184,166,.10); color: #14b8a6; }
+.kpi-symbol.indigo { background: rgba(99,102,241,.10); color: #6366f1; }
 .invoice-kpi strong { display: block; overflow: hidden; color: var(--t); font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
 .invoice-kpi span:last-child { display: block; margin-top: 6px; color: var(--t-3); font-size: 9px; }
 

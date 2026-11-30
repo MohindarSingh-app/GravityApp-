@@ -14,6 +14,8 @@
 
   @if (ops.sourceStatus('invoices') === 'not-connected') {
     <p class="invoice-alert">Invoice database table or API is not connected.</p>
+  } @else if (ops.sourceStatus('invoices') === 'loading') {
+    <p class="invoice-alert">Loading invoice data…</p>
   } @else {
     @if (actionError()) { <p class="invoice-alert" role="alert">{{ actionError() }}</p> }
 

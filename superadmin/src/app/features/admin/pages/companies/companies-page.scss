@@ -58,6 +58,11 @@
 .company-kpi[data-tone='amber'] { --kpi-tone: #d97706; }
 .company-kpi[data-tone='cyan'] { --kpi-tone: #0891b2; }
 .company-kpi[data-tone='red'] { --kpi-tone: #dc2626; }
+.company-kpi[data-tone='orange'] { --kpi-tone: #f97316; }
+.company-kpi[data-tone='pink'] { --kpi-tone: #ec4899; }
+.company-kpi[data-tone='lime'] { --kpi-tone: #84cc16; }
+.company-kpi[data-tone='teal'] { --kpi-tone: #14b8a6; }
+.company-kpi[data-tone='indigo'] { --kpi-tone: #6366f1; }
 .company-kpi .kpi-label { color: var(--t-2); font-size: 10px; font-weight: 700; }
 .company-kpi strong { overflow: hidden; color: var(--t); font-size: 19px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .company-kpi small { overflow: hidden; color: var(--t-3); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }

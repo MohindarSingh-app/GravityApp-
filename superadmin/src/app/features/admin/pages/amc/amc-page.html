@@ -29,22 +29,16 @@
   }
 
   <section class="amc-kpis" aria-label="AMC summary">
-    <article class="amc-kpi">
-      <span class="kpi-symbol">AMC</span>
-      <div><strong>{{ ops.amcs.length }}</strong><span>Total contracts</span></div>
-    </article>
-    <article class="amc-kpi">
-      <span class="kpi-symbol red">RISK</span>
-      <div><strong>{{ overdueContracts().length }}</strong><span>Overdue contracts</span></div>
-    </article>
-    <article class="amc-kpi">
-      <span class="kpi-symbol amber">{{ expiringContracts().length }}</span>
-      <div><strong>{{ expiringContracts().length }}</strong><span>Expiring within 30 days</span></div>
-    </article>
-    <article class="amc-kpi">
-      <span class="kpi-symbol green">VALUE</span>
-      <div><strong>{{ recordedValue() ? ('₹' + recordedValue().toLocaleString('en-IN')) : 'Pending' }}</strong><span>Recorded contract value</span></div>
-    </article>
+    @if (ops.sourceStatus('amc') === 'not-connected') {
+      <p class="amc-alert">AMC contract data source is not connected.</p>
+    } @else if (ops.sourceStatus('amc') === 'loading') {
+      <p class="amc-alert">Loading AMC contract data…</p>
+    } @else {
+      <article class="amc-kpi"><span class="kpi-symbol">AMC</span><div><strong>{{ ops.amcs.length }}</strong><span>Total contracts</span></div></article>
+      <article class="amc-kpi"><span class="kpi-symbol red">RISK</span><div><strong>{{ overdueContracts().length }}</strong><span>Overdue contracts</span></div></article>
+      <article class="amc-kpi"><span class="kpi-symbol amber">{{ expiringContracts().length }}</span><div><strong>{{ expiringContracts().length }}</strong><span>Expiring within 30 days</span></div></article>
+      <article class="amc-kpi"><span class="kpi-symbol green">VALUE</span><div><strong>{{ recordedValue() ? ('₹' + recordedValue().toLocaleString('en-IN')) : 'Pending' }}</strong><span>Recorded contract value</span></div></article>
+    }
   </section>
 
   @if (expiringContracts().length || overdueContracts().length) {
