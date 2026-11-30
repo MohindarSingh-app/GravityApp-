@@ -5,7 +5,7 @@ const pool = new Pool({
   ...getDatabaseConfig(),
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 30000,
 });
 
 pool.on('error', (error) => {

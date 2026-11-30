@@ -21,26 +21,64 @@
   }
 
   <section class="disputes-kpis" aria-label="Dispute metrics">
-    <article class="disputes-kpi">
-      <span class="kpi-symbol kpi-red">OPEN</span>
-      <div><strong>{{ metrics()?.openCases ?? 0 }}</strong><span>Open / escalated cases</span></div>
-      <small>{{ metrics()?.escalatedCases ?? 0 }} require escalation</small>
-    </article>
-    <article class="disputes-kpi">
-      <span class="kpi-symbol kpi-amber">HOLD</span>
-      <div><strong>{{ (metrics()?.escrowHeld ?? 0) | currency:'INR':'symbol-narrow':'1.0-0' }}</strong><span>Real payout holds</span></div>
-      <small>Demo cases are excluded from monetary exposure</small>
-    </article>
-    <article class="disputes-kpi">
-      <span class="kpi-symbol kpi-violet">SLA</span>
-      <div><strong>{{ metrics()?.averageResolutionHours === null || metrics()?.averageResolutionHours === undefined ? '—' : (metrics()?.averageResolutionHours + 'h') }}</strong><span>Average resolution time</span></div>
-      <small>Resolved real cases only</small>
-    </article>
-    <article class="disputes-kpi">
-      <span class="kpi-symbol kpi-green">JOB</span>
-      <div><strong>{{ metrics()?.disputeFreeJobRate === null || metrics()?.disputeFreeJobRate === undefined ? '—' : (metrics()?.disputeFreeJobRate + '%') }}</strong><span>Dispute-free job rate</span></div>
-      <small>{{ metrics()?.demoCases ?? 0 }} clearly marked demo cases</small>
-    </article>
+    @if (ops.sourceStatus('disputes') === 'not-connected') {
+      <p class="disputes-alert" role="alert">Dispute data source is not connected.</p>
+    } @else if (ops.sourceStatus('disputes') === 'loading') {
+      <p class="disputes-alert" role="alert">Loading dispute data…</p>
+    } @else {
+      @if (metrics()?.openCases !== undefined) {
+      <article class="disputes-kpi">
+        <span class="kpi-symbol kpi-red">OPEN</span>
+        <div><strong>{{ metrics()?.openCases ?? 0 }}</strong><span>Open / escalated cases</span></div>
+        <small>{{ metrics()?.escalatedCases ?? 0 }} require escalation</small>
+      </article>
+      } @else {
+        <article class="disputes-kpi">
+          <span class="kpi-symbol kpi-red">OPEN</span>
+          <div><strong>0</strong><span>Open / escalated cases</span></div>
+          <small>0 require escalation</small>
+        </article>
+      }
+      @if (metrics()?.escrowHeld !== undefined) {
+      <article class="disputes-kpi">
+        <span class="kpi-symbol kpi-amber">HOLD</span>
+        <div><strong>{{ (metrics()?.escrowHeld ?? 0) | currency:'INR':'symbol-narrow':'1.0-0' }}</strong><span>Real payout holds</span></div>
+        <small>Demo cases are excluded from monetary exposure</small>
+      </article>
+      } @else {
+        <article class="disputes-kpi">
+          <span class="kpi-symbol kpi-amber">HOLD</span>
+          <div><strong>0</strong><span>Real payout holds</span></div>
+          <small>Demo cases are excluded from monetary exposure</small>
+        </article>
+      }
+      @if (metrics()?.averageResolutionHours !== undefined) {
+      <article class="disputes-kpi">
+        <span class="kpi-symbol kpi-violet">SLA</span>
+        <div><strong>{{ metrics()?.averageResolutionHours === null || metrics()?.averageResolutionHours === undefined ? '—' : (metrics()?.averageResolutionHours + 'h') }}</strong><span>Average resolution time</span></div>
+        <small>Resolved real cases only</small>
+      </article>
+      } @else {
+        <article class="disputes-kpi">
+          <span class="kpi-symbol kpi-violet">SLA</span>
+          <div><strong>—</strong><span>Average resolution time</span></div>
+          <small>Resolved real cases only</small>
+        </article>
+      }
+      @if (metrics()?.disputeFreeJobRate !== undefined) {
+      <article class="disputes-kpi">
+        <span class="kpi-symbol kpi-green">JOB</span>
+        <div><strong>{{ metrics()?.disputeFreeJobRate === null || metrics()?.disputeFreeJobRate === undefined ? '—' : (metrics()?.disputeFreeJobRate + '%') }}</strong><span>Dispute-free job rate</span></div>
+        <small>{{ metrics()?.demoCases ?? 0 }} clearly marked demo cases</small>
+      </article>
+      } @else {
+        <article class="disputes-kpi">
+          <span class="kpi-symbol kpi-green">JOB</span>
+          <div><strong>—</strong><span>Dispute-free job rate</span></div>
+          <small>0 clearly marked demo cases</small>
+        </article>
+      }
+    }
   </section>
 
   <section class="disputes-analytics" aria-label="Dispute analytics">

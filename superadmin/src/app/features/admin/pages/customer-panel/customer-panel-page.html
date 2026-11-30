@@ -13,10 +13,14 @@
   @if (error()) { <p class="command-alert" role="alert">{{ error() }}</p> }
 
   <section class="command-kpis" aria-label="Customer app summary">
+    @if (loading()) {
+      <p class="command-alert">Loading customer app data…</p>
+    } @else {
     <article class="command-kpi"><span class="kpi-symbol">CUSTOMER</span><div><strong>{{ customerCount() }}</strong><span>Active customer accounts</span></div></article>
     <article class="command-kpi"><span class="kpi-symbol partner">PARTNER</span><div><strong>{{ partnerCount() }}</strong><span>Partner app accounts</span></div></article>
     <article class="command-kpi"><span class="kpi-symbol modules">MODULES</span><div><strong>{{ modules().length }}</strong><span>Controlled app modules</span></div></article>
     <article class="command-kpi"><span class="kpi-symbol audit">AUDIT</span><div><strong>{{ events().length }}</strong><span>Recorded activity events</span></div></article>
+    }
   </section>
 
   <section class="command-layout" aria-label="Unified customer app command center">
