@@ -1,4 +1,5 @@
 import React from 'react';
+import { Text } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -8,31 +9,40 @@ import { RegistrationProvider } from '../../../providers/RegistrationProvider';
 import { UserPreferencesProvider } from '../../../providers/UserPreferencesProvider';
 import { RootStackParamList } from '../../../navigation/RootNavigator';
 
+const mockSavePersonalDetails = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockSaveProfessionalDetails = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+
 jest.mock('../../../services/api', () => ({
   apiService: {
     getDocumentChecklist: () => Promise.resolve({ data: [] as Array<{ type: string; uploaded?: boolean }> }),
+    savePersonalDetails: (...args: unknown[]) => mockSavePersonalDetails(...args),
+    saveProfessionalDetails: (...args: unknown[]) => mockSaveProfessionalDetails(...args),
   },
 }));
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const HomeFallbackScreen = () => <Text>Partner home fallback</Text>;
 
 describe('RegistrationFlowScreen', () => {
+  const renderFlow = (partnerRole?: 'service_partner') => render(
+    <UserPreferencesProvider>
+      <RegistrationProvider>
+        <NavigationContainer>
+          <Stack.Navigator id="RegistrationStack">
+            <Stack.Screen
+              name="PersonalInfo"
+              component={RegistrationFlowScreen}
+              initialParams={{ registrationId: 'reg-1', mobile: '9876543210', email: 'partner@example.com', partnerRole }}
+            />
+            <Stack.Screen name="Home" component={HomeFallbackScreen} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </RegistrationProvider>
+    </UserPreferencesProvider>
+  );
+
   it('shows registration sections with stepper matching example.html', async () => {
-    const screen = render(
-      <UserPreferencesProvider>
-        <RegistrationProvider>
-          <NavigationContainer>
-            <Stack.Navigator id="RegistrationStack">
-              <Stack.Screen
-                name="PersonalInfo"
-                component={RegistrationFlowScreen}
-                initialParams={{ registrationId: 'reg-1', mobile: '9876543210', email: 'partner@example.com' }}
-              />
-            </Stack.Navigator>
-          </NavigationContainer>
-        </RegistrationProvider>
-      </UserPreferencesProvider>
-    );
+    const screen = renderFlow();
 
     await waitFor(() => expect(screen.getByText('Personal')).toBeTruthy());
     expect(screen.getByText('Professional')).toBeTruthy();
@@ -44,5 +54,44 @@ describe('RegistrationFlowScreen', () => {
     expect(screen.getByText('Emergency Contact Phone')).toBeTruthy();
     expect(screen.getByText('Add profile photo')).toBeTruthy();
     expect(screen.getByText('Tell us about yourself')).toBeTruthy();
+  });
+
+  it('returns to Home when onboarding has no previous navigation route', async () => {
+    const screen = renderFlow();
+    await waitFor(() => expect(screen.getByLabelText('Go back')).toBeTruthy());
+
+    fireEvent.press(screen.getByLabelText('Go back'));
+
+    await waitFor(() => expect(screen.getByText('Partner home fallback')).toBeTruthy());
+  });
+
+  it('lets a partner select experience and qualification before saving professional details', async () => {
+    mockSavePersonalDetails.mockResolvedValue({});
+    mockSaveProfessionalDetails.mockResolvedValue({});
+    const screen = renderFlow('service_partner');
+    await waitFor(() => expect(screen.getByText('Full Name')).toBeTruthy());
+
+    fireEvent.changeText(screen.getByLabelText('Full Name'), 'Test Partner');
+    fireEvent.changeText(screen.getByLabelText('Date of Birth'), '01/01/1990');
+    fireEvent.changeText(screen.getByLabelText('Current Address'), 'Jaipur');
+    fireEvent.changeText(screen.getByLabelText('Emergency Contact Name'), 'Emergency Contact');
+    fireEvent.changeText(screen.getByLabelText('Emergency Contact Phone'), '9876543210');
+    fireEvent.press(screen.getByText('Save personal details'));
+    await waitFor(() => expect(screen.getByText('Professional 2')).toBeTruthy());
+
+    fireEvent.press(screen.getByLabelText('Electrician'));
+    fireEvent.press(screen.getByLabelText('PLC / SCADA'));
+    fireEvent.press(screen.getByLabelText('1 – 3 years'));
+    fireEvent.press(screen.getByLabelText('ITI — Electrician Trade'));
+    expect(screen.getByText('Years of Experience')).toBeTruthy();
+    expect(screen.getByText('Highest Qualification')).toBeTruthy();
+    fireEvent.press(screen.getByText('Save professional details'));
+
+    await waitFor(() => expect(mockSaveProfessionalDetails).toHaveBeenCalledWith('reg-1', {
+      partnerType: 'service_partner',
+      experience: '1 – 3 years',
+      qualification: 'ITI — Electrician Trade',
+      categories: ['Electrician', 'PLC / SCADA'],
+    }));
   });
 });

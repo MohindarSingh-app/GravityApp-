@@ -396,6 +396,11 @@ const serviceStatusSchema = requestSchema(z.object({
   assignedEngineerName: z.string().trim().min(1).max(120).optional(),
 }).strict(), uuidParam('id'));
 
+const serviceQuoteDecisionSchema = requestSchema(z.object({
+  decision: z.enum(['approve', 'reject']),
+  note,
+}).strict(), uuidParam('id'));
+
 const categoryParam = requestSchema(z.object({}).strict(), uuidParam('categoryId'));
 
 const contractStatusBody = z.object({
@@ -433,6 +438,7 @@ module.exports = {
   createDisputeCaseSchema,
   serviceListQuery: requestSchema(z.object({}).strict(), z.object({}).passthrough(), serviceListQuery),
   serviceStatusSchema,
+  serviceQuoteDecisionSchema,
   categoryParam,
   idParam: requestSchema(z.object({}).strict(), uuidParam('id')),
 };

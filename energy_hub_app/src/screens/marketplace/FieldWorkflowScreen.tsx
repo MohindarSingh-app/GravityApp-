@@ -55,9 +55,11 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const [issueTags, setIssueTags] = useState<string[]>([]);
   const [recommendServiceCenter, setRecommendServiceCenter] = useState(false);
   const [parts, setParts] = useState<PartDraft[]>([{ name: '', quantity: '1', unitCost: '0' }]);
+  const [serviceCharge, setServiceCharge] = useState('0');
   const [beforePhoto, setBeforePhoto] = useState<PhotoDraft | null>(null);
   const [afterPhoto, setAfterPhoto] = useState<PhotoDraft | null>(null);
   const [customerOtp, setCustomerOtp] = useState('');
+  const [otpDeliveryMessage, setOtpDeliveryMessage] = useState('');
   const [customerSigned, setCustomerSigned] = useState(false);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(!route.params.job);
@@ -81,13 +83,23 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     return () => subscription.remove();
   }, []);
 
-  const loadJob = async () => {
-    setLoading(true);
+  const loadJob = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const response = await apiService.getJob(jobId);
       const nextJob = response.data;
       setJob(nextJob);
       onJobChange?.(nextJob);
+      if (nextJob.quote?.status === 'rejected') {
+        setServiceCharge(String(nextJob.quote.serviceCharge || 0));
+        setParts((nextJob.quote.parts || []).length
+          ? nextJob.quote.parts.map((part: any) => ({
+            name: String(part.name || ''),
+            quantity: String(part.quantity || 1),
+            unitCost: String(part.unitCost || 0),
+          }))
+          : [{ name: '', quantity: '1', unitCost: '0' }]);
+      }
       const stageSteps: Record<string, number> = {
         accepted: 1,
         checked_in: 2,
@@ -117,13 +129,21 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     } catch (loadError: any) {
       setError(loadError.response?.data?.message || 'Could not load this job.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadJob();
   }, [jobId]);
+
+  useEffect(() => {
+    if (job?.quote?.status !== 'pending_customer' || !appIsActive) return undefined;
+    const timer = setInterval(() => {
+      void loadJob(true);
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [appIsActive, job?.quote?.status, jobId]);
 
   useEffect(() => {
     const activeStages = ['checked_in', 'diagnosed', 'parts_used', 'photos_done'];
@@ -281,6 +301,19 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
 
   const saveParts = async () => {
     const validParts = parts.filter((part) => part.name.trim());
+    const isLinkedRequest = /^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || ''));
+    if (isLinkedRequest) {
+      const response = await runAction(() => apiService.submitEstimate(jobId, {
+        serviceCharge: Number(serviceCharge) || 0,
+        parts: validParts.map((part) => ({
+          name: part.name.trim(),
+          quantity: Number(part.quantity) || 1,
+          unitCost: Number(part.unitCost) || 0,
+        })),
+      }));
+      if (response?.success) await loadJob(true);
+      return;
+    }
     if (!validParts.length) {
       setError('Add at least one part and enter its name.');
       return;
@@ -290,6 +323,15 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       quantity: Number(part.quantity) || 1,
       unitCost: Number(part.unitCost) || 0,
     }))), 4);
+  };
+
+  const requestCustomerOtp = async () => {
+    setOtpDeliveryMessage('');
+    const response = await runAction(() => apiService.requestCompletionOtp(jobId));
+    if (response?.success) {
+      const channel = response.data?.deliveryChannel;
+      setOtpDeliveryMessage(`Customer sign-off code sent${channel ? ` by ${channel}` : ''}.`);
+    }
   };
 
   const savePhotos = async () => {
@@ -424,19 +466,40 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 ) : null}
                 {number === 3 ? (
                   <>
-                    <Text style={styles.notice}>Field-replaceable only: fuses, fans, cables, contactors, and terminal blocks. Board-level repairs must go to the service centre.</Text>
-                    {parts.map((part, partIndex) => (
-                      <View key={partIndex} style={styles.partBlock}>
-                        <AppTextInput label={`Part ${partIndex + 1}`} value={part.name} onChangeText={(value) => updatePart(partIndex, 'name', value)} placeholder="Part name" />
-                        <View style={styles.partNumbers}>
-                          <View style={styles.partNumberField}><AppTextInput label="Qty" value={part.quantity} onChangeText={(value) => updatePart(partIndex, 'quantity', value)} keyboardType="number-pad" /></View>
-                          <View style={styles.partNumberField}><AppTextInput label="Unit cost (₹)" value={part.unitCost} onChangeText={(value) => updatePart(partIndex, 'unitCost', value)} keyboardType="decimal-pad" /></View>
-                          {parts.length > 1 ? <Pressable onPress={() => setParts((current) => current.filter((_, itemIndex) => itemIndex !== partIndex))} style={styles.removePart}><Text style={styles.removePartText}>Remove</Text></Pressable> : null}
-                        </View>
-                      </View>
-                    ))}
-                    <Pressable onPress={() => setParts((current) => [...current, { name: '', quantity: '1', unitCost: '0' }])} style={styles.addPart}><Text style={styles.addPartText}>+ Add part</Text></Pressable>
-                    <AppButton title="Save parts" onPress={saveParts} loading={working} disabled={!active} />
+                    {job?.quote?.status === 'approved' ? (
+                      <Text style={styles.notice}>The customer approved this estimate. Continue with the agreed work.</Text>
+                    ) : job?.quote?.status === 'pending_customer' ? (
+                      <>
+                        <Text style={styles.notice}>Estimate submitted. Wait for the customer to approve it before using parts or continuing work.</Text>
+                        <Metric label="Estimate total" value={`₹${Number(job.quote.totalAmount || 0).toLocaleString('en-IN')}`} />
+                        <AppButton title="Refresh approval status" onPress={() => loadJob(true)} loading={working} />
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.notice}>
+                          {job?.quote?.status === 'rejected'
+                            ? 'The customer rejected the previous estimate. Revise it and submit a new version.'
+                            : 'Submit the service charge and parts as an estimate. Work cannot continue until the customer approves it.'}
+                        </Text>
+                        {job?.quote?.status === 'rejected' && job.quote.decisionNote ? (
+                          <Text style={styles.bodySmall}>Customer note: {job.quote.decisionNote}</Text>
+                        ) : null}
+                        <AppTextInput label="Service charge (₹)" value={serviceCharge} onChangeText={setServiceCharge} keyboardType="decimal-pad" />
+                        <Text style={styles.notice}>Field-replaceable only: fuses, fans, cables, contactors, and terminal blocks. Board-level repairs must go to the service centre.</Text>
+                        {parts.map((part, partIndex) => (
+                          <View key={partIndex} style={styles.partBlock}>
+                            <AppTextInput label={`Part ${partIndex + 1}`} value={part.name} onChangeText={(value) => updatePart(partIndex, 'name', value)} placeholder="Part name (optional)" />
+                            <View style={styles.partNumbers}>
+                              <View style={styles.partNumberField}><AppTextInput label="Qty" value={part.quantity} onChangeText={(value) => updatePart(partIndex, 'quantity', value)} keyboardType="number-pad" /></View>
+                              <View style={styles.partNumberField}><AppTextInput label="Unit cost (₹)" value={part.unitCost} onChangeText={(value) => updatePart(partIndex, 'unitCost', value)} keyboardType="decimal-pad" /></View>
+                              {parts.length > 1 ? <Pressable onPress={() => setParts((current) => current.filter((_, itemIndex) => itemIndex !== partIndex))} style={styles.removePart}><Text style={styles.removePartText}>Remove</Text></Pressable> : null}
+                            </View>
+                          </View>
+                        ))}
+                        <Pressable onPress={() => setParts((current) => [...current, { name: '', quantity: '1', unitCost: '0' }])} style={styles.addPart}><Text style={styles.addPartText}>+ Add part</Text></Pressable>
+                        <AppButton title="Submit estimate for approval" onPress={saveParts} loading={working} disabled={!active} />
+                      </>
+                    )}
                   </>
                 ) : null}
                 {number === 4 ? (
@@ -451,6 +514,18 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 {number === 5 ? (
                   <>
                     <Text style={styles.body}>Confirm each item with the customer and enter their sign-off OTP to complete the job.</Text>
+                    {/^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || '')) ? (
+                      <>
+                        <AppButton
+                          title="Send customer sign-off OTP"
+                          variant="outline"
+                          onPress={requestCustomerOtp}
+                          loading={working}
+                          disabled={!active}
+                        />
+                        {otpDeliveryMessage ? <Text style={styles.notice}>{otpDeliveryMessage}</Text> : null}
+                      </>
+                    ) : null}
                     {CHECKLIST.map((item) => (
                       <Pressable key={item.id} onPress={() => setChecklist((current) => ({ ...current, [item.id]: !current[item.id] }))} style={styles.checkRow}>
                         <View style={[styles.checkbox, checklist[item.id] && styles.checkboxSelected]}><Text style={styles.checkmark}>{checklist[item.id] ? '✓' : ''}</Text></View>

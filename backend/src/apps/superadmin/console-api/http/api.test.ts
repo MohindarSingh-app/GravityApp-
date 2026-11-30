@@ -152,6 +152,7 @@ test('API protects user administration and audits denied access', async () => {
   const access = new AccessControlService(store);
   const root = (await store.getUserByEmail('root@example.com'))!;
   const assignmentCalls: Array<{ reference: string; partnerId: string | null; actorId: string }> = [];
+  const payoutCalls: Array<{ earningId: string; actorId: string }> = [];
   const projectWorkflowCalls: Array<{ action: string; reference: string; actorId?: string }> = [];
   const trackingDetails: PlatformRegistrationDetails = {
     registration: {
@@ -332,6 +333,13 @@ test('API protects user administration and audits denied access', async () => {
       async getData(domain: string) {
         return { items: [], sourceStatus: 'connected', domain };
       },
+      async initiatePartnerPayout(earningId, actor) {
+        payoutCalls.push({ earningId, actorId: actor.id });
+        return { earningId, status: 'queued' };
+      },
+      async processRazorpayWebhook() {
+        return { received: true };
+      },
       async assignJob(reference: string, partnerId: string | null, actor) {
         assignmentCalls.push({ reference, partnerId, actorId: actor.id });
         if (reference === 'CONFLICT') {
@@ -402,6 +410,28 @@ test('API protects user administration and audits denied access', async () => {
       sourceStatus: 'connected',
       domain: 'jobs',
     });
+    const confirmedPayout = await fetch(`${baseUrl}/admin/operations/payouts/8/transfer`, {
+      method: 'POST',
+      headers: { cookie: rootCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    });
+    assert.equal(confirmedPayout.status, 202);
+    assert.deepEqual(payoutCalls[0], { earningId: '8', actorId: root.id });
+    const unconfirmedPayout = await fetch(`${baseUrl}/admin/operations/payouts/8/transfer`, {
+      method: 'POST',
+      headers: { cookie: rootCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ confirm: false }),
+    });
+    assert.equal(unconfirmedPayout.status, 400);
+    const restrictedPayout = await fetch(`${baseUrl}/admin/operations/payouts/8/transfer`, {
+      method: 'POST',
+      headers: {
+        cookie: await login('scoped-root@example.com', restrictedSuperadminPassword),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ confirm: true }),
+    });
+    assert.equal(restrictedPayout.status, 403);
     const savedAssignment = await fetch(`${baseUrl}/admin/operations/jobs/JOB-41/assignment`, {
       method: 'PATCH',
       headers: { cookie: rootCookie, 'content-type': 'application/json' },

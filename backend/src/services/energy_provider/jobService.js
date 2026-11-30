@@ -28,7 +28,9 @@ const JobService = {
   recordLiveLocation: (...args) => WorkflowService.recordLiveLocation(...args),
   saveDiagnosis: (...args) => WorkflowService.saveDiagnosis(...args),
   saveParts: (...args) => WorkflowService.saveParts(...args),
+  submitEstimate: (...args) => WorkflowService.submitEstimate(...args),
   savePhotos: (...args) => WorkflowService.savePhotos(...args),
+  requestCompletionOtp: (...args) => WorkflowService.requestCompletionOtp(...args),
   completeJob: (...args) => WorkflowService.completeJob(...args),
 };
 

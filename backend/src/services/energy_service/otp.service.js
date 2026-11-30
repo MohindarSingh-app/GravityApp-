@@ -17,6 +17,13 @@ function normalizePurpose(purpose) {
   return purpose || 'login';
 }
 
+function serviceCompletionPurpose(referenceId) {
+  if (!/^QS-\d{4}-\d{6}$/.test(String(referenceId || ''))) {
+    throw new AppError('This service request cannot receive a completion code.', 400, 'INVALID_SERVICE_REQUEST');
+  }
+  return `svc_completion:${referenceId}`;
+}
+
 // otp_code stores an HMAC, never the raw code, so a database copy cannot be reused.
 function hashOtp(identifier, purpose, otp) {
   return hmacSha256(env.otpHashSecret, `${identifier}:${purpose}:${otp}`);
@@ -81,9 +88,15 @@ async function sendOtp({ identifier, channel, purpose, userId, req }) {
     metadata: { purpose: normalizedPurpose },
   });
 
+  const devMailboxEnabled = env.nodeEnv === 'development' && env.devMailbox;
+  if (devMailboxEnabled) {
+    console.info(`[DEV OTP] purpose=${normalizedPurpose} code=${otp}`);
+  }
+
   return {
     expiresIn: env.otpTtlSeconds,
     cooldownSeconds: env.otpResendCooldownSeconds,
+    ...(devMailboxEnabled ? { devOtp: otp } : {}),
   };
 }
 
@@ -162,4 +175,5 @@ module.exports = {
   verifyOtp,
   hashOtp,
   normalizePurpose,
+  serviceCompletionPurpose,
 };

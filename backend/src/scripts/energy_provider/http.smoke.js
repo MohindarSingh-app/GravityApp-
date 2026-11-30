@@ -212,10 +212,24 @@ const run = async () => {
   });
   check('photos are accepted', photos.status === 200, photos.body);
 
+  const spoofedCompletion = await request('POST', `/jobs/${jobId}/workflow/complete`, {
+    token,
+    body: {
+      customerOtp: '482193',
+      partsTotal: 0,
+      checklist: [
+        { id: 'work_completed', checked: true },
+        { id: 'customer_satisfied', checked: true },
+        { id: 'site_cleaned', checked: true },
+      ],
+    },
+  });
+  check('completion rejects client-supplied parts totals', spoofedCompletion.status === 400, spoofedCompletion.body);
+
   const complete = await request('POST', `/jobs/${jobId}/workflow/complete`, {
     token,
     body: {
-      customerOtp: '4821',
+      customerOtp: '482193',
       checklist: [
         { id: 'work_completed', checked: true },
         { id: 'customer_satisfied', checked: true },

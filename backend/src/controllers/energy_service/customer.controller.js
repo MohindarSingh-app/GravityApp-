@@ -186,6 +186,10 @@ async function createServiceRequest(req, res) {
   sendSuccess(res, result, 201, 'Service request submitted.');
 }
 
+async function decideServiceQuote(req, res) {
+  sendSuccess(res, await services.decideQuote(req.user, req.params.id, req.body, req));
+}
+
 async function cancelServiceRequest(req, res) {
   sendSuccess(res, await services.cancelRequest(req.user, req.params.id, req.body, req));
 }
@@ -272,6 +276,7 @@ module.exports = {
   listServiceRequests,
   getServiceRequest,
   createServiceRequest,
+  decideServiceQuote,
   cancelServiceRequest,
   setServiceStatus,
   serviceRequestHistory,

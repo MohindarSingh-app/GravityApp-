@@ -9,6 +9,16 @@ interface PhoneNumberInputProps {
   error?: string;
 }
 
+export const normalizeIndianMobileInput = (value: string) => {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length >= 12 && digits.startsWith('91')) return digits.slice(2, 12);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return digits.slice(0, 10);
+};
+
+export const isValidIndianMobile = (value: string) =>
+  /^[6-9]\d{9}$/.test(normalizeIndianMobileInput(value));
+
 export const PhoneNumberInput: React.FC<PhoneNumberInputProps> = ({
   value,
   onChangeText,
@@ -27,11 +37,11 @@ export const PhoneNumberInput: React.FC<PhoneNumberInputProps> = ({
           accessibilityLabel="Mobile Number"
           style={styles.input}
           value={value}
-          onChangeText={(text) => onChangeText(text.replace(/\D/g, '').slice(0, 10))}
+          onChangeText={(text) => onChangeText(normalizeIndianMobileInput(text))}
           placeholder="10-digit mobile number"
           placeholderTextColor={theme.colors.textMuted}
           keyboardType="phone-pad"
-          maxLength={10}
+          maxLength={16}
         />
       </View>
       {error && <Text style={styles.error}>{error}</Text>}

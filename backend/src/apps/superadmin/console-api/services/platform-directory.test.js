@@ -108,6 +108,125 @@ test('platform directory returns private-safe profiles with stable app registrat
   assert.equal('bank_account_number' in partner, false);
 });
 
+test('customer review persists the company decision, reason, and audit record', async () => {
+  let companyDecision;
+  let auditRecord;
+  const servicePool = {
+    async query(sql, values = []) {
+      if (sql.includes('WITH service_totals AS')) {
+        return {
+          rows: [{
+            id: 'customer-42',
+            full_name: 'Customer Reviewer',
+            email: 'customer@example.test',
+            status: 'pending',
+            company_id: 'company-42',
+            company_name: 'Example Industries',
+            company_approval_status: 'needs_information',
+          }],
+        };
+      }
+      if (sql.includes('SELECT company_id FROM public.users')) {
+        return { rows: [{ company_id: 'company-42' }] };
+      }
+      if (sql.includes('UPDATE public.companies')) {
+        companyDecision = values;
+        return { rows: [{ id: 'company-42' }] };
+      }
+      if (sql.includes('INSERT INTO public.audit_logs')) {
+        auditRecord = values;
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+  const directory = createPlatformDirectory({
+    providerDb: { async query() { return []; } },
+    servicePool,
+  });
+
+  const result = await directory.reviewRegistration(
+    'service-admin:customer-42',
+    'needs_information',
+    'GST certificate required',
+  );
+
+  assert.ok(result);
+  assert.deepEqual(companyDecision, [
+    'company-42',
+    'needs_information',
+    'GST certificate required',
+  ]);
+  assert.equal(auditRecord[0], 'company-42');
+  assert.match(auditRecord[1], /needs_information/);
+  assert.deepEqual(JSON.parse(auditRecord[2]), {
+    status: 'needs_information',
+    reason: 'GST certificate required',
+  });
+});
+
+test('partner suspension and reinstatement update both account and application status', async () => {
+  const partner = {
+    id: 12,
+    role: 'service_partner',
+    status: 'approved',
+    full_name: 'Partner Account',
+    business_name: 'Partner Services',
+    created_at: '2026-01-01T00:00:00.000Z',
+  };
+  const application = {
+    id: 3,
+    user_id: 12,
+    partner_role: 'service_partner',
+    status: 'approved',
+    submitted_at: '2026-01-01T00:00:00.000Z',
+  };
+  const auditEvents = [];
+  const providerDb = {
+    async query(sql) {
+      if (sql.includes('FROM users')) return [{ ...partner }];
+      if (sql.includes('FROM partner_applications')) return [{ ...application }];
+      return [];
+    },
+    async run(sql, values) {
+      if (sql.includes('UPDATE partner_applications')) {
+        application.status = values[0];
+        application.rejection_reason = values[1];
+        return;
+      }
+      if (sql.includes('UPDATE users SET status')) {
+        partner.status = values[0];
+        return;
+      }
+      if (sql.includes('INSERT INTO audit_logs')) {
+        auditEvents.push(values);
+        return;
+      }
+      throw new Error('Unexpected provider write');
+    },
+  };
+  const directory = createPlatformDirectory({
+    providerDb,
+    servicePool: { async query() { return { rows: [] }; } },
+  });
+
+  const suspended = await directory.reviewRegistration(
+    'energy-hub:12',
+    'suspended',
+    'Policy review',
+  );
+  assert.ok(suspended);
+  assert.equal(partner.status, 'suspended');
+  assert.equal(application.status, 'suspended');
+  assert.equal(application.rejection_reason, 'Policy review');
+
+  const reinstated = await directory.reviewRegistration('energy-hub:12', 'approved');
+  assert.ok(reinstated);
+  assert.equal(partner.status, 'approved');
+  assert.equal(application.status, 'approved');
+  assert.equal(auditEvents.length, 2);
+});
+
 test('partner profile includes job stages, documents and payout breakdown without bank identifiers', async () => {
   let locationUpdatedAt = new Date().toISOString();
   let liveLatitude = 18.5204;

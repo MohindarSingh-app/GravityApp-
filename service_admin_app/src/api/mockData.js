@@ -97,12 +97,6 @@ export function getMockForPath(path) {
   const basePath = path.split('?')[0];
 
   switch (basePath) {
-    case '/api/auth/send-otp':
-      return { success: true, data: { expiresIn: 300, cooldownSeconds: 30, __offline: true } };
-
-    case '/api/auth/verify-otp':
-      return { success: true, data: { accessToken: 'dev-token', refreshToken: 'dev-refresh', user: MOCK_USER, company: MOCK_COMPANY, onboardingStatus: 'ONBOARDING_COMPLETED', onboarding: true, __offline: true } };
-
     case '/api/auth/me':
       return { success: true, data: { user: MOCK_USER, company: MOCK_COMPANY, onboardingStatus: 'ONBOARDING_COMPLETED', onboarding: true } };
 
