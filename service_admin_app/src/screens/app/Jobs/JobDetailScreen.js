@@ -12,8 +12,8 @@ import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 import { formatWhen } from '../../../utils/format';
 import {
-  isActiveJob,
   isDoneJob,
+  isTrackableJob,
   jobCost,
   jobStatusLabel,
   jobWhen,
@@ -131,7 +131,7 @@ export function JobDetailScreen() {
             </View>
           </Card>
 
-          {isActiveJob(job) ? (
+          {isTrackableJob(job) ? (
             <Button
               title="Track Live"
               onPress={() => navigation.navigate('JobTracking', { jobId: job.id, job })}

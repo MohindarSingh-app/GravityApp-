@@ -5,6 +5,7 @@ import { AuthService } from './auth.service';
 import type { InventoryDashboardData, InventoryItem } from '../models/inventory.model';
 import type {
   VerificationDashboard,
+  ExpertiseReviewDecision,
   VerificationMetricSet,
   VerificationRequest,
   VerificationReviewInput,
@@ -105,6 +106,8 @@ export interface Job {
   totalBill?: number | null;
   payoutAmount?: number | null;
   partsTotal?: number | null;
+  customerPaymentStatus?: string | null;
+  customerPaymentAmount?: number | null;
   beforePhotoCount?: number;
   afterPhotoCount?: number;
   liveLocation?: { latitude: number; longitude: number; updatedAt: string | null } | null;
@@ -732,6 +735,15 @@ export class OperationsService {
 
   async reviewPartnerApplication(id: string, input: VerificationReviewInput): Promise<boolean> {
     await this.api.reviewPartnerApplication(id, input);
+    return this.loadDomain('verification');
+  }
+
+  async reviewPartnerExpertise(
+    id: string,
+    decision: ExpertiseReviewDecision,
+    reason = '',
+  ): Promise<boolean> {
+    await this.api.reviewPartnerExpertise(id, decision, reason);
     return this.loadDomain('verification');
   }
 

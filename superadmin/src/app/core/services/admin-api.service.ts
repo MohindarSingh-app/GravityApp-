@@ -18,7 +18,7 @@ import type {
   InventoryMovementInput,
   InventorySupplier,
 } from '../models/inventory.model';
-import type { VerificationReviewInput } from '../models/verification.model';
+import type { ExpertiseReviewDecision, VerificationReviewInput } from '../models/verification.model';
 import type { DisputeStatus, DisputeVerdict } from '../models/dispute.model';
 import type { CompanyAccountDetail, CompanyPortfolio } from '../models/company.model';
 
@@ -159,6 +159,20 @@ export class AdminApiService {
       this.http.post(
         `${API_PREFIX}/admin/operations/disputes/${encodeURIComponent(id)}/verdict`,
         { verdict, note },
+        { withCredentials: true },
+      ),
+    );
+  }
+
+  async reviewPartnerExpertise(
+    id: string,
+    decision: ExpertiseReviewDecision,
+    reason = '',
+  ): Promise<void> {
+    await firstValueFrom(
+      this.http.patch(
+        `${API_PREFIX}/admin/operations/verification/${encodeURIComponent(id)}/expertise-review`,
+        { decision, reason },
         { withCredentials: true },
       ),
     );

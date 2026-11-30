@@ -12,7 +12,7 @@ This is the single API server used by both mobile apps and the Superadmin web UI
 
 ## Setup
 
-Copy `.env.example` to `.env`, set the PostgreSQL `DB_*` fields, `BASE_URL`, and a unique Superadmin password of at least 12 characters, then install dependencies. Use the same `BASE_URL` key locally and in production, changing only its value. `DATABASE_URL` is not used; all modules share the `DB_*` settings. Local development may use `DB_SSL=false`; production requires `DB_SSL=true` and verifies the database certificate. Set `DB_SSL_CA` to a trusted PEM certificate (use literal `\n` sequences for newlines) when the database uses a private CA; otherwise Node's system trust roots are used.
+Copy `.env.example` to `.env`, set the PostgreSQL `DB_*` fields, `BASE_URL`, a real `SUPERADMIN_EMAIL`, and a unique Superadmin password of at least 12 characters, then install dependencies. Use the same `BASE_URL` key locally and in production, changing only its value. `DATABASE_URL` is not used; all modules share the `DB_*` settings. Local development may use `DB_SSL=false`; production requires `DB_SSL=true` and verifies the database certificate. Set `DB_SSL_CA` to a trusted PEM certificate (use literal `\n` sequences for newlines) when the database uses a private CA; otherwise Node's system trust roots are used.
 
 ```powershell
 Copy-Item .env.example .env
@@ -20,6 +20,8 @@ npm ci
 ```
 
 Set `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD` before the first start. If migrating an existing JSON state file, set `SUPERADMIN_DATA_FILE` to its path relative to the backend folder; unset it after the first import. Superadmin console state is stored in the PostgreSQL `superadmin.console_state` table as one JSONB record; session and impersonation tables are created idempotently at startup. The legacy `/api/superadmin/auth/register` endpoint now requires an authenticated token with both the `superadmin` role and `superadmin` app claim. Public uploads use `UPLOADS_DIR` and `/uploads`; private customer attachments and Superadmin avatars use `PRIVATE_UPLOADS_DIR` and are served only through authenticated API routes. Live deployments must mount persistent storage at both configured directories.
+
+The forward-only migration `040_remove_demo_company_data.sql` removes only rows explicitly marked `is_demo = TRUE`; it does not delete unmarked account or customer records. Historical seed migrations remain unchanged.
 
 Superadmin users can update their display name and phone number, manage a JPEG, PNG, or WebP profile photo, and change their password from their profile page. Photos are resized in the browser, limited to 512 KB, and stored under `PRIVATE_UPLOADS_DIR/superadmin-avatars`; sign-in email remains read-only because email verification is not configured. Password changes require the current password and a new password of 12–200 characters; the current session is retained and other active sessions are revoked.
 
@@ -48,6 +50,14 @@ npm run dev
 ```
 
 The shared API listens on the `HOST` and `PORT` values in `.env` (the template uses port 3000). From `E:\gravityhub\superadmin\frontend`, run `npm ci` once and `npm start -- --host 127.0.0.1`; its `/api` proxy points to this server.
+
+## Local multi-device testing
+
+Put the development computer and phones on the same trusted Wi-Fi network. Set backend `HOST=0.0.0.0` and `BASE_URL=http://<computer-LAN-IP>:3000`; configure each development app's API base URL to that same LAN address (not `localhost`). Add any browser-based app origins to `CORS_ORIGIN`/`CORS_ORIGINS`, and allow inbound TCP port 3000 on the computer's private-network firewall. Do not expose the database port or development server to the public internet. For Service Admin OTP testing, use `SMS_PROVIDER=dev` and explicitly enable `ENABLE_DEV_MAILBOX=true` only in development. Razorpay webhooks cannot reach a LAN-only server; testing webhook-driven payment status requires a temporary public HTTPS endpoint and the matching webhook secret.
+
+## Scale boundary
+
+The local single-process setup has not been load-tested and is not certified for 20 million concurrent users. PostgreSQL pools are capped per process, and some marketplace/admin list queries are not yet paginated. Production scale requires load-tested horizontal API workers, a managed PostgreSQL connection pooler, bounded/paginated reads, durable background dispatch, rate limiting, observability, and an independently load-tested deployment. Local multi-phone testing verifies connectivity and workflow behavior only, not production capacity.
 
 ## Tests
 

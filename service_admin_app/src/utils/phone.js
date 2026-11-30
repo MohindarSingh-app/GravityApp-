@@ -6,30 +6,27 @@ export function normalizePhone(value) {
   if (!raw) {
     throw new Error('Enter a valid phone number.');
   }
-  /* Strip everything except digits and leading + */
-  const digits = raw.replace(/[^\d+]/g, '');
-  let candidate = digits;
+  if (!/^\+?[\d\s().-]+$/.test(raw)) {
+    throw new Error('Enter a valid phone number.');
+  }
 
-  if (candidate.startsWith('+')) {
-    /* Already has country code — keep + and digits only */
-    candidate = `+${candidate.slice(1).replace(/\D/g, '')}`;
+  const digits = raw.replace(/\D/g, '');
+  const hasCountryPrefix = raw.startsWith('+');
+  let candidate;
+  if (hasCountryPrefix) {
+    candidate = `+${digits}`;
+  } else if (digits.length === 10 && IN_DIGITS.test(digits)) {
+    candidate = `+91${digits}`;
+  } else if (digits.length === 11 && digits.startsWith('0') && IN_DIGITS.test(digits.slice(1))) {
+    candidate = `+91${digits.slice(1)}`;
+  } else if (digits.length === 12 && digits.startsWith('91') && IN_DIGITS.test(digits.slice(2))) {
+    candidate = `+${digits}`;
   } else {
-    const only = candidate.replace(/\D/g, '');
-    /* Remove a leading zero if present (e.g. 09876543210 -> 9876543210) */
-    const normalized = only.startsWith('0') ? only.slice(1) : only;
-    if (normalized.length === 10) {
-      if (!IN_DIGITS.test(normalized)) {
-        throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
-      }
-      candidate = `+91${normalized}`;
-    } else if (normalized.length === 12 && normalized.startsWith('91')) {
-      if (!IN_DIGITS.test(normalized.slice(2))) {
-        throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
-      }
-      candidate = `+${normalized}`;
-    } else {
-      candidate = `+${normalized}`;
-    }
+    throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
+  }
+
+  if (candidate.startsWith('+91') && !IN_DIGITS.test(candidate.slice(3))) {
+    throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
   }
   if (!E164.test(candidate)) {
     throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');

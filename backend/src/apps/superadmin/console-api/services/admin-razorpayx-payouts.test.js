@@ -11,6 +11,8 @@ const {
 function createFakePool(overrides = {}) {
   const state = {
     earning: { id: 8, partner_id: 12, job_id: 22, net_amount: '125.50', status: 'pending' },
+    jobType: 'repair',
+    customerPaymentCaptured: true,
     partner: {
       status: 'approved',
       role: 'service_partner',
@@ -83,6 +85,7 @@ function createFakePool(overrides = {}) {
             earning_id: state.earning.id,
             partner_id: state.earning.partner_id,
             job_id: state.earning.job_id,
+            job_type: state.jobType,
             net_amount: state.earning.net_amount,
             earning_status: state.earningsStatus,
             partner_status: state.partner.status,
@@ -107,6 +110,12 @@ function createFakePool(overrides = {}) {
       }
       if (statement.startsWith('SELECT reference FROM energy_provider.dispute_cases')) {
         return { rows: state.dispute ? [{ reference: state.dispute }] : [], rowCount: state.dispute ? 1 : 0 };
+      }
+      if (statement.startsWith('SELECT 1 FROM service_job_payments')) {
+        return {
+          rows: state.customerPaymentCaptured ? [{ value: 1 }] : [],
+          rowCount: state.customerPaymentCaptured ? 1 : 0,
+        };
       }
       if (statement.startsWith('SELECT * FROM energy_provider.payout_transfers') &&
           statement.includes('WHERE earning_id =')) {
@@ -239,6 +248,22 @@ test('payout eligibility blocks unverified partners and unresolved disputes', as
     assert.equal(providerCalls, 0);
     assert.equal(pool.state.transfers.length, 0);
   }
+});
+
+test('service partner payouts are held until the linked customer payment is captured', async () => {
+  const pool = createFakePool({ jobType: 'service', customerPaymentCaptured: false });
+  const payouts = createAdminRazorpayXPayouts(pool, {
+    env,
+    fetchImpl: async () => {
+      throw new Error('Provider must not be called before the customer payment is captured.');
+    },
+  });
+
+  await assert.rejects(
+    payouts.initiate('8', { id: 'admin-id' }),
+    { statusCode: 409, code: 'CUSTOMER_PAYMENT_REQUIRED' },
+  );
+  assert.equal(pool.state.transfers.length, 0);
 });
 
 test('uncertain payout retries reuse the same idempotency key and exact request body', async () => {

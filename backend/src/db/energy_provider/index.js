@@ -237,6 +237,11 @@ class Database {
     }
     for (const [tableName, table] of Object.entries(tables)) {
       await this.run(renderTable(this.driver, tableName, table));
+      if (tableName === 'notifications' && !await this.hasColumn('notifications', 'idempotency_key')) {
+        await this.run(
+          `ALTER TABLE ${quote(this.driver, 'notifications')} ADD COLUMN ${quote(this.driver, 'idempotency_key')} ${renderType(this.driver, tables.notifications.columns.idempotency_key)}`
+        );
+      }
       for (const index of table.indexes || []) {
         try {
           await this.run(renderIndex(this.driver, tableName, index));

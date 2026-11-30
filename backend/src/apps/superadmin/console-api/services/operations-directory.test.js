@@ -5,9 +5,63 @@ const {
   getPartners,
   getProjects,
   getRepairs,
+  mapExpertiseReview,
   mapJob,
   repairStage,
+  summarizeJobs,
 } = require('./operations-directory');
+
+test('job summary separates active, completed, and terminal non-active jobs', () => {
+  assert.deepEqual(summarizeJobs([
+    { status: 'open' },
+    { status: 'accepted' },
+    { status: 'in_progress' },
+    { status: 'completed' },
+    { status: 'cancelled' },
+    { status: 'declined' },
+  ]), {
+    totalJobs: 6,
+    activeJobs: 3,
+    completedJobs: 1,
+    cancelledJobs: 1,
+    declinedJobs: 1,
+  });
+});
+
+test('expertise review projection includes requested skills without exposing unrelated application details', () => {
+  const result = mapExpertiseReview({
+    id: 31,
+    mobile: '9000000000',
+    email: 'partner@example.invalid',
+    bankDetails: { accountNumber: 'sensitive' },
+    personalDetails: { fullName: 'Partner One' },
+    professionalDetails: { qualification: 'ITI', experience: '5 years' },
+    specializations: {
+      approvalStatus: 'pending',
+      submittedAt: '2026-03-01T10:00:00.000Z',
+      categories: {
+        electricalWork: {
+          enabled: true,
+          skills: ['wiring'],
+          groups: { automation: ['PLC'] },
+        },
+        solar: { enabled: false, skills: [] },
+      },
+    },
+  });
+
+  assert.deepEqual(result, {
+    id: '31',
+    name: 'Partner One',
+    partnerRole: 'Partner',
+    qualification: 'ITI',
+    experience: '5 years',
+    submittedAt: '2026-03-01T10:00:00.000Z',
+    expertise: ['electrical Work: wiring, PLC'],
+  });
+  assert.equal('email' in result, false);
+  assert.equal('bankDetails' in result, false);
+});
 
 test('project reader preserves canonical status and maps real request, detail, and milestone fields', async () => {
   let queryText = '';
@@ -101,6 +155,17 @@ test('open job value uses stored customer quote or stored base and service charg
   const unpriced = mapJob({ ...baseRow, base_pay: 0, service_charge: 0 }, activity);
   assert.equal(unpriced.amount, 0);
   assert.equal(unpriced.amountSource, null);
+  assert.equal(unpriced.customerPaymentStatus, 'not_due');
+
+  const completed = mapJob({
+    ...baseRow,
+    status: 'completed',
+    customer_payment_status: 'created',
+    customer_payment_amount_paise: '12550',
+  }, activity);
+  assert.equal(completed.customerPaymentStatus, 'pending');
+  assert.equal(completed.customerPaymentAmount, 125.5);
+  assert.equal(mapJob({ ...baseRow, status: 'completed' }, activity).customerPaymentStatus, 'due');
 });
 
 test('job coordinates older than 90 minutes are retained as stale timestamps, not live locations', () => {

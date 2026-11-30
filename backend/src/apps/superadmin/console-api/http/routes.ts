@@ -59,6 +59,11 @@ interface ApiDependencies {
       input: Record<string, unknown>,
       actor: StoredUser,
     ): Promise<{ id: string; status: string; reverificationRequired: boolean }>;
+    reviewPartnerExpertise?(
+      id: string,
+      input: { decision: 'approved' | 'rejected'; reason: string },
+      actor: StoredUser,
+    ): Promise<{ id: string; specializationStatus: string }>;
     getVerificationDocumentContent?(id: string): Promise<{
       content: Buffer;
       mimeType: string;
@@ -727,6 +732,52 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
         response.json({ application: result });
       } catch (error) {
         sendPartnerVerificationError(response, error, 'The verification decision could not be saved.');
+      }
+    },
+  );
+
+  router.patch(
+    '/admin/operations/verification/:applicationId/expertise-review',
+    authenticate,
+    requirePermission(access, 'verification', 'edit'),
+    async (request, response): Promise<void> => {
+      const applicationId = request.params['applicationId'];
+      const body = request.body as Record<string, unknown> | undefined;
+      if (typeof applicationId !== 'string' || !/^\d+$/.test(applicationId) || !isRecord(body)) {
+        response.status(400).json({ message: 'Provide a partner application and expertise decision.' });
+        return;
+      }
+      if (body.decision !== 'approved' && body.decision !== 'rejected') {
+        response.status(400).json({ message: 'Expertise decision must be approved or rejected.' });
+        return;
+      }
+      if (body.reason !== undefined && (typeof body.reason !== 'string' || body.reason.trim().length > 500)) {
+        response.status(400).json({ message: 'The expertise review reason must be 500 characters or fewer.' });
+        return;
+      }
+      if (!operationsDirectory?.reviewPartnerExpertise) {
+        response.status(503).json({ message: 'Expertise review actions are unavailable.' });
+        return;
+      }
+      try {
+        const result = await operationsDirectory.reviewPartnerExpertise(
+          applicationId,
+          {
+            decision: body.decision,
+            reason: typeof body.reason === 'string' ? body.reason.trim() : '',
+          },
+          request.authUser!,
+        );
+        await store.recordAudit(
+          request.authUser!,
+          `verification.expertise_${body.decision}`,
+          'partner_application',
+          result.id,
+          { specializationStatus: result.specializationStatus },
+        );
+        response.json({ application: result });
+      } catch (error) {
+        sendPartnerVerificationError(response, error, 'The expertise decision could not be saved.');
       }
     },
   );

@@ -74,6 +74,8 @@ router.get('/service-categories/:categoryId/services', requireAccess('customer.s
 router.get('/service-requests', requireAccess('customer.services.read'), validate(schemas.serviceListQuery), asyncHandler(customer.listServiceRequests));
 router.post('/service-requests', requireAccess('customer.services.write'), validate(schemas.createServiceRequestSchema), asyncHandler(customer.createServiceRequest));
 router.get('/service-requests/:id', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceRequest));
+router.get('/service-requests/:id/payment', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServicePayment));
+router.post('/service-requests/:id/payment-link', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.createServicePaymentLink));
 router.post('/service-requests/:id/quote-decision', requireAccess('customer.services.write'), validate(schemas.serviceQuoteDecisionSchema), asyncHandler(customer.decideServiceQuote));
 router.post('/service-requests/:id/cancel', requireAccess('customer.services.write'), validate(schemas.cancelSchema), asyncHandler(customer.cancelServiceRequest));
 router.post('/service-requests/:id/status', requireAccess('customer.services.write'), validate(schemas.serviceStatusSchema), asyncHandler(customer.setServiceStatus));

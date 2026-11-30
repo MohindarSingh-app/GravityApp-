@@ -1,6 +1,8 @@
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import {
+  AppState,
   ActivityIndicator,
   FlatList,
   Pressable,
@@ -152,6 +154,9 @@ const RequestCard: React.FC<{
   const theme = urgencyTheme(job.urgency);
   const now = useNow(true);
   const pay = Number(job.basePay || job.serviceCharge || 0);
+  const payoutLabel = pay > 0
+    ? `₹${pay.toLocaleString('en-IN')}`
+    : job.jobType === 'service' ? 'Estimate after diagnosis' : 'Payout not recorded';
   const place = job.siteArea || job.siteAddress || 'Location pending';
   const distance = job.distanceKm ? `${job.distanceKm} km · ` : '';
   const drive = job.estimatedDriveMinutes ? `${job.estimatedDriveMinutes} min drive` : '';
@@ -190,7 +195,7 @@ const RequestCard: React.FC<{
           </View>
           <View style={styles.payPill}>
             <Text style={styles.payLabel}>PAYOUT</Text>
-            <Text style={styles.pay}>₹{pay.toLocaleString('en-IN')}</Text>
+            <Text style={styles.pay}>{payoutLabel}</Text>
           </View>
         </View>
 
@@ -281,6 +286,7 @@ const RequestCard: React.FC<{
 export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => {
   useUserPreferences();
 
+  const screenFocused = useIsFocused();
   const { user, previewRole } = useAuth();
   const mode = route.params?.mode || 'open';
   const activeRole = previewRole || user?.role || 'service_partner';
@@ -297,9 +303,11 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
   const [showAll, setShowAll] = useState(false);
   const [activeSection, setActiveSection] = useState<'active' | 'schedule'>('active');
 
-  const loadJobs = async (refresh = false) => {
-    if (refresh) setRefreshing(true);
-    else setLoading(true);
+  const loadJobs = async (refresh = false, silent = false) => {
+    if (!silent) {
+      if (refresh) setRefreshing(true);
+      else setLoading(true);
+    }
     setError('');
     setSupportingDataError('');
     setNeedsDeliveryVerification(false);
@@ -329,15 +337,30 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
         && !message.startsWith('Only service partners')
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!silent) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
   useEffect(() => {
+    if (!screenFocused) return undefined;
     loadJobs();
+    let appIsActive = AppState.currentState === 'active';
+    const subscription = AppState.addEventListener('change', (state) => {
+      appIsActive = state === 'active';
+      if (appIsActive && screenFocused) void loadJobs(false, true);
+    });
+    const timer = setInterval(() => {
+      if (appIsActive && screenFocused) void loadJobs(false, true);
+    }, 20000);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, screenFocused]);
 
   const acceptJob = async (job: Job) => {
     setBusyId(job.id);
@@ -549,7 +572,7 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
               </View>
               <Text style={styles.jobRow}>{job.customerName || 'Customer'}{job.siteArea ? ` · ${job.siteArea}` : ''}</Text>
               <Text style={styles.jobRow}>⏱ {jobTimeLabel(job)}{job.estimatedDurationHours ? ` · Est. ${job.estimatedDurationHours} hrs` : ''}</Text>
-              <Text style={styles.jobRow}>₹ Est. payout ₹{Number(job.payoutAmount || job.basePay || job.serviceCharge || 0).toLocaleString('en-IN')}</Text>
+              <Text style={styles.jobRow}>Est. payout {formatPayout(job)}</Text>
             </Pressable>
           )) : (
             <View style={styles.emptyActiveCard}>
@@ -630,6 +653,10 @@ const RingStat = ({ label, value, percent, bg, tint, track }: {
 );
 
 const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
+const formatPayout = (job: Job) => {
+  const value = Number(job.payoutAmount || job.basePay || job.serviceCharge || 0);
+  return value > 0 ? formatMoney(value) : job.jobType === 'service' ? 'Estimate after diagnosis' : 'Not recorded';
+};
 
 const build_styles = () => StyleSheet.create({
   screen: { flex: 1, backgroundColor: UI.bg },

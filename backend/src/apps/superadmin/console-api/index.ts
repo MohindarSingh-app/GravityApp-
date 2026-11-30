@@ -25,6 +25,12 @@ const { createPlatformDirectory } = require('./services/platform-directory.js') 
 const { createOperationsDirectory } = require('./services/operations-directory.js') as {
   createOperationsDirectory: () => {
     getData(domain: string): Promise<unknown>;
+    getVerificationDashboard(options: { role: string }): Promise<unknown>;
+    reviewPartnerExpertise(
+      id: string,
+      input: { decision: 'approved' | 'rejected'; reason: string },
+      actor: import('./domain/models.js').StoredUser,
+    ): Promise<{ id: string; specializationStatus: string }>;
     initiatePartnerPayout(
       earningId: string,
       actor: import('./domain/models.js').StoredUser,

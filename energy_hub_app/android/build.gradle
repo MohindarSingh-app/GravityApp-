@@ -29,4 +29,10 @@ allprojects {
   }
 }
 
+subprojects { project ->
+  project.plugins.withId("com.android.library") {
+    project.android.buildFeatures.buildConfig = true
+  }
+}
+
 apply plugin: "com.facebook.react.rootproject"

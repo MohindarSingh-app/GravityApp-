@@ -10,6 +10,7 @@ const RegistrationModel = require('../../models/energy_provider/RegistrationMode
 const DocumentModel = require('../../models/energy_provider/DocumentModel');
 const AuthService = require('./authService');
 const { DeliveryVerificationModel, AuditLogModel } = require('../../models/energy_provider/MarketplaceModels');
+const { normalizeIndianMobile } = require('../../utils/energy_provider/phone');
 const { ApiError, isValidEmail, isValidIfsc, isValidMobile } = require('../../utils/energy_provider/apiError');
 const {
   REQUIRED_DOCUMENTS,
@@ -134,10 +135,13 @@ const RegistrationService = {
       throw ApiError.conflict('Submitted role registrations cannot be changed');
     }
 
-    const emergencyContact = String(details.emergencyContact || details.emergencyContactPhone || '').trim();
+    const emergencyContact = normalizeIndianMobile(details.emergencyContact || details.emergencyContactPhone);
     const emergencyContactName = String(details.emergencyContactName || '').trim();
-    if (!details.fullName || !details.dateOfBirth || !details.address || !emergencyContact) {
-      throw ApiError.badRequest('Full name, date of birth, address and emergency contact are required');
+    if (!details.fullName || !details.dateOfBirth || !details.address || !emergencyContactName) {
+      throw ApiError.badRequest('Full name, date of birth, address and emergency contact name are required');
+    }
+    if (!emergencyContact) {
+      throw ApiError.badRequest('Enter a valid 10-digit Indian emergency contact mobile number');
     }
 
     const profilePhoto = details.profilePhotoBase64
@@ -624,7 +628,12 @@ const RegistrationService = {
     if (updates.fullName !== undefined) dbUpdates.full_name = String(updates.fullName).trim();
     if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = String(updates.dateOfBirth).trim();
     if (updates.address !== undefined) dbUpdates.address = String(updates.address).trim();
-    if (updates.emergencyContact !== undefined) dbUpdates.emergency_contact_phone = String(updates.emergencyContact).trim();
+    if (updates.emergencyContact !== undefined) {
+      dbUpdates.emergency_contact_phone = normalizeIndianMobile(updates.emergencyContact);
+      if (!dbUpdates.emergency_contact_phone) {
+        throw ApiError.badRequest('Enter a valid 10-digit Indian emergency contact mobile number');
+      }
+    }
     if (updates.qualificationDetails !== undefined) dbUpdates.qualification_details = String(updates.qualificationDetails).trim();
     if (updates.specializationDetails !== undefined) {
       if (!updates.specializationDetails || typeof updates.specializationDetails !== 'object' || Array.isArray(updates.specializationDetails)) throw ApiError.badRequest('Expertise selections must be a category map');

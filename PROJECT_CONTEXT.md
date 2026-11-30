@@ -134,7 +134,7 @@ Partner side par application/KYC approval bhi backend routes aur status fields s
 
 ### 4.5 Job assignment logic — verified implementation snapshot
 - Customer Quick Service creation ab `service_requests` aur `energy_provider.jobs` ko ek PostgreSQL transaction mein publish karta hai; dono records `QS-YYYY-NNNNNN` reference se linked hain.
-- Energy Hub marketplace job ko target role aur approved partner expertise ke basis par filter karta hai. Matching-timeout broadcast, radius escalation, SLA timer, ya automatic reassignment implemented/verified nahi hain.
+- Energy Hub marketplace job ko target role aur approved partner expertise ke basis par filter karta hai. In-app job-offer writes database uniqueness se idempotent hain, including parallel dispatch. Matching-timeout broadcast, radius escalation, SLA timer, push delivery, ya automatic reassignment implemented/verified nahi hain.
 - Acceptance transactional hai: ek partner job claim karta hai; concurrent second acceptance reject hoti hai. Partner decline us partner ke liye job hide karta hai; job doosre eligible partners ke marketplace mein available rehti hai.
 - Acceptance, field check-in, completion, aur customer cancellation partner job se customer request status/history sync karte hain. Customer cancellation assigned partner ko notification bhi banati hai.
 - Customer cancellation fee/partner compensation policy configured nahi hai; accepted-job reassignment on partner cancellation bhi abhi defined nahi hai.
@@ -143,7 +143,7 @@ Partner side par application/KYC approval bhi backend routes aur status fields s
 - Customer table `public.service_requests.status`: `draft → submitted → searching → assigned → scheduled → in_progress → completed`; `cancelled` aur `failed` bhi maujood hain.
 - Partner table `energy_provider.jobs.status`: `open → accepted → in_progress → completed`; `cancelled`/`declined` side outcomes hain.
 - Service job ka separate `jobs.stage`: `accepted → checked_in → diagnosed → parts_used → photos_done → completed`. Estimate ke baad partner `parts_used` tabhi record kar sakta hai jab customer quote approve kare; rejection ke baad revised quote bheja ja sakta hai.
-- Linked customer request ko broad status/history updates milte hain (`assigned`, `in_progress`, `completed`, `cancelled`); har internal field stage customer status-history event nahi banta. Payment settlement, dispute lifecycle, no-partner timeout, aur automatic reassignment is flow mein nahi hain.
+- Linked customer request ko broad status/history updates milte hain (`assigned`, `in_progress`, `completed`, `cancelled`); har internal field stage customer status-history event nahi banta. Customer Razorpay Payment Links, signed/deduplicated payment webhooks, and payment-gated partner payout marking are implemented; live credentials/webhook delivery remain unverified. Refunds, no-partner timeout, and automatic reassignment are not implemented.
 
 Repair, panel, aur delivery workflows ke alag stage/status models hain (Section 4.2); unhe is Quick Service flow ke complete hone ka proof na samjhein.
 
@@ -153,7 +153,7 @@ Repair, panel, aur delivery workflows ke alag stage/status models hain (Section 
 - Job monitoring + manual assignment/reassignment
 - Partner suspension/reinstatement
 - Customer & partner management
-- Customer payment collection (abhi mock); partner payout backend is implemented separately (Section 9.4)
+- Customer service-job collection via Razorpay Payment Links; partner payout backend is implemented separately (Section 9.4). Product-cart payment and supplier settlement remain unimplemented.
 - Marketplace: supplier/product/order oversight
 - Reports, complaints, disputes
 - Audit log
@@ -269,7 +269,7 @@ Set-Location D:\App\GravityApp-\energy_hub_app; npm ci; npm run android
 
 ---
 
-## 8. Automated checks — last result (29 Nov 2026, guide se)
+## 8. Automated checks — latest verified results
 
 | Check | Result |
 |---|---|
@@ -277,9 +277,10 @@ Set-Location D:\App\GravityApp-\energy_hub_app; npm ci; npm run android
 | Energy Hub tests (`--runInBand`) | 6/8 suites pass (18 tests); 2 fail: geolocation module Jest mein mock/link nahi |
 | Service Admin typecheck / tests | Pass / Pass (3 suites, 12 tests) |
 | Backend `test:service` | 36/38; fail: `OTP_PENDING` undefined, rate-limit test ko `HOST` env nahi |
-| Backend `npm test` (`DB_SSL=false`) | Earlier baseline 20/27; Superadmin failures were fixed below; provider/service aggregate not rerun |
-| Backend `test:superadmin` | 66/66 pass (2026-11-29, including mocked RazorpayX payout, webhook, and API authorization tests) |
-| Backend `test:service` | 40/40 pass (2026-11-29, including partner self-mark-as-paid denial) |
+| Backend `npm test` | 279/279 checks pass (2026-11-30): Superadmin 69, provider unit 6, workflow smoke 112, HTTP smoke 51, Service Admin backend 41 |
+| Backend `test:superadmin` | 69/69 pass (2026-11-30, including mocked RazorpayX payout, webhook, and API authorization tests) |
+| Backend `test:provider` | 6/6 unit tests, 112/112 isolated workflow smoke checks, and 51/51 HTTP smoke checks pass (2026-11-30) |
+| Backend `test:service` | 41/41 pass (2026-11-30, including phone, OTP, lifecycle, rate-limit, and earnings checks) |
 
 ---
 
@@ -319,12 +320,12 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] AMC (contracts, quote, reschedule) — `L1?`
 - [ ] Projects/installation request — `L1?`
 - [ ] Repair Center — `L1?`
-- [ ] Marketplace browse/cart/orders — `L1?` (**payment MOCK**)
+- [ ] Marketplace browse/cart/orders — `L1?` (**product checkout/payment remains mock**)
 - [ ] Compliance/certificates — `L1?`
 - [ ] Support — `L1?`
 - [ ] API keys, sessions, notifications, theme, security screens — `L1?`
 - [ ] Role-based UI + backend permission enforcement — `L1?`
-- [ ] Customer payment collection / supplier payout — `L0` (partner earnings payout is a separate backend workflow; no customer collection or supplier settlement)
+- [ ] Customer payment collection / supplier payout — customer service-job Payment Links `L3` (gateway credentials/webhook reachability and live payment unverified); product checkout and supplier settlement `L0`; partner earnings payout is separately implemented.
 - [ ] Offline/mock fallback demo ko clearly mark/remove — `PARTIAL`
 - [ ] Real OTP delivery — `UNVERIFIED`
 - [ ] AI chat real backend/AI se — `L0` (prototype keyword-based)
@@ -358,9 +359,9 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] Auth, company, sites, profile, jobs/field, requests, catalog, marketplace, notifications, support routes — `L2?`
 - [ ] Provider `/api/v1` APIs — `L2?`
 - [ ] Schema + migrations + rollback — `L3?`
-- [ ] Job matching logic (4.5) — `L3`: customer request is atomically published to `energy_provider.jobs`; marketplace uses target role and approved expertise. No timeout/SLA/radius escalation or auto-reassignment.
+- [ ] Job matching logic (4.5) — `L3`: customer request is atomically published to `energy_provider.jobs`; marketplace uses target role and approved expertise; in-app offers use a database idempotency key and unique index. No timeout/SLA/radius escalation, push delivery, or auto-reassignment.
 - [ ] Job status lifecycle enforcement (4.6) — `L3`: provider lifecycle is enforced; linked customer status/history synchronizes on assignment, check-in, completion, and cancellation; PostgreSQL rollback-only integration verified.
-- [ ] Notifications (push/SMS/in-app) — `UNKNOWN`
+- [ ] Notifications (push/SMS/in-app) — persisted in-app notifications `L3`; job-offer inserts are concurrency-idempotent. Push offers and job-event SMS delivery are not configured; OTP provider setup remains deployment-specific.
 - [ ] 4 failing test issues (Section 8) — `L0`
 - [ ] Test env doc (`.env.test`, `DB_SSL`) — `L0`
 - [ ] Prod DB, uploads storage, provider config, deployment — `L0`
@@ -424,6 +425,7 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 | 2026-11-29 | Clarified the customer completion-OTP path on the Service Done screen and fixed FormNavigation's RN web warning by passing the scroll component reference to `measureLayout` instead of a numeric handle. | `service_admin_app/src/screens/app/QuickService/ServiceDoneScreen.js`, `service_admin_app/src/components/forms/FormNavigation.js`, `service_admin_app/src/flows/formNavigation.test.js`, `PROJECT_CONTEXT.md` | `npm test`: 3 suites/13 tests passed; `npm run typecheck` passed. Actual SMS delivery and device/web UI flow remain unverified. |
 | 2026-11-29 | Added development-only Service Admin OTP display and tap-to-fill after login/registration; enabled the local dev mailbox, removed fake offline OTP success responses, corrected raw Indian mobile validation, and added gated backend console logging for local OTPs. OTPs are logged/returned only in development when the dev mailbox opt-in is enabled. | `backend/src/services/energy_service/otp.service.js`, `backend/.env.example`, `backend/tests/energy_service/unit/otp.test.js`, `service_admin_app/src/api/mockData.js`, `service_admin_app/src/utils/phone.js`, Service Admin auth screens and OTP flow tests, `PROJECT_CONTEXT.md` | Service Admin Jest 6 suites/17 tests, typecheck and focused ESLint pass; backend `npm run test:service` 41/41 pass. Device delivery remains unverified. |
 | 2026-11-29 | Added company-industry fallback options to Service Admin registration so the Industry dropdown remains usable if the backend catalog is empty; backend-provided options still take precedence. | `service_admin_app/src/utils/companyIndustries.js`, `service_admin_app/src/components/forms/CompanyForm.js`, `service_admin_app/src/flows/companyIndustries.test.js`, `PROJECT_CONTEXT.md` | Service Admin Jest 7 suites/19 tests, typecheck and focused ESLint pass. |
+| 2026-11-30 | Removed only explicitly `is_demo = TRUE` company/account/site/device/AMC/invoice rows with forward migration 040; made job-offer notifications idempotent under concurrent dispatch with a unique database key; added targeted availability, marketplace, response, and notification indexes; documented LAN-device setup and honest scale limits; cleared the Superadmin example email to prevent accidental demo bootstrap. Updated provider smoke fixtures to satisfy current contact and service-area validation. | `backend/database/energy_service/migrations/040_remove_demo_company_data.sql`, `backend/src/db/energy_provider/schema.js`, `backend/src/db/energy_provider/index.js`, `backend/src/models/energy_provider/MarketplaceModels.js`, `backend/src/services/energy_provider/serviceOfferDispatch.js`, provider tests/smoke fixtures, `backend/.env.example`, `backend/README.md`, `PROJECT_CONTEXT.md` | `npm test`: 279/279 checks pass. Migration 040 is applied; all flagged demo counts are zero and unflagged counts are unchanged. SQLite parallel-offer smoke passes. Live payment/SMS integration and 20M-user capacity remain unverified. |
 
 ---
 
@@ -432,7 +434,7 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 - [ ] Customer cancellation fee / partner penalty policy?
 - [ ] Matching: radius, rating, ya capacity weight kitna?
 - [ ] Final brand naam: GravityHub / Energy Hub / Zypli?
-- [x] Partner payout provider? RazorpayX; manual Superadmin approval, IMPS, no low-balance queueing. Customer collections remain undecided/not implemented.
+- [x] Customer service-payment provider: Razorpay Payment Links; partner payout provider: RazorpayX manual IMPS. Live credentials/webhook configuration are still required; product-cart checkout and supplier settlement are not implemented.
 - [ ] Launch date / store release plan?
 - [ ] Prototype UI kitna exactly copy karna hai, kitna naya?
 

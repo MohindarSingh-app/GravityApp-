@@ -221,7 +221,7 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
   async function loadContext(queryable, earningId) {
     const result = await queryable.query(
       `SELECT earning.id AS earning_id, earning.partner_id, earning.job_id,
-              earning.net_amount, earning.status AS earning_status,
+              earning.net_amount, earning.status AS earning_status, job.job_type,
               partner.status AS partner_status, partner.role AS partner_role,
               partner.full_name, partner.email, partner.mobile,
               partner.bank_account_holder, partner.bank_account_number,
@@ -230,6 +230,7 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
               application.penny_drop_verified, application.reverification_required
          FROM energy_provider.earnings earning
          JOIN energy_provider.users partner ON partner.id = earning.partner_id
+         LEFT JOIN energy_provider.jobs job ON job.id = earning.job_id
          JOIN LATERAL (
            SELECT id, status, penny_drop_verified, reverification_required
              FROM energy_provider.partner_applications
@@ -285,6 +286,23 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
     );
     if (result.rows.length) {
       throw payoutError('An unresolved dispute or non-release settlement instruction holds this payout.', 409, 'PAYOUT_ON_HOLD');
+    }
+  }
+
+  async function assertCustomerPaymentCaptured(queryable, context) {
+    if (context.job_type !== 'service') return;
+    if (context.job_id === null || context.job_id === undefined) {
+      throw payoutError('Partner payout is held because the completed service has no linked customer payment.', 409, 'CUSTOMER_PAYMENT_REQUIRED');
+    }
+    const result = await queryable.query(
+      `SELECT 1
+         FROM service_job_payments
+        WHERE job_id = $1 AND status = 'paid'
+        LIMIT 1`,
+      [context.job_id],
+    );
+    if (!result.rows.length) {
+      throw payoutError('Partner payout is held until customer payment is confirmed.', 409, 'CUSTOMER_PAYMENT_REQUIRED');
     }
   }
 
@@ -359,6 +377,7 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
       }
       const bank = validateEligibility(context);
       await assertNoPayoutHold(client, context);
+      await assertCustomerPaymentCaptured(client, context);
 
       const latestResult = await client.query(
         `SELECT * FROM energy_provider.payout_transfers
@@ -506,6 +525,7 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
         throw payoutError('Partner approval or bank details changed during payout preparation.', 409, 'PAYOUT_ELIGIBILITY_CHANGED');
       }
       await assertNoPayoutHold(client, current);
+      await assertCustomerPaymentCaptured(client, current);
       const currentBankFingerprint = fingerprintBank(currentBank, config.keySecret);
       const result = await client.query(
         `UPDATE energy_provider.payout_transfers

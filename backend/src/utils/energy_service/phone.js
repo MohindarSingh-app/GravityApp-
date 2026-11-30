@@ -8,19 +8,27 @@ function normalizePhone(value) {
   if (!raw) {
     throw new AppError('Enter a valid phone number.', 422, 'VALIDATION_ERROR');
   }
-  const digits = raw.replace(/[^\d+]/g, '');
-  let candidate = digits;
-  if (candidate.startsWith('+')) {
-    candidate = `+${candidate.slice(1).replace(/\D/g, '')}`;
+  if (!/^\+?[\d\s().-]+$/.test(raw)) {
+    throw new AppError('Enter a valid phone number.', 422, 'VALIDATION_ERROR');
+  }
+
+  const digits = raw.replace(/\D/g, '');
+  const hasCountryPrefix = raw.startsWith('+');
+  let candidate;
+  if (hasCountryPrefix) {
+    candidate = `+${digits}`;
+  } else if (digits.length === 10 && IN_DIGITS.test(digits)) {
+    candidate = `+91${digits}`;
+  } else if (digits.length === 11 && digits.startsWith('0') && IN_DIGITS.test(digits.slice(1))) {
+    candidate = `+91${digits.slice(1)}`;
+  } else if (digits.length === 12 && digits.startsWith('91') && IN_DIGITS.test(digits.slice(2))) {
+    candidate = `+${digits}`;
   } else {
-    const only = candidate.replace(/\D/g, '');
-    if (only.length === 10 && IN_DIGITS.test(only)) {
-      candidate = `+91${only}`;
-    } else if (only.length === 12 && only.startsWith('91') && IN_DIGITS.test(only.slice(2))) {
-      candidate = `+${only}`;
-    } else {
-      candidate = `+${only}`;
-    }
+    throw new AppError('Enter a valid phone number.', 422, 'VALIDATION_ERROR');
+  }
+
+  if (candidate.startsWith('+91') && !IN_DIGITS.test(candidate.slice(3))) {
+    throw new AppError('Enter a valid phone number.', 422, 'VALIDATION_ERROR');
   }
   if (!E164.test(candidate)) {
     throw new AppError('Enter a valid phone number.', 422, 'VALIDATION_ERROR');

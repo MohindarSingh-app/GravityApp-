@@ -7,10 +7,16 @@
     </div>
     <div class="jobs-header-meta">
       <span class="dataset-indicator"><span class="dataset-dot"></span>Live database records</span>
-      <span class="jobs-updated">Dispatch assignments save to the database</span>
+      <span class="jobs-updated">Updated {{ formatDate(ops.jobsLastSyncedAt()) }}</span>
+      <button type="button" class="job-filter active" (click)="refreshJobs()" [disabled]="refreshingJobs()">
+        {{ refreshingJobs() ? 'Refreshing…' : 'Refresh jobs' }}
+      </button>
     </div>
   </header>
 
+  @if (ops.loadErrors()['jobs']) {
+    <div class="monitor-error" role="status">{{ ops.loadErrors()['jobs'] }}</div>
+  }
   @if (assignmentError()) {
     <div class="monitor-error" role="alert">{{ assignmentError() }}</div>
   }
@@ -129,7 +135,7 @@
               </div>
               <div class="job-fact">
                 <span>Estimated value</span>
-                <strong>{{ formatCurrency(job.amount) }}</strong>
+                <strong>{{ estimatedValueLabel(job) }}</strong>
               </div>
             </div>
 
@@ -398,6 +404,7 @@
             </div>
             <div class="detail-grid delivery-facts">
               <div class="detail-block"><span>Stored customer bill</span><strong>{{ job.totalBill === null || job.totalBill === undefined ? 'Not recorded' : formatCurrency(job.totalBill) }}</strong></div>
+              <div class="detail-block"><span>Customer payment</span><strong>{{ customerPaymentLabel(job) }}{{ job.customerPaymentAmount ? ' · ' + formatCurrency(job.customerPaymentAmount) : '' }}</strong></div>
               <div class="detail-block"><span>Stored partner payout</span><strong>{{ job.payoutAmount === null || job.payoutAmount === undefined ? 'Not recorded' : formatCurrency(job.payoutAmount) }}</strong></div>
               <div class="detail-block"><span>Stored parts cost</span><strong>{{ job.partsTotal === null || job.partsTotal === undefined ? 'Not recorded' : formatCurrency(job.partsTotal) }}</strong></div>
               <div class="detail-block"><span>Bill - payout - parts</span><strong>{{ recordedContributionLabel(job) }}</strong></div>

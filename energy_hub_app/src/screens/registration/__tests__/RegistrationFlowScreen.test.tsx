@@ -65,6 +65,22 @@ describe('RegistrationFlowScreen', () => {
     await waitFor(() => expect(screen.getByText('Partner home fallback')).toBeTruthy());
   });
 
+  it('rejects an invalid emergency contact before saving personal details', async () => {
+    mockSavePersonalDetails.mockClear();
+    const screen = renderFlow('service_partner');
+    await waitFor(() => expect(screen.getByText('Full Name')).toBeTruthy());
+
+    fireEvent.changeText(screen.getByLabelText('Full Name'), 'Test Partner');
+    fireEvent.changeText(screen.getByLabelText('Date of Birth'), '01/01/1990');
+    fireEvent.changeText(screen.getByLabelText('Current Address'), 'Jaipur');
+    fireEvent.changeText(screen.getByLabelText('Emergency Contact Name'), 'Emergency Contact');
+    fireEvent.changeText(screen.getByLabelText('Emergency Contact Phone'), '987654321');
+    fireEvent.press(screen.getByText('Save personal details'));
+
+    await waitFor(() => expect(screen.getByText('Enter a valid 10-digit Indian emergency contact mobile number.')).toBeTruthy());
+    expect(mockSavePersonalDetails).not.toHaveBeenCalled();
+  });
+
   it('lets a partner select experience and qualification before saving professional details', async () => {
     mockSavePersonalDetails.mockResolvedValue({});
     mockSaveProfessionalDetails.mockResolvedValue({});

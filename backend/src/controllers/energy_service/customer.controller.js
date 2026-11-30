@@ -2,6 +2,7 @@ const amc = require('../../services/energy_service/customer/amc.service');
 const repair = require('../../services/energy_service/customer/repair.service');
 const project = require('../../services/energy_service/customer/project.service');
 const services = require('../../services/energy_service/customer/service.service');
+const servicePayments = require('../../services/energy_service/customer/service-payment.service');
 const attachments = require('../../services/energy_service/customer/attachment.service');
 const disputes = require('../../services/energy_provider/disputesService');
 const { sendSuccess } = require('../../utils/energy_service/response');
@@ -190,6 +191,14 @@ async function decideServiceQuote(req, res) {
   sendSuccess(res, await services.decideQuote(req.user, req.params.id, req.body, req));
 }
 
+async function getServicePayment(req, res) {
+  sendSuccess(res, await servicePayments.getPaymentState(req.user, req.params.id));
+}
+
+async function createServicePaymentLink(req, res) {
+  sendSuccess(res, await servicePayments.createPaymentLink(req.user, req.params.id), 201, 'Payment link is ready.');
+}
+
 async function cancelServiceRequest(req, res) {
   sendSuccess(res, await services.cancelRequest(req.user, req.params.id, req.body, req));
 }
@@ -277,6 +286,8 @@ module.exports = {
   getServiceRequest,
   createServiceRequest,
   decideServiceQuote,
+  getServicePayment,
+  createServicePaymentLink,
   cancelServiceRequest,
   setServiceStatus,
   serviceRequestHistory,

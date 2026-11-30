@@ -53,6 +53,7 @@ const run = async () => {
       fullName: 'Test Partner',
       dateOfBirth: '1990-01-01',
       address: 'Jaipur',
+      emergencyContactName: 'Emergency Contact',
       emergencyContact: '9876543211',
       profilePhotoBase64: `data:image/png;base64,${Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64')}`,
     },

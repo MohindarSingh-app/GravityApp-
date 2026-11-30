@@ -63,6 +63,7 @@ const tables = {
       { name: 'mobile_role', columns: ['mobile', 'role'], unique: true },
       { name: 'role', columns: ['role'] },
       { name: 'status', columns: ['status'] },
+      { name: 'availability', columns: ['role', 'status', 'is_online', 'is_busy'] },
     ],
   },
 
@@ -222,6 +223,7 @@ const tables = {
       { name: 'reference', columns: ['reference_id'], unique: true },
       { name: 'status', columns: ['status'] },
       { name: 'target_role', columns: ['target_role'] },
+      { name: 'marketplace_open', columns: ['target_role', 'status', 'id'] },
       { name: 'assigned', columns: ['assigned_partner_id'] },
     ],
   },
@@ -339,6 +341,7 @@ const tables = {
     indexes: [
       { name: 'job', columns: ['job_id'] },
       { name: 'job_partner', columns: ['job_id', 'partner_id'], unique: true },
+      { name: 'partner', columns: ['partner_id', 'id'] },
     ],
   },
 
@@ -419,13 +422,17 @@ const tables = {
       id: { type: 'id' },
       partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
       job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      idempotency_key: { type: 'text' },
       type: { type: 'text' },
       title: { type: 'text' },
       body: { type: 'text', long: true },
       is_read: { type: 'bool', default: 0 },
       created_at: { type: 'datetime' },
     },
-    indexes: [{ name: 'partner', columns: ['partner_id'] }],
+    indexes: [
+      { name: 'partner', columns: ['partner_id', 'id'] },
+      { name: 'idempotency_key', columns: ['idempotency_key'], unique: true },
+    ],
   },
 
   audit_logs: {

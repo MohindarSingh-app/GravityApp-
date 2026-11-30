@@ -47,6 +47,7 @@ module.exports = async function registrationCases() {
     fullName: 'Registration Partner',
     dateOfBirth: '1990-01-01',
     address: 'Jaipur',
+    emergencyContactName: 'Registration Emergency Contact',
     emergencyContact: '9000000022',
     profilePhotoBase64: photo,
   });
@@ -126,13 +127,13 @@ module.exports = async function registrationCases() {
   const reviewedExpertise = await RegistrationService.reviewSpecializations(expertiseAdmin, expertiseApplication.id, { decision: 'approved' });
   check('admin approval updates expertise approval status', reviewedExpertise.specializationStatus === 'approved');
   const expertisePartner = await UserModel.findById(expertiseVerified.user.id);
-  const matchedJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-01', jobType: 'service', targetRole: 'service_partner', title: 'Siemens SINAMICS repair', category: 'VFD / Drives', equipment: 'Siemens SINAMICS', brand: 'Siemens', description: 'Matched skill test' });
-  const unmatchedJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-02', jobType: 'service', targetRole: 'service_partner', title: 'PLC fault check', category: 'PLC / SCADA', equipment: 'PLC', brand: 'Omron', description: 'Unmatched skill test' });
+  const matchedJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-01', jobType: 'service', targetRole: 'service_partner', title: 'Siemens SINAMICS repair', category: 'VFD / Drives', equipment: 'Siemens SINAMICS', brand: 'Siemens', siteArea: 'Jaipur', description: 'Matched skill test' });
+  const unmatchedJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-02', jobType: 'service', targetRole: 'service_partner', title: 'PLC fault check', category: 'PLC / SCADA', equipment: 'PLC', brand: 'Omron', siteArea: 'Jaipur', description: 'Unmatched skill test' });
   const matchedJobs = await JobService.listOpenJobs(expertisePartner);
   const roleJobCountBeforeWrongSkill = matchedJobs.length;
 
   check('approved expertise returns its selected-brand job', matchedJobs.some((item) => item.referenceId === matchedJob.reference_id));
-  const wrongSkillJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-03', jobType: 'service', targetRole: 'service_partner', title: 'Delta drive inspection', category: 'VFD / Drives', equipment: 'Delta VFD', brand: 'Delta', equipmentModel: 'test model', description: 'Unselected brand skills test', issueTags: ['Delta drive inspection'] });
+  const wrongSkillJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-03', jobType: 'service', targetRole: 'service_partner', title: 'Delta drive inspection', category: 'VFD / Drives', equipment: 'Delta VFD', brand: 'Delta', siteArea: 'Jaipur', equipmentModel: 'test model', description: 'Unselected brand skills test', issueTags: ['Delta drive inspection'] });
   const afterWrongSkillJob = await JobService.listOpenJobs(expertisePartner);
   check('approved expertise omits unselected skills within the same category', afterWrongSkillJob.length === roleJobCountBeforeWrongSkill && !afterWrongSkillJob.some((item) => item.referenceId === wrongSkillJob.reference_id));
   await JobModel.updateById(matchedJob.id, { status: 'cancelled' });
