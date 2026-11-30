@@ -69,6 +69,9 @@ async function start() {
   app.use('/uploads', express.static(env.uploadsDir));
 
   app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/api/superadmin/console/webhooks/razorpayx') {
+      return express.raw({ type: 'application/json', limit: '64kb' })(req, res, next);
+    }
     if (req.path.startsWith('/api/v1')) {
       return express.urlencoded({ extended: true, limit: '10mb' })(req, res, () => {
         express.json({ limit: '10mb' })(req, res, next);

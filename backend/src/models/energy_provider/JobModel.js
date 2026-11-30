@@ -76,6 +76,8 @@ const JobModel = {
         customer_name: jobData.customerName || '',
         customer_company: jobData.customerCompany || '',
         customer_phone: jobData.customerPhone || '',
+        customer_email: jobData.customerEmail || '',
+        customer_otp: jobData.customerOtp || null,
         site_address: jobData.siteAddress || '',
         site_area: jobData.siteArea || '',
         distance_km: jobData.distanceKm || 0,

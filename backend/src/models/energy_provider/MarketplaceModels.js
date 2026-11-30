@@ -5,7 +5,7 @@
  */
 
 const { db, nowIso } = require('../../db/energy_provider/index');
-const { insertInto, updateTable } = require('./helpers');
+const { insertInto, updateTable, parseJson } = require('./helpers');
 
 /**
  * Build a small CRUD model for a table whose columns map 1:1 to the API shape.
@@ -138,6 +138,63 @@ const PartnerResponseModel = makeCrud('job_partner_responses', {
     declineReason: 'decline_reason',
   },
 });
+
+const JobQuoteModel = {
+  TABLE: 'job_quotes',
+
+  findById: async (id, handle = db) =>
+    handle.get('SELECT * FROM job_quotes WHERE id = ?', [id]),
+
+  findLatestByJob: async (jobId, handle = db) =>
+    handle.get(
+      'SELECT * FROM job_quotes WHERE job_id = ? ORDER BY revision DESC LIMIT 1',
+      [jobId],
+    ),
+
+  create: async (record, handle = db) => {
+    const id = await insertInto('job_quotes', {
+      job_id: record.jobId,
+      revision: record.revision,
+      service_charge: record.serviceCharge,
+      parts_total: record.partsTotal,
+      total_amount: record.totalAmount,
+      parts: JSON.stringify(record.parts || []),
+      status: record.status,
+      submitted_by: record.submittedBy,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    }, handle);
+    return JobQuoteModel.findById(id, handle);
+  },
+
+  updateById: async (id, updates, handle = db) => {
+    const columns = {
+      status: 'status',
+      decisionNote: 'decision_note',
+      decidedAt: 'decided_at',
+    };
+    const values = {};
+    for (const [key, column] of Object.entries(columns)) {
+      if (updates[key] !== undefined) values[column] = updates[key];
+    }
+    values.updated_at = nowIso();
+    await updateTable('job_quotes', id, values, handle);
+    return JobQuoteModel.findById(id, handle);
+  },
+
+  toApi: (row) => row ? ({
+    id: row.id,
+    revision: row.revision,
+    serviceCharge: Number(row.service_charge || 0),
+    partsTotal: Number(row.parts_total || 0),
+    totalAmount: Number(row.total_amount || 0),
+    parts: parseJson(row.parts, []),
+    status: row.status,
+    decisionNote: row.decision_note || '',
+    decidedAt: row.decided_at || null,
+    createdAt: row.created_at,
+  }) : null,
+};
 PartnerResponseModel.findByPartner = async (partnerId, handle = db) =>
   handle.query(
     `SELECT * FROM \`job_partner_responses\` WHERE \`partner_id\` = ? ORDER BY \`id\` DESC`,
@@ -368,6 +425,7 @@ module.exports = {
   PhotoModel,
   StageHistoryModel,
   PartnerResponseModel,
+  JobQuoteModel,
   EarningsModel,
   NotificationModel,
   AuditLogModel,

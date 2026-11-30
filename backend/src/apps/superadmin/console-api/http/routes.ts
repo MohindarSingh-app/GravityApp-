@@ -75,6 +75,15 @@ interface ApiDependencies {
       input: Record<string, unknown>,
       actor: StoredUser,
     ): Promise<Record<string, unknown>>;
+    initiatePartnerPayout?(
+      earningId: string,
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>>;
+    processRazorpayWebhook?(input: {
+      rawBody: Buffer;
+      signature: string | undefined;
+      eventId: string | undefined;
+    }): Promise<Record<string, unknown>>;
     getInventory?(options: { includeCosts?: boolean }): Promise<unknown>;
     createInventoryItem?(input: Record<string, unknown>, actor: StoredUser): Promise<Record<string, unknown>>;
     importInventoryItems?(
@@ -233,6 +242,19 @@ function sendPartnerVerificationError(response: Response, error: unknown, fallba
   throw error;
 }
 
+function sendPayoutWorkflowError(response: Response, error: unknown, fallback: string): void {
+  const statusCode = error && typeof error === 'object' && 'statusCode' in error
+    ? error.statusCode
+    : undefined;
+  if (typeof statusCode === 'number' && [400, 401, 404, 409, 502, 503].includes(statusCode)) {
+    response.status(statusCode).json({
+      message: error instanceof Error ? error.message : fallback,
+    });
+    return;
+  }
+  throw error;
+}
+
 function publicUser(user: StoredUser) {
   if (!user.userCode) throw new Error('The user reference code is unavailable.');
   return {
@@ -335,6 +357,29 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
   const router = Router();
   const authenticate = requireAuth(store, sessions, access);
 
+  router.post(
+    '/webhooks/razorpayx',
+    async (request, response): Promise<void> => {
+      if (!operationsDirectory?.processRazorpayWebhook) {
+        response.status(503).json({ message: 'RazorpayX webhook processing is unavailable.' });
+        return;
+      }
+      if (!Buffer.isBuffer(request.body)) {
+        response.status(400).json({ message: 'The raw RazorpayX webhook body is required.' });
+        return;
+      }
+      try {
+        response.json(await operationsDirectory.processRazorpayWebhook({
+          rawBody: request.body,
+          signature: request.header('x-razorpay-signature'),
+          eventId: request.header('x-razorpay-event-id'),
+        }));
+      } catch (error) {
+        sendPayoutWorkflowError(response, error, 'RazorpayX webhook processing failed.');
+      }
+    },
+  );
+
   router.get(
     '/admin/operations/:domain',
     authenticate,
@@ -363,6 +408,35 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
         return;
       }
       response.json(data);
+    },
+  );
+
+  router.post(
+    '/admin/operations/payouts/:earningId/transfer',
+    authenticate,
+    requireSuperadmin,
+    requirePermission(access, 'finance', 'edit'),
+    async (request, response): Promise<void> => {
+      const earningId = request.params['earningId'];
+      const body = request.body;
+      if (typeof earningId !== 'string' || !/^[1-9]\d{0,9}$/.test(earningId) ||
+          Number(earningId) > 2_147_483_647 ||
+          !isRecord(body) || body.confirm !== true ||
+          Object.keys(body).some((key) => key !== 'confirm')) {
+        response.status(400).json({ message: 'A valid earning ID and explicit transfer confirmation are required.' });
+        return;
+      }
+      if (!operationsDirectory?.initiatePartnerPayout) {
+        response.status(503).json({ message: 'RazorpayX payouts are unavailable.' });
+        return;
+      }
+      try {
+        response.status(202).json({
+          transfer: await operationsDirectory.initiatePartnerPayout(earningId, request.authUser!),
+        });
+      } catch (error) {
+        sendPayoutWorkflowError(response, error, 'The payout could not be initiated.');
+      }
     },
   );
 

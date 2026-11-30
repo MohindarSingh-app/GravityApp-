@@ -18,6 +18,7 @@ const {
   PartnerResponseModel,
   NotificationModel,
   AuditLogModel,
+  JobQuoteModel,
 } = require('../../models/energy_provider/MarketplaceModels');
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
@@ -225,6 +226,9 @@ const JobService = {
       type: photo.photo_type,
       fileName: photo.file_name,
     }));
+    api.quote = isAssigned
+      ? JobQuoteModel.toApi(await JobQuoteModel.findLatestByJob(job.id))
+      : null;
     api.stageHistory = history.map((entry) => ({
       fromStage: entry.from_stage,
       toStage: entry.to_stage,

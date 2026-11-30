@@ -127,50 +127,25 @@ Tags: **FROM-GUIDE** = project guide/prototype mein dikha. **PROPOSED** = guide 
 - `/api` aur `/api/v1` mix mat karo.
 - Screens API client/resource ke through hi backend se baat karein.
 
-### 4.4 Customer account approval flow — PROPOSED (guide mein explicit nahi tha)
-Abhi guide sirf OTP signup + company profile batata hai. Superadmin approval customer ke liye hai ya nahi — **code se confirm karo**.
+### 4.4 Customer account approval flow — backend implemented; device E2E pending
+Company approval `companies.approval_status` se control hota hai. New company pending hoti hai; Superadmin approve, reject, needs-information, ya suspend kar sakta hai. Service-request routes approval gate enforce karte hain. GSTIN review manual hai; external GST verification integration verify nahi hui.
 
-Proposed states: `REGISTERED (OTP verified)` → `COMPANY_SUBMITTED (name, GSTIN, industry, city, sites)` → `UNDER_REVIEW` → `APPROVED` (account active) | `NEEDS_INFO` (customer resubmit karta hai) | `REJECTED` (reason ke saath) | `SUSPENDED`.
+Partner side par application/KYC approval bhi backend routes aur status fields se controlled hai. Mobile registration se Superadmin decision tak ka real-device flow abhi L4 par verify nahi hua.
 
-- [ ] Audit: kya customer approval backend mein exist karta hai? Kaunsa table/column/route?
-- [ ] Decide: approval se pehle customer kya kar sakta hai (browse only? request nahi?)
-- [ ] Decide: GSTIN verification manual hai ya API se?
-- (Partner side ka status flow already guide mein hai: `pending → under review → needs information → approved | rejected | suspended`.)
+### 4.5 Job assignment logic — verified implementation snapshot
+- Customer Quick Service creation ab `service_requests` aur `energy_provider.jobs` ko ek PostgreSQL transaction mein publish karta hai; dono records `QS-YYYY-NNNNNN` reference se linked hain.
+- Energy Hub marketplace job ko target role aur approved partner expertise ke basis par filter karta hai. Matching-timeout broadcast, radius escalation, SLA timer, ya automatic reassignment implemented/verified nahi hain.
+- Acceptance transactional hai: ek partner job claim karta hai; concurrent second acceptance reject hoti hai. Partner decline us partner ke liye job hide karta hai; job doosre eligible partners ke marketplace mein available rehti hai.
+- Acceptance, field check-in, completion, aur customer cancellation partner job se customer request status/history sync karte hain. Customer cancellation assigned partner ko notification bhi banati hai.
+- Customer cancellation fee/partner compensation policy configured nahi hai; accepted-job reassignment on partner cancellation bhi abhi defined nahi hai.
 
-### 4.5 Job assignment logic — PROPOSED (guide mein defined nahi tha)
-Audit se yeh sab confirm karo; jo code mein hai wahi final.
+### 4.6 Job status lifecycle — actual fields and known limits
+- Customer table `public.service_requests.status`: `draft → submitted → searching → assigned → scheduled → in_progress → completed`; `cancelled` aur `failed` bhi maujood hain.
+- Partner table `energy_provider.jobs.status`: `open → accepted → in_progress → completed`; `cancelled`/`declined` side outcomes hain.
+- Service job ka separate `jobs.stage`: `accepted → checked_in → diagnosed → parts_used → photos_done → completed`. Estimate ke baad partner `parts_used` tabhi record kar sakta hai jab customer quote approve kare; rejection ke baad revised quote bheja ja sakta hai.
+- Linked customer request ko broad status/history updates milte hain (`assigned`, `in_progress`, `completed`, `cancelled`); har internal field stage customer status-history event nahi banta. Payment settlement, dispute lifecycle, no-partner timeout, aur automatic reassignment is flow mein nahi hain.
 
-| Sawal | Proposed default (confirm karna hai) |
-|---|---|
-| Job kis partner ko dikhegi? | Sirf `APPROVED` + active + online + `!busy` partners jinka role/expertise match kare |
-| Matching basis | role/specialization ↔ job type & make, service area + travel radius ↔ site location, (optional) rating/availability/capacity |
-| Accept hone par | Pehla valid accept lock leta hai; job baaki partners se hat jaati hai; customer ko notify |
-| Koi accept na kare | Timeout (e.g. emergency chhota, normal lamba) → wider radius/next batch → phir bhi nahi to admin ko alert + customer ko update |
-| Partner decline | Us partner ke liye hide; job next partner ko; decline count track |
-| Partner accept ke baad cancel | Reassignment (`REASSIGNING`), reason log, repeated cancel par penalty/review |
-| Customer cancel | Stage ke hisaab se: matching se pehle free; accepted/on-the-way ke baad fee/partner compensation rule (**business decision chahiye**) |
-| Emergency | Chhota timer + broadcast zyada partners ko (prototype mein SLA 30 min) |
-
-- [ ] Audit: matching code kahan hai (service/query)? Kya radius/expertise actually use hote hain?
-- [ ] Audit: concurrent accept race condition handle hai? (transaction/lock)
-- [ ] Decide: cancellation fee policy
-
-### 4.6 Job status lifecycle — PROPOSED
-Main flow:
-```
-CREATED → PENDING → MATCHED → ACCEPTED → ON_THE_WAY → CHECKED_IN → IN_PROGRESS → COMPLETED
-```
-Side states:
-- `NO_PARTNER_FOUND` (matching timeout), `REASSIGNING` (partner cancel/timeout)
-- `CANCELLED_BY_CUSTOMER`, `CANCELLED_BY_PARTNER`, `CANCELLED_BY_ADMIN`
-- `REJECTED` (admin/validation), `ON_HOLD` (parts/approval wait)
-- `DISPUTED` → `RESOLVED`
-- Completion ke baad: `CLOSED` (payment settled)
-
-Repair aur panel jobs ke apne sub-stages (Section 4.2) alag rahenge. Delivery job ka apna chhota lifecycle hai.
-
-- [ ] Audit: code/DB mein actual status values kya hain? Is table se compare karke `Status map` banao.
-- [ ] Define allowed transitions (kaun, kab, kis status se kis status par) + har transition ka log/notification.
+Repair, panel, aur delivery workflows ke alag stage/status models hain (Section 4.2); unhe is Quick Service flow ke complete hone ka proof na samjhein.
 
 ### 4.7 Superadmin responsibilities — PROPOSED (console code audit karna hai)
 - Customer approvals (4.4)
@@ -178,7 +153,7 @@ Repair aur panel jobs ke apne sub-stages (Section 4.2) alag rahenge. Delivery jo
 - Job monitoring + manual assignment/reassignment
 - Partner suspension/reinstatement
 - Customer & partner management
-- Payment/payout monitoring (abhi payment mock hai)
+- Customer payment collection (abhi mock); partner payout backend is implemented separately (Section 9.4)
 - Marketplace: supplier/product/order oversight
 - Reports, complaints, disputes
 - Audit log
@@ -302,7 +277,9 @@ Set-Location D:\App\GravityApp-\energy_hub_app; npm ci; npm run android
 | Energy Hub tests (`--runInBand`) | 6/8 suites pass (18 tests); 2 fail: geolocation module Jest mein mock/link nahi |
 | Service Admin typecheck / tests | Pass / Pass (3 suites, 12 tests) |
 | Backend `test:service` | 36/38; fail: `OTP_PENDING` undefined, rate-limit test ko `HOST` env nahi |
-| Backend `npm test` (`DB_SSL=false`) | 20/27; fail: superadmin permission/API errors, provider tests `PORT` invalid/missing |
+| Backend `npm test` (`DB_SSL=false`) | Earlier baseline 20/27; Superadmin failures were fixed below; provider/service aggregate not rerun |
+| Backend `test:superadmin` | 66/66 pass (2026-11-29, including mocked RazorpayX payout, webhook, and API authorization tests) |
+| Backend `test:service` | 40/40 pass (2026-11-29, including partner self-mark-as-paid denial) |
 
 ---
 
@@ -324,17 +301,21 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 
 > Rough guide estimate: Energy Hub ~75%, Service Admin ~80% (feature coverage, production readiness nahi).
 
-### 9.1 Service Admin app (customer)  — claimed level `L1–L2`, unaudited
+### 9.1 Service Admin app (customer)  — implementation levels evidence ke saath
 - [ ] Welcome / register / login / OTP — `L1?`
 - [ ] Session restore — `L1?`
 - [ ] Company details (name, GSTIN, industry, city) — `L1?`
 - [ ] Multiple sites + primary site; GPS + manual coordinates — `L1?`
 - [ ] Edit company/site/profile — `L1?`
-- [x] Customer account approval by superadmin — `L4` (migration + protected API gates + Superadmin review/resubmit UI)
+- [ ] Customer account approval by superadmin — `L3` (company review API + approval gate/migration; backend review regression test; mobile E2E not verified)
 - [ ] Dashboard (jobs, urgent, SLA, AMC, certificates, activity) — `L1?`
 - [ ] Emergency request — `L1?`
-- [ ] Quick Services (panel/PLC/cabling) — `L1?`
-- [ ] Jobs list/detail/status — `L1?`
+- [ ] Quick Services (panel/PLC/cabling) — `L2`; request payload/backend route integrated
+- [ ] Customer request → Energy Hub marketplace → customer status/history — `L3`; PostgreSQL transaction integration verified, mobile E2E pending
+- [ ] Partner estimate review/approve/reject — `L3`; approved parts/price persist only after customer approval; mobile E2E pending
+- [ ] Job completion sign-off OTP — `L3`; hashed, rate-limited OTP and job-scoped purpose are implemented; customer screen explains the code is requested after partner photos and entered in Energy Hub. Configured SMS/email delivery and device receipt remain unverified; local `SMS_PROVIDER=dev` requires `ENABLE_DEV_MAILBOX=true` to inspect test messages.
+- [ ] Service Admin login/registration OTP — `L2`: local development returns the code only when `ENABLE_DEV_MAILBOX=true`; the dev app displays it with a tap-to-fill action. Offline mock OTP success responses were removed, and malformed raw 10-digit Indian numbers are no longer misread as country codes. Production responses never include the OTP.
+- [ ] Jobs list/detail/status — `L2`; screen/API connected, live customer-to-partner E2E pending
 - [ ] AMC (contracts, quote, reschedule) — `L1?`
 - [ ] Projects/installation request — `L1?`
 - [ ] Repair Center — `L1?`
@@ -343,20 +324,23 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] Support — `L1?`
 - [ ] API keys, sessions, notifications, theme, security screens — `L1?`
 - [ ] Role-based UI + backend permission enforcement — `L1?`
-- [ ] Real payment collection / supplier payout — `L0`
+- [ ] Customer payment collection / supplier payout — `L0` (partner earnings payout is a separate backend workflow; no customer collection or supplier settlement)
 - [ ] Offline/mock fallback demo ko clearly mark/remove — `PARTIAL`
 - [ ] Real OTP delivery — `UNVERIFIED`
 - [ ] AI chat real backend/AI se — `L0` (prototype keyword-based)
 
-### 9.2 Energy Hub app (partner)  — claimed level `L1–L2`, unaudited
-- [ ] Mobile OTP login/registration — `L1?`
+### 9.2 Energy Hub app (partner) — evidence-backed levels; overall audit pending
+- [ ] Mobile OTP login/registration — `L2`: shared phone input normalizes digits, optional India `+91`/leading `0` prefixes, and validates exactly 10 digits starting `6`–`9` to match backend; real OTP delivery/device flow remains unverified.
+- [ ] OTP registration post-login route handoff — `L2`: RootNavigator now consumes the intended onboarding/status destination after the authenticated screen set mounts; navigation tests pass, real backend OTP/device flow remains unverified.
+- [ ] Onboarding header back action — `L2`: uses the shared `goBackOrHome` behavior; if the flow is the root route, it opens Home rather than dispatching an unhandled `GO_BACK`.
 - [ ] Role selection — `L1?`
 - [ ] Profile, expertise, service area, travel radius — `L1?`
+- [ ] Professional step experience/qualification — `L2`: these fields are now selectable and included with chosen role categories in the saved professional-details payload; focused regression test passes.
 - [ ] Documents upload, bank details, application status — `L1?`
 - [ ] Application submit + admin review statuses — `L1?`
 - [ ] Dashboard + matched/recommended work — `L1?`
 - [ ] Open jobs / my jobs, accept/decline — `L1?`
-- [ ] Field workflow: check-in, diagnosis, parts, photos, completion — `L1?`
+- [ ] Field workflow: check-in, diagnosis, estimate, parts, photos, completion — `L3`: provider workflow smoke tests cover lifecycle; linked jobs require customer approval before parts are saved and use job-scoped customer OTP verification. PostgreSQL publication/status-history/quote approval paths verified in rollback-only transactions. Live SMS/email, device E2E, and customer approval on-device remain unverified.
 - [ ] Foreground location updates — `L1?`
 - [ ] Delivery / incoming hardware flows — `L1?`
 - [ ] Repair workshop screens + stages — `L1?`
@@ -369,37 +353,41 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] Real device role-wise test — `UNVERIFIED`
 - [ ] AI diagnosis real backend se (prototype simulated) — `L0`
 
-### 9.3 Backend  — claimed `L2–L3`, unaudited
+### 9.3 Backend — evidence-backed levels; overall audit pending
 - [ ] Express server + DB ensure on startup — `L3?`
 - [ ] Auth, company, sites, profile, jobs/field, requests, catalog, marketplace, notifications, support routes — `L2?`
 - [ ] Provider `/api/v1` APIs — `L2?`
 - [ ] Schema + migrations + rollback — `L3?`
-- [ ] Job matching logic (4.5) — `UNKNOWN`
-- [ ] Job status lifecycle enforcement (4.6) — `UNKNOWN`
+- [ ] Job matching logic (4.5) — `L3`: customer request is atomically published to `energy_provider.jobs`; marketplace uses target role and approved expertise. No timeout/SLA/radius escalation or auto-reassignment.
+- [ ] Job status lifecycle enforcement (4.6) — `L3`: provider lifecycle is enforced; linked customer status/history synchronizes on assignment, check-in, completion, and cancellation; PostgreSQL rollback-only integration verified.
 - [ ] Notifications (push/SMS/in-app) — `UNKNOWN`
 - [ ] 4 failing test issues (Section 8) — `L0`
 - [ ] Test env doc (`.env.test`, `DB_SSL`) — `L0`
 - [ ] Prod DB, uploads storage, provider config, deployment — `L0`
 
-### 9.4 Superadmin console  — `UNKNOWN`
-- [x] Customer approvals — `L4`
-- [x] Partner/KYC approvals — `L4`
-- [ ] Job monitoring/assignment — `UNKNOWN`
-- [ ] Partner suspension — `UNKNOWN`
-- [ ] Payment/payout monitoring — `UNKNOWN`
-- [ ] Reports/complaints — `UNKNOWN`
+### 9.4 Superadmin console — backend verified to `L3`; UI/device E2E not verified
+- [ ] Customer approvals — `L3`: `POST /api/superadmin/console/admin/registrations/:id/review` persists company approval/reason; protected customer APIs use the approval gate; backend regression test passes.
+- [ ] Partner/KYC approvals — `L3`: `PATCH /api/superadmin/console/admin/operations/verification/:applicationId/review` uses a DB transaction and verifies documents; workflow tests pass.
+- [ ] Job monitoring/assignment — `L3`: `GET /api/superadmin/console/admin/operations/jobs` and `PATCH /api/superadmin/console/admin/operations/jobs/:jobId/assignment`; assignment/race/role tests pass.
+- [ ] Partner suspension/reinstatement — `L3`: registration review can suspend/reactivate; dispute verdict can apply a 30-day suspension after 3 confirmed partner-fault cases; backend tests pass.
+- [ ] Partner payout transfer — `L3` backend: manual RazorpayX IMPS endpoint requires Superadmin role + `finance:edit`, approval and penny-drop bank verification, and no active dispute; low-balance queueing is disabled. `processed` provider responses/webhooks alone mark earnings paid; failed/reversed states remain traceable. Migrations `036_razorpayx_payouts.sql` and `037_razorpayx_bank_fingerprint.sql` add the transfer ledger, webhook dedupe, and safe retry verification. The legacy partner self-mark-paid endpoint now returns 403.
+- [ ] Payout monitoring UI and production setup — backend returns transfer status/UTR/attempt metadata, but the Superadmin UI has not been updated. Live credentials were not read or used, and no production transfer was tested or sent.
+- [ ] Complaints/disputes — `L3`: case creation, status, verdict, escrow instructions, audit timeline, and suspension rule have backend tests.
+- [ ] Jobs report export — `L2`: authenticated `GET /api/superadmin/console/admin/operations/jobs/report.pdf` currently returns print-ready HTML, not a PDF binary.
+- [ ] Superadmin API auth, RBAC, session revocation, and audit — `L3` (backend auth/access/session tests pass).
 
 ---
 
 ## 10. NEXT TASKS (is order mein — upar se shuru)
 
-1. [ ] **Complete code audit + prototype comparison.** Dono apps, backend, superadmin trace karo; Section 5.3 table bharo; Section 9 ke levels evidence ke saath update karo; Section 4.4–4.7 ke `PROPOSED` rules ko code ke actual behavior se replace karo; gaps ki list banao.
+1. [ ] **Complete code audit + prototype comparison.** Dono apps, backend, superadmin trace karo; Section 5.3 table bharo; baaki Section 9 levels evidence ke saath update karo; remaining proposed rules ko actual behavior se replace karo; gaps ki list banao.
 2. [x] **Customer + partner registration + Superadmin approvals** (approve / reject / more info / activate / suspend).
-3. [ ] **Customer job creation → partner marketplace → acceptance** (matching, race condition, timeout, decline, cancel).
+3. [ ] **Customer job creation → partner marketplace → acceptance**. Backend bridge, quote approval, cancellation/status synchronization, and job-scoped OTP are implemented and PostgreSQL-verified (`L3`). Remaining: run both apps against configured SMS/email delivery and complete a real device flow before marking `[x]` (`L4`).
 4. [ ] **Job lifecycle + Repair / Panel / Supplier / Delivery workflows** (status transitions, logs).
 5. [ ] **Notifications + permissions + security** (role checks backend par, API keys, sessions).
 6. [ ] **Backend + mobile tests** (Section 8 ke failures fix, geolocation mock, test env).
 7. [ ] **Real-device end-to-end testing** (har role, real OTP, fresh APK).
+8. [x] **Manual partner payouts** — RazorpayX IMPS, one earning per transfer, explicit Superadmin confirmation, verified bank and dispute checks, fail instead of low-balance queueing, signed/deduplicated webhook, idempotent retry, and partner self-mark block.
 8. [ ] **Production deployment readiness** (DB, storage, providers, payment, secrets).
 
 Backend tests ignore nahi karne; audit ke baad Task 6 mein proper priority milegi.
@@ -425,15 +413,26 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 | 2026-11-29 | Section 5.4 added: prototype-only audit (HTML files padh kar verify kiya; apps/backend audit abhi baaki, Task 1 chalu) | `PROJECT_CONTEXT.md` | HTML grep/read evidence; no app/backend code seen |
 | 2026-11-29 | Customer + partner approval workflows implemented; customer company approval migration/gates, partner protected-route gate/resubmission, Superadmin decision APIs + UI, suspension/reason/audit wiring | 18 backend/app/superadmin files + `028_company_approval.sql` | Superadmin build passed; mobile typechecks passed; Service Admin 12 tests passed; customer backend 22 focused tests passed; migration must be applied before runtime |
 | 2026-11-29 | Backend startup environment repaired and migration blocker fixed | `.env`, `027_superadmin_static_data.sql`, `marketplace.js` | `npm run migrate` applied 027/028; `npm start` reached live API on port 3000; `/api/health` and `/` returned HTTP 200 |
+| 2026-11-29 | Fixed Superadmin Postgres bootstrap cache refresh; isolated console integration tests from the configured DB; added customer review and partner suspend/reactivate regression tests | `backend/src/apps/superadmin/console-api/index.ts`, `infrastructure/postgres-store.ts`, `services/platform-directory.test.js`, `infrastructure/postgres-store.test.js`, `backend/src/apps/superadmin/console/index.js`, `backend/tests/superadmin-console.integration.test.js`, `backend/package.json`, `PROJECT_CONTEXT.md` | `npm run test:superadmin`: 61/61 pass; tests use isolated JSON/fake DB; no E2E or payout transfer verification |
+| 2026-11-29 | Implemented manual RazorpayX partner payouts with persistent attempts, eligibility/dispute rechecks, idempotent retries, signed webhook deduplication, and partner self-mark denial | `backend/database/energy_service/migrations/036_razorpayx_payouts.sql`, `037_razorpayx_bank_fingerprint.sql`, `backend/src/apps/superadmin/console-api/services/admin-razorpayx-payouts.js`, `operations-directory.js`, `http/routes.ts`, `server.js`, `backend/src/services/energy_provider/earningsService.js`, `backend/.env.example`, `backend/README.md`, `backend/package.json`, `PROJECT_CONTEXT.md` | `npm run test:superadmin`: 66/66; `npm run test:service`: 40/40; syntax/diff checks pass; `npm run migrate` applied migrations 036/037 to the configured dev DB. Mocked provider only; no live credentials or transfers |
+| 2026-11-29 | Hardened Energy Hub job completion: verify sign-off against the stored job OTP, reject client-supplied parts totals, calculate bills from persisted parts, and guard against duplicate completion writes. Traced and documented the still-missing customer-request-to-marketplace bridge. | `backend/src/models/energy_provider/JobModel.js`, `backend/src/services/energy_provider/workflowService.js`, `backend/src/scripts/energy_provider/smoke.harness.js`, `smoke.cases.accept.js`, `http.harness.js`, `http.smoke.js`, `PROJECT_CONTEXT.md` | `npm run test:provider`: isolated SQLite workflow smoke 111/111 and HTTP smoke 51/51. OTP issuance/delivery, approved part pricing, and request/status synchronization remain unimplemented; workflow is not end-to-end complete. |
+| 2026-11-29 | Connected customer Quick Service requests to Energy Hub marketplace in one PostgreSQL transaction; synchronized assignment/progress/completion/cancellation and history; added partner estimates with customer approval before parts are billable; added job-scoped OTP completion and fixed the PostgreSQL purpose constraint with migration 038. | Customer service model/service/presenter/routes/controller/validator; provider `ServiceRequestSyncModel`, job/workflow services/models/routes; Energy Service OTP service; both mobile API/workflow screens; `038_service_completion_otp.sql`; provider workflow tests; `PROJECT_CONTEXT.md` | `npm run test:provider` (2 unit, 111 workflow, 51 HTTP pass); `npm run test:service` (40 pass); Energy Hub typecheck + 9 suites/34 pass; Service Admin typecheck + 3 suites/12 pass + lint. PostgreSQL migration applied; rollback-only PostgreSQL checks verified request publication, status/history sync, quote approval/parts/payout, and OTP purpose acceptance/rejection. OTP HMAC persistence/verification passed with the SMS adapter mocked. Real SMS/email delivery and mobile device E2E remain unverified (`L3`, not complete). |
+| 2026-11-29 | Fixed Energy Hub registration navigation after OTP: login now carries a one-time destination to RootNavigator, which resets into PersonalInfo/Status/Home after the authenticated stack is mounted instead of dispatching `replace` from the removed auth stack. | `energy_hub_app/src/providers/AuthProvider.tsx`, `src/navigation/RootNavigator.tsx`, `src/screens/auth/RegisterScreen.tsx`, `src/screens/auth/OtpScreen.tsx`, related auth/navigation tests, `PROJECT_CONTEXT.md` | Energy Hub typecheck passed; Jest 10 suites/36 tests passed, including registration OTP → PersonalInfo and RootNavigator post-login route handoff. Real device flow remains unverified. |
+| 2026-11-29 | Fixed onboarding header back behavior when PersonalInfo is the only route: use shared go-back-or-home logic so the arrow returns to Home instead of emitting an unhandled GO_BACK. | `energy_hub_app/src/screens/registration/RegistrationFlowScreen.tsx`, `src/screens/registration/__tests__/RegistrationFlowScreen.test.tsx`, `PROJECT_CONTEXT.md` | Registration flow tests 2/2 pass; typecheck passed. |
+| 2026-11-29 | Fixed Energy Hub phone validation: normalize pasted/formatted `+91` and leading-zero numbers before sending registration/login requests; validate 10-digit Indian numbers consistently with the backend and show a specific validation message. | `energy_hub_app/src/components/PhoneNumberInput.tsx`, `src/screens/auth/RegisterScreen.tsx`, `src/screens/auth/LoginScreen.tsx`, `src/screens/auth/__tests__/RegisterScreen.test.tsx`, `PROJECT_CONTEXT.md` | Focused RegisterScreen Jest test and Energy Hub typecheck passed; live OTP delivery and physical-device input remain unverified. |
+| 2026-11-29 | Fixed the missing Energy Hub Professional step controls for experience and qualification; the form now saves those selections alongside the chosen categories and reports which required field is missing. | `energy_hub_app/src/screens/registration/RegistrationFlowScreen.tsx`, `src/screens/registration/__tests__/RegistrationFlowScreen.test.tsx`, `PROJECT_CONTEXT.md` | Registration flow tests 3/3 pass; Energy Hub typecheck passes. Real onboarding/backend device flow remains unverified. |
+| 2026-11-29 | Clarified the customer completion-OTP path on the Service Done screen and fixed FormNavigation's RN web warning by passing the scroll component reference to `measureLayout` instead of a numeric handle. | `service_admin_app/src/screens/app/QuickService/ServiceDoneScreen.js`, `service_admin_app/src/components/forms/FormNavigation.js`, `service_admin_app/src/flows/formNavigation.test.js`, `PROJECT_CONTEXT.md` | `npm test`: 3 suites/13 tests passed; `npm run typecheck` passed. Actual SMS delivery and device/web UI flow remain unverified. |
+| 2026-11-29 | Added development-only Service Admin OTP display and tap-to-fill after login/registration; enabled the local dev mailbox, removed fake offline OTP success responses, corrected raw Indian mobile validation, and added gated backend console logging for local OTPs. OTPs are logged/returned only in development when the dev mailbox opt-in is enabled. | `backend/src/services/energy_service/otp.service.js`, `backend/.env.example`, `backend/tests/energy_service/unit/otp.test.js`, `service_admin_app/src/api/mockData.js`, `service_admin_app/src/utils/phone.js`, Service Admin auth screens and OTP flow tests, `PROJECT_CONTEXT.md` | Service Admin Jest 6 suites/17 tests, typecheck and focused ESLint pass; backend `npm run test:service` 41/41 pass. Device delivery remains unverified. |
+| 2026-11-29 | Added company-industry fallback options to Service Admin registration so the Industry dropdown remains usable if the backend catalog is empty; backend-provided options still take precedence. | `service_admin_app/src/utils/companyIndustries.js`, `service_admin_app/src/components/forms/CompanyForm.js`, `service_admin_app/src/flows/companyIndustries.test.js`, `PROJECT_CONTEXT.md` | Service Admin Jest 7 suites/19 tests, typecheck and focused ESLint pass. |
 
 ---
 
 ## 13. Open questions (user se poochna)
-- [ ] Customer ko bhi superadmin approval chahiye? Approval se pehle kya allowed?
+- [x] Customer company approval is required before protected service-request creation APIs; mobile onboarding/device E2E remains pending.
 - [ ] Customer cancellation fee / partner penalty policy?
 - [ ] Matching: radius, rating, ya capacity weight kitna?
 - [ ] Final brand naam: GravityHub / Energy Hub / Zypli?
-- [ ] Payment provider?
+- [x] Partner payout provider? RazorpayX; manual Superadmin approval, IMPS, no low-balance queueing. Customer collections remain undecided/not implemented.
 - [ ] Launch date / store release plan?
 - [ ] Prototype UI kitna exactly copy karna hai, kitna naya?
 

@@ -17,9 +17,15 @@ export function normalizePhone(value) {
     const only = candidate.replace(/\D/g, '');
     /* Remove a leading zero if present (e.g. 09876543210 -> 9876543210) */
     const normalized = only.startsWith('0') ? only.slice(1) : only;
-    if (normalized.length === 10 && IN_DIGITS.test(normalized)) {
+    if (normalized.length === 10) {
+      if (!IN_DIGITS.test(normalized)) {
+        throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
+      }
       candidate = `+91${normalized}`;
-    } else if (normalized.length === 12 && normalized.startsWith('91') && IN_DIGITS.test(normalized.slice(2))) {
+    } else if (normalized.length === 12 && normalized.startsWith('91')) {
+      if (!IN_DIGITS.test(normalized.slice(2))) {
+        throw new Error('Enter a valid 10-digit mobile number (e.g. 9876543210).');
+      }
       candidate = `+${normalized}`;
     } else {
       candidate = `+${normalized}`;

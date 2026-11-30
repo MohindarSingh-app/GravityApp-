@@ -20,7 +20,8 @@ function createSuperadminConsole(options = {}) {
           const { createSuperadminRouter } = await tsImport(apiModuleUrl, parentUrl);
           router.use(await createSuperadminRouter({
             bootstrap,
-            storage: 'database',
+            storage: options.storage ?? 'database',
+            dataFile: options.dataFile,
             sessionRepository: options.sessionRepository,
           }));
         })().catch((error) => {

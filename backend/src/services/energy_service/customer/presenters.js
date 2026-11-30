@@ -254,6 +254,8 @@ function serviceRequest(row, extras = {}) {
     answers: extras.answers || [],
     nextAction: extras.nextAction || null,
     nextActionLabel: extras.nextActionLabel || null,
+    marketplaceJobStatus: extras.marketplaceJobStatus || null,
+    quote: extras.quote || null,
     ...(extras.attachments ? { attachments: extras.attachments.map(attachment) } : {}),
     statusHistory: extras.history
       ? extras.history.map((event) => ({

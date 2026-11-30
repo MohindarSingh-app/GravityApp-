@@ -184,6 +184,7 @@ const tables = {
       customer_name: { type: 'text' },
       customer_company: { type: 'text' },
       customer_phone: { type: 'text' },
+      customer_email: { type: 'text' },
       site_address: { type: 'text', long: true },
       site_area: { type: 'text' },
       latitude: { type: 'real' },
@@ -236,6 +237,28 @@ const tables = {
       created_at: { type: 'datetime' },
     },
     indexes: [{ name: 'job', columns: ['job_id'] }],
+  },
+
+  job_quotes: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      revision: { type: 'int' },
+      service_charge: { type: 'real', default: 0 },
+      parts_total: { type: 'real', default: 0 },
+      total_amount: { type: 'real', default: 0 },
+      parts: { type: 'json', default: '[]' },
+      status: { type: 'text' },
+      submitted_by: { type: 'int', references: { table: 'users', column: 'id' } },
+      decision_note: { type: 'text' },
+      decided_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+      updated_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job', columns: ['job_id'] },
+      { name: 'job_revision', columns: ['job_id', 'revision'], unique: true },
+    ],
   },
 
   job_workflow_steps: {

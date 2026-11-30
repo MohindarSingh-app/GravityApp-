@@ -3,13 +3,26 @@ import { secureStorage } from '../services/secureStorage';
 import { apiService } from '../services/api';
 import { AuthUser, ApplicationStatus, UserRole } from '../types';
 
+export type AuthPostLoginRoute =
+  | { name: 'Home' | 'AdminSchedule' }
+  | {
+      name: 'PersonalInfo';
+      params: { registrationId: string; mobile: string; email: string; partnerRole?: UserRole };
+    }
+  | {
+      name: 'Status';
+      params: { registrationId: string; status: ApplicationStatus; message?: string };
+    };
+
 interface AuthContextType {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   previewRole: UserRole | null;
+  postLoginRoute: AuthPostLoginRoute | null;
   setPreviewRole: (role: UserRole | null) => void;
-  login: (token: string, user: AuthUser) => Promise<void>;
+  login: (token: string, user: AuthUser, route?: AuthPostLoginRoute) => Promise<void>;
+  clearPostLoginRoute: () => void;
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
 }
@@ -20,6 +33,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [previewRole, setPreviewRole] = useState<UserRole | null>(null);
+  const [postLoginRoute, setPostLoginRoute] = useState<AuthPostLoginRoute | null>(null);
 
   useEffect(() => {
     void restoreSession();
@@ -47,12 +61,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
-  const login = useCallback(async (token: string, userData: AuthUser) => {
+  const login = useCallback(async (token: string, userData: AuthUser, route?: AuthPostLoginRoute) => {
     setPreviewRole(null);
     await apiService.setToken(token);
     await secureStorage.setItem('refreshToken', userData.refreshToken || '');
     await secureStorage.setItem('user', JSON.stringify(userData));
+    setPostLoginRoute(route || null);
     setUser({ ...userData, token });
+  }, []);
+
+  const clearPostLoginRoute = useCallback(() => {
+    setPostLoginRoute(null);
   }, []);
 
   const logout = useCallback(async () => {
@@ -66,12 +85,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     await secureStorage.removeItem('user');
     setUser(null);
     setPreviewRole(null);
+    setPostLoginRoute(null);
   }, []);
 
   const isAuthenticated = !!user;
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, isAuthenticated, previewRole, setPreviewRole, login, logout, restoreSession }}>
+    <AuthContext.Provider value={{
+      user,
+      isLoading,
+      isAuthenticated,
+      previewRole,
+      postLoginRoute,
+      setPreviewRole,
+      login,
+      clearPostLoginRoute,
+      logout,
+      restoreSession,
+    }}>
       {children}
     </AuthContext.Provider>
   );

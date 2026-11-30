@@ -11,6 +11,7 @@
  * driver boards) are rejected here so they can never be fitted on site.
  */
 
+const crypto = require('crypto');
 const { db, nowIso } = require('../../db/energy_provider/index');
 const JobModel = require('../../models/energy_provider/JobModel');
 const {
@@ -21,6 +22,7 @@ const {
   StageHistoryModel,
   NotificationModel,
   AuditLogModel,
+  JobQuoteModel,
 } = require('../../models/energy_provider/MarketplaceModels');
 const { ApiError } = require('../../utils/energy_provider/apiError');
 const {
@@ -30,6 +32,8 @@ const {
   SERVICE_CENTRE_PARTS,
   REPAIR_CENTRE_EQUIPMENT,
 } = require('../../utils/energy_provider/constants');
+const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
+const customerOtpService = require('../energy_service/otp.service');
 
 /** Platform commission taken from every completed service job. */
 const PLATFORM_COMMISSION_RATE = 0.1;
@@ -58,27 +62,27 @@ const WorkflowService = {
   },
 
   /** Record a stage transition in the job history. */
-  async advanceStage(job, toStage, actorId, note) {
+  async advanceStage(job, toStage, actorId, note, handle = db) {
     await StageHistoryModel.create({
       jobId: job.id,
       fromStage: job.stage || null,
       toStage,
       actorId,
       note: note || '',
-    });
+    }, handle);
     await JobModel.updateById(job.id, {
       stage: toStage,
       status: toStage === 'completed' ? 'completed' : 'in_progress',
-    });
+    }, handle);
     return toStage;
   },
 
   /** Update one workflow step row, creating it when missing. */
-  async updateStep(jobId, stepNumber, updates) {
-    const steps = await WorkflowStepModel.findByJob(jobId);
+  async updateStep(jobId, stepNumber, updates, handle = db) {
+    const steps = await WorkflowStepModel.findByJob(jobId, handle);
     const existing = steps.find((step) => step.step_number === stepNumber);
     if (existing) {
-      return WorkflowStepModel.updateById(existing.id, updates);
+      return WorkflowStepModel.updateById(existing.id, updates, handle);
     }
     const definition = FIELD_WORKFLOW_STEPS.find((step) => step.stepNumber === stepNumber);
     return WorkflowStepModel.create({
@@ -86,7 +90,7 @@ const WorkflowService = {
       stepNumber,
       stepKey: definition ? definition.stepKey : `step${stepNumber}`,
       ...updates,
-    });
+    }, handle);
   },
 
   /** Step 1 - check-in at site. */
@@ -100,16 +104,23 @@ const WorkflowService = {
       : this.validateCoordinates(payload.location);
 
     const checkedInAt = nowIso();
-    await this.updateStep(job.id, 1, {
-      status: 'done',
-      checkedInAt,
-      completedAt: checkedInAt,
-    });
-    await this.advanceStage(job, 'checked_in', user.id, 'Checked in at site');
+    await db.transaction(async (handle) => {
+      await this.updateStep(job.id, 1, {
+        status: 'done',
+        checkedInAt,
+        completedAt: checkedInAt,
+      }, handle);
+      await this.advanceStage(job, 'checked_in', user.id, 'Checked in at site', handle);
 
-    if (coordinates) {
-      await LiveLocationModel.upsert(job.id, coordinates.latitude, coordinates.longitude);
-    }
+      if (coordinates) {
+        await LiveLocationModel.upsert(job.id, coordinates.latitude, coordinates.longitude, handle);
+      }
+      await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
+        fromStatuses: ['assigned', 'scheduled'],
+        toStatus: 'in_progress',
+        note: 'The service partner checked in at the customer site.',
+      }, handle);
+    });
 
     return {
       stepNumber: 1,
@@ -189,6 +200,9 @@ const WorkflowService = {
    */
   async saveParts(user, jobId, { parts = [] } = {}) {
     const job = await this.assertAssigned(user, jobId);
+    if (ServiceRequestSyncModel.isRequestReference(job.reference_id)) {
+      throw ApiError.conflict('Submit a customer-approved estimate before recording parts');
+    }
     if (job.stage !== 'diagnosed' && job.stage !== 'parts_used') {
       throw ApiError.conflict('Save the diagnosis before recording parts');
     }
@@ -232,6 +246,99 @@ const WorkflowService = {
     return { parts: cleaned, partsTotal };
   },
 
+  async submitEstimate(user, jobId, { serviceCharge, parts = [] } = {}) {
+    const job = await this.assertAssigned(user, jobId);
+    if (!ServiceRequestSyncModel.isRequestReference(job.reference_id)) {
+      throw ApiError.badRequest('Estimates are only available for customer service requests');
+    }
+    if (job.status !== 'in_progress' || job.stage !== 'diagnosed') {
+      throw ApiError.conflict('Save the diagnosis before submitting an estimate');
+    }
+    if (!Array.isArray(parts) || parts.length > 50) {
+      throw ApiError.badRequest('Estimate parts must be a list of no more than 50 items');
+    }
+    const charge = Number(serviceCharge);
+    if (serviceCharge === undefined || serviceCharge === null
+      || !Number.isFinite(charge) || charge < 0 || charge > 10000000) {
+      throw ApiError.badRequest('Enter a valid service charge');
+    }
+    const cleanedParts = parts.map((part) => {
+      if (!part || typeof part !== 'object' || Array.isArray(part)) {
+        throw ApiError.badRequest('Estimate parts must be valid objects');
+      }
+      const name = String(part.name || '').trim();
+      const quantity = Number(part.quantity);
+      const unitCost = Number(part.unitCost);
+      if (!name || name.length > 160) throw ApiError.badRequest('Every estimate part needs a valid name');
+      if (SERVICE_CENTRE_PARTS.some((blocked) => name.toLowerCase().includes(blocked))) {
+        throw ApiError.badRequest(`${name} must be handled at the service centre`);
+      }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+        throw ApiError.badRequest('Part quantities must be whole numbers between 1 and 1000');
+      }
+      if (!Number.isFinite(unitCost) || unitCost < 0 || unitCost > 1000000) {
+        throw ApiError.badRequest('Enter a valid part unit cost');
+      }
+      return {
+        name,
+        quantity,
+        unitCost: Math.round(unitCost * 100) / 100,
+        lineTotal: Math.round(quantity * unitCost * 100) / 100,
+      };
+    });
+    const partsTotal = Math.round(cleanedParts.reduce((sum, part) => sum + part.lineTotal, 0) * 100) / 100;
+    const totalAmount = Math.round((charge + partsTotal) * 100) / 100;
+    if (totalAmount <= 0) throw ApiError.badRequest('The estimate total must be greater than zero');
+
+    const quote = await db.transaction(async (handle) => {
+      const lockedJob = await handle.get('SELECT * FROM `jobs` WHERE `id` = ? FOR UPDATE', [job.id]);
+      if (!lockedJob || String(lockedJob.assigned_partner_id) !== String(user.id)) {
+        throw ApiError.forbidden('You are not assigned to this job');
+      }
+      if (lockedJob.status !== 'in_progress' || lockedJob.stage !== 'diagnosed') {
+        throw ApiError.conflict('This job is no longer ready for an estimate');
+      }
+      const latest = await JobQuoteModel.findLatestByJob(job.id, handle);
+      if (latest && latest.status === 'pending_customer') {
+        throw ApiError.conflict('The customer already has an estimate awaiting review');
+      }
+      if (latest && latest.status === 'approved') {
+        throw ApiError.conflict('The customer has already approved an estimate');
+      }
+      return JobQuoteModel.create({
+        jobId: job.id,
+        revision: latest ? Number(latest.revision) + 1 : 1,
+        serviceCharge: Math.round(charge * 100) / 100,
+        partsTotal,
+        totalAmount,
+        parts: cleanedParts,
+        status: 'pending_customer',
+        submittedBy: user.id,
+      }, handle);
+    });
+    return { quote: JobQuoteModel.toApi(quote) };
+  },
+
+  async requestCompletionOtp(user, jobId, req) {
+    const job = await this.assertAssigned(user, jobId);
+    if (!ServiceRequestSyncModel.isRequestReference(job.reference_id)) {
+      throw ApiError.badRequest('This legacy job does not use customer-delivered sign-off codes');
+    }
+    if (job.status !== 'in_progress' || job.stage !== 'photos_done') {
+      throw ApiError.conflict('Save the required work photos before requesting customer sign-off');
+    }
+    const identifier = job.customer_phone || job.customer_email;
+    if (!identifier) throw ApiError.badRequest('No customer phone number or email is available');
+    const channel = job.customer_phone ? 'sms' : 'email';
+    const result = await customerOtpService.sendOtp({
+      identifier,
+      channel,
+      purpose: customerOtpService.serviceCompletionPurpose(job.reference_id),
+      req,
+    });
+    return { ...result, deliveryChannel: channel };
+  },
+
   /** Step 4 - before / after photos. */
   async savePhotos(user, jobId, { photos = [] } = {}) {
     const job = await this.assertAssigned(user, jobId);
@@ -271,7 +378,7 @@ const WorkflowService = {
    * Step 5 - completion & sign-off.  Requires the checklist, a customer OTP
    * and a previously saved diagnosis.  Produces the bill and the earnings.
    */
-  async completeJob(user, jobId, { customerOtp, checklist = [], partsTotal } = {}) {
+  async completeJob(user, jobId, { customerOtp, checklist = [], partsTotal } = {}, req) {
     const job = await this.assertAssigned(user, jobId);
 
     if (job.status === 'completed') {
@@ -280,8 +387,25 @@ const WorkflowService = {
     if (job.stage !== 'photos_done') {
       throw ApiError.conflict('Save both before and after photos before completing the job');
     }
-    if (!customerOtp || String(customerOtp).length < 4) {
-      throw ApiError.badRequest('A 4 digit customer OTP is required to complete the job');
+    const submittedOtp = String(customerOtp || '');
+    const linkedRequest = ServiceRequestSyncModel.isRequestReference(job.reference_id);
+    if (linkedRequest) {
+      if (!/^\d{6}$/.test(submittedOtp)) throw ApiError.badRequest('Enter the six-digit customer OTP');
+    } else {
+      const expectedOtp = String(job.customer_otp || '');
+      if (!/^\d{4,6}$/.test(expectedOtp)) {
+        throw ApiError.conflict('Customer sign-off OTP is not configured for this job');
+      }
+      if (
+        !/^\d{4,6}$/.test(submittedOtp) ||
+        submittedOtp.length !== expectedOtp.length ||
+        !crypto.timingSafeEqual(Buffer.from(submittedOtp), Buffer.from(expectedOtp))
+      ) {
+        throw ApiError.badRequest('Customer OTP is invalid');
+      }
+    }
+    if (partsTotal !== undefined) {
+      throw ApiError.badRequest('Parts total is calculated from the parts recorded for this job');
     }
 
     const requiredChecks = ['work_completed', 'customer_satisfied', 'site_cleaned'];
@@ -305,11 +429,18 @@ const WorkflowService = {
 
     const parts = await PartModel.findByJob(job.id);
     const computedPartsTotal = parts.reduce((sum, part) => sum + Number(part.line_total || 0), 0);
-    const resolvedPartsTotal =
-      partsTotal !== undefined ? Number(partsTotal) || 0 : computedPartsTotal;
+
+    if (linkedRequest) {
+      await customerOtpService.verifyOtp({
+        identifier: job.customer_phone || job.customer_email,
+        purpose: customerOtpService.serviceCompletionPurpose(job.reference_id),
+        otp: submittedOtp,
+        req,
+      });
+    }
 
     const serviceCharge = Number(job.service_charge || 0);
-    const totalBill = serviceCharge + resolvedPartsTotal;
+    const totalBill = serviceCharge + computedPartsTotal;
     const commission = Math.round(totalBill * PLATFORM_COMMISSION_RATE * 100) / 100;
     const payout = Math.round((totalBill - commission) * 100) / 100;
 
@@ -324,11 +455,11 @@ const WorkflowService = {
                 \`payout_amount\` = ?,
                 \`completed_at\` = ?,
                 \`updated_at\` = ?
-          WHERE \`id\` = ? AND \`assigned_partner_id\` = ?`,
+          WHERE \`id\` = ? AND \`assigned_partner_id\` = ? AND \`status\` != 'completed'`,
         [
           JSON.stringify(checklist),
           totalBill,
-          resolvedPartsTotal,
+          computedPartsTotal,
           payout,
           nowIso(),
           nowIso(),
@@ -361,15 +492,19 @@ const WorkflowService = {
          VALUES (?, ?, 'service', ?, ?, 0, ?, 'pending', ?)`,
         [user.id, job.id, totalBill, commission, payout, nowIso()]
       );
-    });
-
-    await this.updateStep(job.id, 5, { status: 'done', completedAt: nowIso() });
-    await StageHistoryModel.create({
-      jobId: job.id,
-      fromStage: job.stage,
-      toStage: 'completed',
-      actorId: user.id,
-      note: 'Job completed and signed off',
+      await this.updateStep(job.id, 5, { status: 'done', completedAt: nowIso() }, handle);
+      await StageHistoryModel.create({
+        jobId: job.id,
+        fromStage: job.stage,
+        toStage: 'completed',
+        actorId: user.id,
+        note: 'Job completed and signed off',
+      }, handle);
+      await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
+        fromStatuses: ['in_progress'],
+        toStatus: 'completed',
+        note: 'The service partner completed the work and customer sign-off.',
+      }, handle);
     });
 
     await NotificationModel.create({
@@ -395,7 +530,7 @@ const WorkflowService = {
       referenceId: job.reference_id,
       status: 'completed',
       totalBill,
-      partsTotal: resolvedPartsTotal,
+      partsTotal: computedPartsTotal,
       commission,
       payoutAmount: payout,
     };

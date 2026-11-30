@@ -141,6 +141,7 @@ export class PostgresStore extends JsonStore {
        WHERE LOWER(email) = LOWER($1)`,
       [bootstrap.email.trim().toLowerCase(), bootstrap.name.trim(), bootstrap.passwordSalt, bootstrap.passwordHash],
     );
+    this.stateCache = null;
   }
 
   private async importLegacyDatabaseStateIfNeeded(): Promise<void> {

@@ -43,6 +43,7 @@ test('Superadmin console shares the main API process without shadowing mobile au
   };
   const superadmin = createSuperadminConsole({
     dataFile: path.join(directory, 'access-control.json'),
+    storage: 'json',
     sessionRepository,
   });
   await superadmin.initialize({

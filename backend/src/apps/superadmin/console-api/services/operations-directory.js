@@ -6,6 +6,7 @@ const { createAdminInventoryWorkflow } = require('./admin-inventory-workflow');
 const { createAdminPartnerVerification } = require('./admin-partner-verification');
 const { createAdminDisputesWorkflow } = require('./admin-disputes-workflow');
 const { createAdminCompanyAccounts } = require('./admin-company-accounts');
+const { createAdminRazorpayXPayouts } = require('./admin-razorpayx-payouts');
 const companyAccounts = createAdminCompanyAccounts(servicePool);
 
 const numeric = (value) => {
@@ -1153,6 +1154,7 @@ function createOperationsDirectory() {
   const inventoryWorkflow = createAdminInventoryWorkflow(servicePool);
   const partnerVerification = createAdminPartnerVerification(servicePool);
   const disputesWorkflow = createAdminDisputesWorkflow(servicePool);
+  const razorpayxPayouts = createAdminRazorpayXPayouts(servicePool);
   return {
     async getData(domain, options = {}) {
       if (domain === 'inventory') return inventoryWorkflow.getInventory({ includeCosts: false });
@@ -1167,6 +1169,8 @@ function createOperationsDirectory() {
     createDisputeCase: disputesWorkflow.createCase,
     updateDisputeStatus: disputesWorkflow.updateStatus,
     resolveDisputeCase: disputesWorkflow.resolveCase,
+    initiatePartnerPayout: razorpayxPayouts.initiate,
+    processRazorpayWebhook: razorpayxPayouts.processWebhook,
     getInventory: inventoryWorkflow.getInventory,
     createInventoryItem: inventoryWorkflow.createItem,
     importInventoryItems: inventoryWorkflow.importItems,

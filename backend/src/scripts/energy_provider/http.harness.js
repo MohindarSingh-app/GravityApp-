@@ -97,6 +97,7 @@ const seed = async () => {
     issueTags: ['Overcurrent'],
     customerName: 'Ravi Kumar',
     customerPhone: '9876543210',
+    customerOtp: '482193',
     basePay: 1000,
     serviceCharge: 800,
     status: 'open',

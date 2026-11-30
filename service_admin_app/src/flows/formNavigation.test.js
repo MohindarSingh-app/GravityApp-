@@ -20,6 +20,12 @@ function TestField({ name, onFocus, enabled = true, expose }) {
   return null;
 }
 
+function MeasuredField({ fieldRef }) {
+  const focus = useCallback(() => {}, []);
+  useFormNavigationField(focus, true, fieldRef);
+  return null;
+}
+
 describe('form field navigation', () => {
   afterEach(() => {
     jest.useRealTimers();
@@ -88,6 +94,24 @@ describe('form field navigation', () => {
     expect(prompt()).toHaveLength(0);
     act(() => second.current.activate(true));
     expect(prompt().length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+
+  it('measures fields relative to the scroll component ref', () => {
+    const scroll = { scrollTo: jest.fn() };
+    const measureLayout = jest.fn((_relativeTo, onSuccess) => onSuccess(0, 24));
+    const fieldRef = { current: { measureLayout } };
+    let tree;
+
+    act(() => {
+      tree = create(
+        <FormNavigationProvider scrollRef={{ current: scroll }}>
+          <MeasuredField fieldRef={fieldRef} />
+        </FormNavigationProvider>,
+      );
+    });
+
+    expect(measureLayout).toHaveBeenCalledWith(scroll, expect.any(Function), expect.any(Function));
     act(() => tree.unmount());
   });
 });

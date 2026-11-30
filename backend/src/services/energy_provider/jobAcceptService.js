@@ -19,6 +19,7 @@ const { PartnerResponseModel, NotificationModel, AuditLogModel } =
   require('../../models/energy_provider/MarketplaceModels');
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const { FIELD_WORKFLOW_STEPS } = require('../../utils/energy_provider/constants');
+const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 
 const JobAcceptService = {
   /** Accept a job for the authenticated partner. */
@@ -71,6 +72,15 @@ const JobAcceptService = {
         );
         if (!result.affectedRows) {
           throw ApiError.conflict('This job has already been taken');
+        }
+
+        if (job.job_type === 'service') {
+          await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
+            fromStatuses: ['searching'],
+            toStatus: 'assigned',
+            assignedEngineerName: user.name || user.full_name || user.mobile || 'Service partner',
+            note: 'A service partner accepted the request.',
+          }, handle);
         }
 
         // Seed the five step field workflow for service style jobs.

@@ -4,6 +4,7 @@ import { useCatalog } from '../../flows/useCatalog';
 import { useTheme } from '../../theme/ThemeContext';
 import { isValidGstin } from '../../utils/gst';
 import { fieldErrors, getErrorMessage } from '../../utils/errors';
+import { companyIndustryOptions } from '../../utils/companyIndustries';
 import { companyPayload, hasErrors, validateCompany } from '../../utils/validators';
 import { Banner } from '../Banner';
 import { Button } from '../Button';
@@ -28,7 +29,7 @@ export function CompanyForm({ initial, submitLabel, onSubmit, onBack }) {
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
   const { groups } = useCatalog('industry');
-  const industries = groups.industry.map((item) => ({ value: item.label, label: item.label }));
+  const industries = companyIndustryOptions(groups.industry);
   const cityOptions = COMPANY_CITIES.map((city) => ({ value: city, label: city }));
 
   function setField(key, value) {

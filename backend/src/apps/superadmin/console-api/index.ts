@@ -25,6 +25,15 @@ const { createPlatformDirectory } = require('./services/platform-directory.js') 
 const { createOperationsDirectory } = require('./services/operations-directory.js') as {
   createOperationsDirectory: () => {
     getData(domain: string): Promise<unknown>;
+    initiatePartnerPayout(
+      earningId: string,
+      actor: import('./domain/models.js').StoredUser,
+    ): Promise<Record<string, unknown>>;
+    processRazorpayWebhook(input: {
+      rawBody: Buffer;
+      signature: string | undefined;
+      eventId: string | undefined;
+    }): Promise<Record<string, unknown>>;
     assignJob(reference: string, partnerId: string | null, actor: import('./domain/models.js').StoredUser): Promise<{
       changed: boolean;
       jobId: string;
@@ -100,15 +109,19 @@ const { createOperationsDirectory } = require('./services/operations-directory.j
 export async function createSuperadminRouter(options: {
   bootstrap: { email: string; name: string; password: string };
   dataFile?: string;
-  storage?: 'database';
+  storage?: 'database' | 'json';
   sessionRepository?: SessionRepository;
 }): Promise<ReturnType<typeof Router>> {
   const { bootstrap, dataFile, storage = 'database', sessionRepository } = options;
+  if (storage === 'json' && !dataFile) {
+    throw new Error('A data file is required for JSON-backed Superadmin storage.');
+  }
   const credentials = bootstrap.password
     ? hashPassword(bootstrap.password)
     : { salt: '', hash: '' };
-  let store: JsonStore;
-  store = new PostgresStore(dataFile);
+  const store: JsonStore = storage === 'database'
+    ? new PostgresStore(dataFile)
+    : new JsonStore(dataFile);
   await store.initialize({
     email: bootstrap.email,
     name: bootstrap.name,
