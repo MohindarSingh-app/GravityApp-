@@ -18,10 +18,12 @@ const {
   PartnerResponseModel,
   NotificationModel,
   AuditLogModel,
+  JobQuoteModel,
 } = require('../../models/energy_provider/MarketplaceModels');
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const { FIELD_WORKFLOW_STEPS, ISSUE_TAGS } = require('../../utils/energy_provider/constants');
+const { isWithinServiceArea } = require('./serviceOfferDispatch');
 
 const JobService = {
   /** Open requests filtered by role and approved expertise, if configured. */
@@ -35,7 +37,7 @@ const JobService = {
         PartnerResponseModel.findByPartner(user.id),
       ]);
       const declined = new Set(responses.filter((response) => response.response === 'declined').map((response) => String(response.job_id)));
-      return jobs.filter((job) => !declined.has(String(job.id))).map((job) => {
+      return jobs.filter((job) => !declined.has(String(job.id)) && isWithinServiceArea(user, job)).map((job) => {
         const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
         api.customerPhoneMasked = maskPhone(job.customer_phone);
         return api;
@@ -43,8 +45,13 @@ const JobService = {
     }
     const legacyApplication = application ? null : await RegistrationModel.findLatestByUser(user.id);
     if (legacyApplication && legacyApplication.partner_role && legacyApplication.partner_role !== user.role) return [];
-    const activeApplicationRow = application || legacyApplication;
+    let activeApplicationRow = application || legacyApplication;
+    if (activeApplicationRow) {
+      activeApplicationRow = await RegistrationModel.restoreExpiredDisputeSuspension(activeApplicationRow);
+    }
     const activeApplication = activeApplicationRow ? RegistrationModel.toApi(activeApplicationRow) : null;
+    if (activeApplication?.status === 'suspended') return [];
+    if (activeApplication?.reverificationRequired) return [];
     const rawSpecializations = activeApplication?.specializations || {};
     const decodedSpecializations = typeof rawSpecializations === 'string' ? JSON.parse(rawSpecializations) : rawSpecializations;
 
@@ -87,7 +94,9 @@ const JobService = {
         .filter((response) => response.response === 'declined')
         .map((response) => String(response.job_id))
     );
-    const visibleJobs = jobs.filter((job) => !declinedJobIds.has(String(job.id)));
+    const visibleJobs = jobs.filter((job) =>
+      !declinedJobIds.has(String(job.id)) && isWithinServiceArea(user, job),
+    );
 
     const selectedTerms = hasSelection
       ? Object.entries(submittedCategories)
@@ -220,6 +229,9 @@ const JobService = {
       type: photo.photo_type,
       fileName: photo.file_name,
     }));
+    api.quote = isAssigned
+      ? JobQuoteModel.toApi(await JobQuoteModel.findLatestByJob(job.id))
+      : null;
     api.stageHistory = history.map((entry) => ({
       fromStage: entry.from_stage,
       toStage: entry.to_stage,

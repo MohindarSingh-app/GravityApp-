@@ -56,25 +56,8 @@ const EarningsService = {
     return EarningsModel.toApi(row);
   },
 
-  /**
-   * Mark an earning as paid.  Only a pending row can be paid, and the payout
-   * date is stamped automatically.
-   */
-  async markPaid(user, earningId, { bankReference } = {}) {
-    const rows = await EarningsModel.findByPartner(user.id);
-    const row = rows.find((entry) => String(entry.id) === String(earningId));
-    if (!row) throw ApiError.notFound('Earning not found');
-    if (row.status === 'paid') {
-      throw ApiError.conflict('This earning has already been paid');
-    }
-
-    const updated = await EarningsModel.updateById(earningId, {
-      status: 'paid',
-      payoutDate: new Date().toISOString(),
-      bankReference: bankReference || row.bank_reference || '',
-    });
-
-    return EarningsModel.toApi(updated);
+  async markPaid() {
+    throw ApiError.forbidden('Partners cannot mark earnings as paid. Payouts are initiated by Superadmin after a bank transfer.');
   },
 };
 

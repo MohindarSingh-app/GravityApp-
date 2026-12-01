@@ -21,10 +21,11 @@ jest.mock('../../services/api', () => ({
 }));
 
 const AuthProbe = () => {
-  const { login, user } = useAuth();
+  const { login, user, postLoginRoute, clearPostLoginRoute } = useAuth();
   return (
     <>
       <Text>{user?.mobile || 'Signed out'}</Text>
+      <Text>{postLoginRoute?.name || 'No post-login route'}</Text>
       <TouchableOpacity
         accessibilityRole="button"
         onPress={() => login('access-token', {
@@ -35,9 +36,12 @@ const AuthProbe = () => {
           status: 'approved',
           token: 'access-token',
           refreshToken: 'refresh-token',
-        })}
+        }, { name: 'Home' })}
       >
         <Text>Sign in</Text>
+      </TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" onPress={clearPostLoginRoute}>
+        <Text>Clear route</Text>
       </TouchableOpacity>
     </>
   );
@@ -57,5 +61,12 @@ describe('AuthProvider', () => {
 
     expect(apiService.setToken).toHaveBeenCalledWith('access-token');
     expect(screen.getByText('9000000099')).toBeTruthy();
+    expect(screen.getByText('Home')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText('Clear route'));
+    });
+
+    expect(screen.getByText('No post-login route')).toBeTruthy();
   });
 });

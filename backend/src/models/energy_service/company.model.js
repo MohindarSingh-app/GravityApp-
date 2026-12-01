@@ -6,16 +6,16 @@ function db(client) {
 
 const COLUMNS = `
   id, company_name, legal_name, gst_number, industry, city, state, country,
-  pincode, address, status, created_at, updated_at
+  pincode, address, status, approval_status, approval_reason, created_at, updated_at
 `;
 
 async function create(record, client) {
   const result = await db(client).query(
     `INSERT INTO companies (
        company_name, legal_name, gst_number, industry, city, state, country,
-       pincode, address, status, owner_user_id
+       pincode, address, status, approval_status, owner_user_id
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING ${COLUMNS}`,
     [
       record.companyName,
@@ -28,6 +28,7 @@ async function create(record, client) {
       record.pincode || null,
       record.address || null,
       record.status || 'active',
+      record.approvalStatus || 'pending',
       record.ownerUserId || null,
     ],
   );
@@ -53,7 +54,8 @@ async function listByGstNumber(gstNumber, client) {
 async function listByUser(userId, client) {
   const result = await db(client).query(
     `SELECT c.id, c.company_name, c.legal_name, c.gst_number, c.industry, c.city,
-            c.state, c.country, c.pincode, c.address, c.status, c.created_at, c.updated_at
+            c.state, c.country, c.pincode, c.address, c.status, c.approval_status,
+            c.approval_reason, c.created_at, c.updated_at
      FROM companies c
      JOIN company_members cm ON cm.company_id = c.id
      WHERE cm.user_id = $1
@@ -95,10 +97,24 @@ async function update(id, fields, client) {
   return result.rows[0] || null;
 }
 
+async function updateApprovalStatus(id, status, reason, client) {
+  const result = await db(client).query(
+    `UPDATE companies
+     SET approval_status = $2,
+         approval_reason = $3,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING ${COLUMNS}`,
+    [id, status, reason || null],
+  );
+  return result.rows[0] || null;
+}
+
 module.exports = {
   create,
   findById,
   listByGstNumber,
   listByUser,
   update,
+  updateApprovalStatus,
 };

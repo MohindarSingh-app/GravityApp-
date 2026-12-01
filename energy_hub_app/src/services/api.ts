@@ -326,8 +326,18 @@ export class ApiService {
     return response.data;
   }
 
+  async submitEstimate(jobId: number | string, data: { serviceCharge: number; parts: any[] }) {
+    const response = await this.client.post(`/jobs/${jobId}/workflow/estimate`, data);
+    return response.data;
+  }
+
   async savePhotos(jobId: number | string, photos: any[]) {
     const response = await this.client.post(`/jobs/${jobId}/workflow/photos`, { photos });
+    return response.data;
+  }
+
+  async requestCompletionOtp(jobId: number | string) {
+    const response = await this.client.post(`/jobs/${jobId}/workflow/request-signoff-otp`);
     return response.data;
   }
 
@@ -426,6 +436,21 @@ export class ApiService {
 
   async getEarningsSummary() {
     const response = await this.client.get('/marketplace/earnings/summary');
+    return response.data;
+  }
+
+  async listDisputes() {
+    const response = await this.client.get('/marketplace/disputes');
+    return response.data;
+  }
+
+  async raiseDispute(data: {
+    jobId: number | string;
+    category: 'quality' | 'delay' | 'payment' | 'damage' | 'safety' | 'communication' | 'other';
+    description: string;
+    amount?: number;
+  }) {
+    const response = await this.client.post('/marketplace/disputes', data);
     return response.data;
   }
 

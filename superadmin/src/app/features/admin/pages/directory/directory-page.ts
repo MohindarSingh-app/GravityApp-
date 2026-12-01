@@ -1,9 +1,25 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AdminApiService } from '../../../../core/services/admin-api.service';
+import { OperationsService } from '../../../../core/services/operations.service';
 import type { PlatformRegistration } from '../../../../core/models/user.model';
 
 type AppFilter = 'all' | 'energy-hub' | 'service-admin';
+type PartnerRoleFilter = 'all' | 'service' | 'repairing' | 'panelmaker' | 'supplier';
+
+const PARTNER_ROLES: Array<{ id: Exclude<PartnerRoleFilter, 'all'>; title: string; desc: string }> = [
+  { id: 'service', title: 'Service Partners', desc: 'Onsite jobs, workflow and earnings' },
+  { id: 'repairing', title: 'Repairing Partners', desc: 'Workshop repairs and job queue' },
+  { id: 'panelmaker', title: 'Panel Makers', desc: 'Requests and production queue' },
+  { id: 'supplier', title: 'Suppliers', desc: 'Catalog, products and deliveries' },
+];
+
+const PARTNER_FLOWS = [
+  { title: 'Onboarding', steps: 'Mobile → OTP → Profile → Documents → Review' },
+  { title: 'Job lifecycle', steps: 'Incoming → Accepted → Workflow → Success' },
+  { title: 'Delivery', steps: 'Delivery job → Confirmation → Success' },
+  { title: 'Operations', steps: 'Schedule → Earnings → Profile → Specializations' },
+];
 
 @Component({
   selector: 'app-directory-page',
@@ -14,6 +30,7 @@ type AppFilter = 'all' | 'energy-hub' | 'service-admin';
 })
 export class DirectoryPage {
   private readonly api = inject(AdminApiService);
+  readonly operations = inject(OperationsService);
 
   readonly registrations = signal<PlatformRegistration[]>([]);
   readonly activeFilter = signal<AppFilter>('all');
@@ -22,11 +39,27 @@ export class DirectoryPage {
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   readonly pageSize = 24;
+  readonly roleFilter = signal<PartnerRoleFilter>('all');
+  readonly partnerRoles = computed(() => PARTNER_ROLES.map((role) => ({
+    ...role,
+    count: this.operations.partnerRoleCounts().find((item) => item.type === role.id)?.count ?? 0,
+  })));
+  readonly partnerFlows = PARTNER_FLOWS;
+  readonly totalPartners = computed(() =>
+    this.operations.partnerRoleCounts().reduce((total, role) => total + role.count, 0),
+  );
 
   readonly filtered = computed(() => {
     const query = this.search().trim().toLowerCase();
+    const roleFilter = this.roleFilter();
     return this.registrations().filter((registration) => {
       const matchesApp = this.activeFilter() === 'all' || registration.app === this.activeFilter();
+      const registrationRole = registration.role.toLocaleLowerCase();
+      const matchesRole = roleFilter === 'all'
+        || (roleFilter === 'repairing' && registrationRole.includes('repair'))
+        || (roleFilter === 'panelmaker' && registrationRole.includes('panel'))
+        || (roleFilter === 'supplier' && registrationRole.includes('supplier'))
+        || (roleFilter === 'service' && registrationRole.includes('service'));
       const searchable = [
         registration.name,
         registration.email,
@@ -36,7 +69,7 @@ export class DirectoryPage {
         registration.profile.businessName,
         registration.profile.companyName,
       ].filter(Boolean).join(' ').toLowerCase();
-      return matchesApp && (!query || searchable.includes(query));
+      return matchesApp && matchesRole && (!query || searchable.includes(query));
     });
   });
 
@@ -89,6 +122,12 @@ export class DirectoryPage {
     this.page.set(1);
   }
 
+  setRoleFilter(filter: PartnerRoleFilter): void {
+    this.roleFilter.set(this.roleFilter() === filter ? 'all' : filter);
+    this.activeFilter.set(filter === 'all' ? this.activeFilter() : 'energy-hub');
+    this.page.set(1);
+  }
+
   changePage(nextPage: number): void {
     this.page.set(Math.min(Math.max(nextPage, 1), this.pageCount()));
   }
@@ -105,6 +144,7 @@ export class DirectoryPage {
 
   clearFilters(): void {
     this.activeFilter.set('all');
+    this.roleFilter.set('all');
     this.clearSearch();
   }
 

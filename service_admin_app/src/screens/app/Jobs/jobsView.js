@@ -1,11 +1,23 @@
 import { fieldApi } from '../../../api/resources';
 import { jobStatusLabel } from '../Dashboard/dashboardView';
 
-export const ACTIVE_JOB_STATUSES = ['open', 'pending', 'in_progress', 'on_the_way'];
+export const ACTIVE_JOB_STATUSES = [
+  'open',
+  'pending',
+  'searching',
+  'assigned',
+  'scheduled',
+  'in_progress',
+  'on_the_way',
+];
 export const DONE_JOB_STATUSES = ['completed', 'done'];
 
 export function isActiveJob(job) {
   return ACTIVE_JOB_STATUSES.includes(job && job.status);
+}
+
+export function isTrackableJob(job) {
+  return isActiveJob(job) && job.source !== 'quick_service';
 }
 
 export function isDoneJob(job) {
@@ -85,7 +97,7 @@ export function jobTrackMeta(job) {
     etaLabel: job.etaMinutes ? `ETA ~${job.etaMinutes} min` : 'Assignment pending',
     distanceLabel: job.distanceKm ? `${job.distanceKm} km away` : '',
     statusLabel: jobStatusLabel(job.status),
-    live: isActiveJob(job),
+    live: isTrackableJob(job),
   };
 }
 

@@ -8,7 +8,7 @@ import { apiService } from '../../services/api';
 import { theme } from '../../components/theme';
 import { AuthHero } from '../../components/AuthHero';
 import { AppButton } from '../../components/AppButton';
-import { PhoneNumberInput } from '../../components/PhoneNumberInput';
+import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
 
@@ -35,8 +35,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
   const { login } = useAuth();
 
   const handleSendOtp = async () => {
-    if (!mobile || mobile.length < 10) {
-      setError('Please enter a valid mobile number');
+    const normalizedMobile = normalizeIndianMobileInput(mobile);
+    if (!isValidIndianMobile(normalizedMobile)) {
+      setError('Enter a valid Indian mobile number: 10 digits starting with 6–9.');
       return;
     }
 
@@ -45,10 +46,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     setErrorMessage(null);
 
     try {
-      const response = await apiService.loginRequestOtp(mobile);
+      const response = await apiService.loginRequestOtp(normalizedMobile);
       if (response.success) {
         navigation.navigate('Otp', {
-          mobile,
+          mobile: normalizedMobile,
           purpose: 'login',
           ...(__DEV__ && response.data?.devOtp ? { devOtp: response.data.devOtp } : {}),
         });

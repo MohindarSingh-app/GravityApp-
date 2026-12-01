@@ -20,6 +20,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import Config from 'react-native-config';
 import { getErrorMessage } from '../../../utils/errors';
+import { normalizePhone } from '../../../utils/phone';
 
 const CALL_NUMBER = supportPhoneFromEnv();
 const WHATSAPP_NUMBER = String(Config.EXPO_PUBLIC_SUPPORT_WHATSAPP || CALL_NUMBER)
@@ -135,10 +136,11 @@ export function TalkToExpertScreen() {
 
   async function submitCallback() {
     if (sending) return;
-    const phone = callbackPhone.trim().replace(/[^\d+]/g, '');
-    const phoneDigits = phone.replace(/\D/g, '').length;
-    if (phoneDigits < 10 || phoneDigits > 15) {
-      setError('Enter a valid phone number with 10 to 15 digits.');
+    let phone;
+    try {
+      phone = normalizePhone(callbackPhone);
+    } catch {
+      setError('Enter a valid mobile number.');
       return;
     }
     if (!callbackTopic) {

@@ -1,58 +1,146 @@
-<section class="page-head">
-  <div>
-    <h1>Finance & Payouts</h1>
-    <p>Revenue overview & partner payout processing.</p>
-  </div>
-</section>
+<main class="finance-page">
+  <section class="page-head finance-heading">
+    <div>
+      <h1>Finance &amp; Payouts</h1>
+      <p>Partner earnings, settlement queue, dispute holds and payout aging.</p>
+    </div>
+    <div class="finance-heading-actions">
+      <a class="secondary-button" routerLink="/disputes">Review dispute holds <span class="hold-count">{{ heldAmount() ? heldAmount().toLocaleString('en-IN') : 0 }}</span></a>
+      <button type="button" class="toggle-button" [class.active]="includeDemo()" (click)="setIncludeDemo(!includeDemo())">
+        {{ includeDemo() ? 'Demo included' : 'Demo excluded' }}
+      </button>
+    </div>
+  </section>
 
-<div class="stat-row">
-  <div class="stat-card">
-    <div class="stat-num">₹{{ ops.monthRevenue().toLocaleString('en-IN') }}</div>
-    <div class="stat-lbl">Recorded earnings this month</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-num">{{ ops.pendingPayouts().length }}</div>
-    <div class="stat-lbl">Partner earnings pending</div>
-  </div>
-  <div class="stat-card alert">
-    <div class="stat-num">₹{{ ops.pendingPayoutTotal().toLocaleString('en-IN') }}</div>
-    <div class="stat-lbl">Pending Payout Amount</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-num">{{ ops.payouts().filter(p => p.status === 'paid').length }}</div>
-    <div class="stat-lbl">Earnings marked paid</div>
-  </div>
-</div>
+  @if (ops.loadErrors()['finance']) {
+    <p class="finance-alert" role="alert">{{ ops.loadErrors()['finance'] }}</p>
+  }
 
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Partner earnings</div>
-  </div>
-  <div class="panel-body empty-state">Read-only database records. Payout status changes are not connected to a backend workflow.</div>
-  <div class="tbl-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Earning record</th>
-          <th>Partner</th>
-          <th>Period</th>
-          <th>Jobs</th>
-          <th>Amount</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (p of ops.payouts(); track p.id) {
-        <tr>
-          <td><strong>{{ p.id }}</strong></td>
-          <td>{{ p.partner }}</td>
-          <td>{{ p.period }}</td>
-          <td>{{ p.jobs }}</td>
-          <td>₹{{ p.amount.toLocaleString('en-IN') }}</td>
-          <td><span class="status-pill" [class]="p.status === 'paid' ? 'ok' : 'warn'">{{ p.status }}</span></td>
-        </tr>
+  <section class="finance-kpis" aria-label="Finance summary">
+    <article class="finance-kpi"><span class="kpi-symbol">TOTAL</span><div><strong>₹{{ totalEarned().toLocaleString('en-IN') }}</strong><span>Total earned</span></div></article>
+    <article class="finance-kpi"><span class="kpi-symbol paid">PAID</span><div><strong>₹{{ paidAmount().toLocaleString('en-IN') }}</strong><span>Paid out</span></div></article>
+    <article class="finance-kpi"><span class="kpi-symbol pending">QUEUE</span><div><strong>₹{{ pendingAmount().toLocaleString('en-IN') }}</strong><span>Pending settlement</span></div></article>
+    <article class="finance-kpi"><span class="kpi-symbol held">HOLD</span><div><strong>₹{{ heldAmount().toLocaleString('en-IN') }}</strong><span>Dispute hold</span></div></article>
+  </section>
+
+  <section class="finance-bento" aria-label="Financial settlement visual overview">
+    <article class="panel settlement-hero">
+      <header class="panel-head">
+        <div><span class="panel-title">Payout settlement flow</span><p>DB earnings split by settlement state</p></div>
+      </header>
+      <div class="sankey-body">
+        <button type="button" class="sankey-source" [class.active]="statusFilter() === 'all'" (click)="setStatus('all')">
+          <span>Total earned</span><strong>₹{{ totalEarned().toLocaleString('en-IN') }}</strong><small>{{ visiblePayouts().length }} records</small>
+        </button>
+        <div class="sankey-streams" aria-label="Settlement branches">
+          <button type="button" class="sankey-flow paid" [class.active]="statusFilter() === 'paid'" (click)="setStatus('paid')">
+            <i [style.width.%]="sankey().paid"></i><span>Paid out</span><strong>₹{{ paidAmount().toLocaleString('en-IN') }}</strong>
+          </button>
+          <button type="button" class="sankey-flow pending" [class.active]="statusFilter() === 'pending'" (click)="setStatus('pending')">
+            <i [style.width.%]="sankey().pending"></i><span>Pending queue</span><strong>₹{{ pendingAmount().toLocaleString('en-IN') }}</strong>
+          </button>
+          <button type="button" class="sankey-flow held" [class.active]="statusFilter() === 'held'" (click)="setStatus('held')">
+            <i [style.width.%]="sankey().held"></i><span>Dispute hold</span><strong>₹{{ heldAmount().toLocaleString('en-IN') }}</strong>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="panel role-medium">
+      <header class="panel-head">
+        <div><span class="panel-title">Role × period settlement</span><p>Paid and pending liability by partner role</p></div>
+      </header>
+      <div class="role-matrix">
+        <span></span><span>Paid</span><span>Pending</span>
+        @for (row of roleRows(); track row.role) {
+          <button type="button" [class.active]="roleFilter() === row.role" (click)="setRole(row.role)">
+            <span>{{ row.role }}</span>
+            <strong [class.paid-value]="row.paid">₹{{ row.paid.toLocaleString('en-IN') }}</strong>
+            <strong [class.pending-value]="row.pending">₹{{ row.pending.toLocaleString('en-IN') }}</strong>
+          </button>
         }
-      </tbody>
-    </table>
-  </div>
-</div>
+      </div>
+    </article>
+
+    <article class="panel aging-compact">
+      <header class="panel-head"><div><span class="panel-title">Aging SLA ladder</span><p>Pending payout queue</p></div></header>
+      <div class="aging-ladder">
+        @for (bucket of aging(); track bucket.label) {
+          <button type="button" (click)="setStatus('pending')">
+            <span>{{ bucket.label }}</span>
+            <div><i [style.width.%]="bucket.amount / agingMax() * 100"></i></div>
+            <strong>₹{{ bucket.amount.toLocaleString('en-IN') }}</strong>
+          </button>
+        }
+      </div>
+    </article>
+
+    <article class="panel velocity-compact">
+      <header class="panel-head"><div><span class="panel-title">Earned vs settled</span><p>Six-month payout velocity</p></div></header>
+      <div class="velocity-chart">
+        <svg viewBox="0 0 240 100" role="img" aria-label="Monthly earnings and settlements">
+          @for (point of velocity().earned; track $index) {
+            <circle class="earned-dot" [attr.cx]="point.x" [attr.cy]="point.y" r="2.2"></circle>
+          }
+          @for (point of velocity().settled; track $index) {
+            <circle class="settled-dot" [attr.cx]="point.x" [attr.cy]="point.y" r="2.2"></circle>
+          }
+          <path class="earned-line" [attr.d]="velocity().earnedLine"></path>
+          <path class="settled-line" [attr.d]="velocity().settledLine"></path>
+        </svg>
+        <div class="velocity-legend"><span><i class="earned-key"></i>Earned</span><span><i class="settled-key"></i>Settled</span></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="finance-workspace" aria-label="Payout ledger">
+    <article class="panel payout-ledger">
+      <div class="ledger-toolbar">
+        <input class="search-input" type="search" placeholder="Search earning or partner" [ngModel]="search()" (ngModelChange)="setSearch($event)" />
+        <div class="quick-filters" aria-label="Payout filters">
+          <button type="button" [class.active]="statusFilter() === 'paid'" (click)="setStatus('paid')">Paid</button>
+          <button type="button" [class.active]="statusFilter() === 'pending'" (click)="setStatus('pending')">Pending</button>
+          <button type="button" [class.active]="statusFilter() === 'held'" (click)="setStatus('held')">Dispute hold</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="payout-table">
+          <thead><tr><th>Earning record</th><th>Partner</th><th>Role</th><th>Period</th><th>Age</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            @for (payout of pagedPayouts(); track payout.id) {
+              <tr>
+                <td><strong>{{ payout.id }}</strong>@if (payout.isDemo) {<span class="demo-tag">DEMO</span>}</td>
+                <td>{{ payout.partner }}</td>
+                <td><span class="role-tag">{{ payoutRole(payout) }}</span></td>
+                <td>{{ payout.period }}</td>
+                <td>{{ payout.ageDays ?? 0 }}d</td>
+                <td><strong>₹{{ payout.amount.toLocaleString('en-IN') }}</strong></td>
+                <td><span class="status-pill" [class.paid]="payout.status === 'paid'" [class.held]="payout.disputeHold" [class.pending]="payout.status === 'pending' && !payout.disputeHold">{{ payout.disputeHold ? 'Dispute hold' : payout.status }}</span></td>
+                <td>
+                  @if (payout.disputeHold) {
+                    <a class="table-action" routerLink="/disputes">Review hold</a>
+                  } @else if (payout.status === 'pending') {
+                    <button type="button" class="table-action" (click)="actionMessage.set('Settlement workflow is not connected to a payout provider.')">Settle</button>
+                  } @else {
+                    <span class="table-action-muted">Settled</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="8" class="table-empty">No payout records match the active filters.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ pageRange() }} of {{ filteredPayouts().length }} records</span>
+        <div>
+          <button type="button" class="secondary-button" [disabled]="pageIndex() === 0" (click)="previousPage()">Previous</button>
+          <span>Page {{ pageIndex() + 1 }} / {{ totalPages() }}</span>
+          <button type="button" class="secondary-button" [disabled]="pageIndex() + 1 >= totalPages()" (click)="nextPage()">Next</button>
+        </div>
+      </footer>
+      @if (actionMessage()) { <p class="action-message">{{ actionMessage() }}</p> }
+    </article>
+  </section>
+</main>

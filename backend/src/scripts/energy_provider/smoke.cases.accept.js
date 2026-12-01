@@ -14,6 +14,7 @@ const {
 
 const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
+const { NotificationModel } = require('../../models/energy_provider/MarketplaceModels');
 const JobService = require('../../services/energy_provider/jobService');
 
 module.exports = async function acceptanceCases() {
@@ -30,6 +31,19 @@ module.exports = async function acceptanceCases() {
   });
 
   const job = await makeJob({ referenceId: 'EC-IND-0001', targetRole: 'service_partner' });
+  const offerWrites = await Promise.all([
+    NotificationModel.createJobOfferIfMissing({
+      partnerId: partnerA.id,
+      jobId: job.id,
+      title: 'New service job available',
+    }),
+    NotificationModel.createJobOfferIfMissing({
+      partnerId: partnerA.id,
+      jobId: job.id,
+      title: 'New service job available',
+    }),
+  ]);
+  check('parallel offer writes persist one offer only', offerWrites.filter(Boolean).length === 1);
 
   const openJobs = await JobService.listOpenJobs(partnerA);
   check('open job is listed for the marketplace', openJobs.length === 1);
@@ -40,6 +54,7 @@ module.exports = async function acceptanceCases() {
     'job is assigned to the partner',
     String(accepted.assignedPartnerId) === String(partnerA.id)
   );
+  check('job assignment time is persisted', Boolean((await JobModel.findById(job.id)).assigned_at));
 
   const busyA = await UserModel.findById(partnerA.id);
   check('accepting marks the partner busy', busyA.is_busy === 1);
@@ -175,7 +190,7 @@ module.exports = async function acceptanceCases() {
     'completion requires the full checklist',
     () =>
       JobService.completeJob(partnerA, job.id, {
-        customerOtp: '1234',
+        customerOtp: '482193',
         checklist: [{ id: 'work_completed', checked: true }],
       }),
     400
@@ -191,8 +206,28 @@ module.exports = async function acceptanceCases() {
     400
   );
 
+  await expectError(
+    'completion rejects a customer OTP that does not match the stored sign-off code',
+    () =>
+      JobService.completeJob(partnerA, job.id, {
+        customerOtp: '123456',
+        checklist: fullChecklist,
+      }),
+    400
+  );
+  await expectError(
+    'completion rejects a client-supplied parts total',
+    () =>
+      JobService.completeJob(partnerA, job.id, {
+        customerOtp: '482193',
+        checklist: fullChecklist,
+        partsTotal: 0,
+      }),
+    400
+  );
+
   const completion = await JobService.completeJob(partnerA, job.id, {
-    customerOtp: '4821',
+    customerOtp: '482193',
     checklist: fullChecklist,
   });
   check('job completes', completion.status === 'completed');
@@ -212,7 +247,7 @@ module.exports = async function acceptanceCases() {
     'a completed job cannot be completed again',
     () =>
       JobService.completeJob(partnerA, job.id, {
-        customerOtp: '4821',
+        customerOtp: '482193',
         checklist: fullChecklist,
       }),
     409

@@ -1,61 +1,472 @@
-<section class="page-head">
-  <div>
-    <h1>Inventory</h1>
-    <p>Spares & components stock across suppliers.</p>
-  </div>
-</section>
+<main class="inventory-page">
+  <header class="page-head inventory-heading">
+    <div>
+      <span class="inventory-eyebrow">OPERATIONS · MATERIALS CONTROL</span>
+      <h1>Inventory</h1>
+      <p>Stock, reservations, supplier records and movement history from the inventory database.</p>
+    </div>
+    <div class="inventory-toolbar">
+      @if (auth.canAccess('inventory', 'create')) {
+        <button class="inventory-button inventory-button-secondary icon-only-button" type="button"
+          (click)="modal.set('supplier')" aria-label="Add supplier" title="Add supplier">
+          <span class="menu-icon button-icon" data-icon="users" aria-hidden="true"></span>
+        </button>
+        <button class="inventory-button inventory-button-secondary icon-only-button" type="button"
+          (click)="modal.set('location')" aria-label="Add warehouse location" title="Add warehouse location">
+          <span class="menu-icon button-icon" data-icon="building" aria-hidden="true"></span>
+        </button>
+        <label class="inventory-button inventory-button-secondary inventory-import-button">
+          Import CSV
+          <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" [disabled]="busy()" />
+        </label>
+        <button class="inventory-button inventory-button-primary icon-only-button" type="button"
+          (click)="openNewItem()" aria-label="Add inventory item" title="Add inventory item">
+          <span class="menu-icon button-icon" data-icon="box" aria-hidden="true"></span>
+        </button>
+      }
+    </div>
+  </header>
 
-<div class="stat-row">
-  <div class="stat-card">
-    <div class="stat-num">{{ ops.inventory.length }}</div>
-    <div class="stat-lbl">Total SKUs</div>
-  </div>
-  <div class="stat-card low-stock-card">
-    <div class="stat-num">{{ ops.lowStockItems().length }}</div>
-    <div class="stat-lbl">Low Stock</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-num">{{ ops.inventory.reduce((n, i) => n + i.stock, 0) }}</div>
-    <div class="stat-lbl">Units In Stock</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-num">{{ ops.inventorySuppliers() }}</div>
-    <div class="stat-lbl">Suppliers</div>
-  </div>
-</div>
+  @if (ops.loadErrors()['inventory']) {
+    <div class="inventory-alert" role="alert">{{ ops.loadErrors()['inventory'] }}</div>
+  }
+  @if (actionError()) {
+    <div class="inventory-alert" role="alert">{{ actionError() }}</div>
+  }
+  @if (actionMessage()) {
+    <div class="inventory-success" role="status">{{ actionMessage() }}</div>
+  }
 
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Stock Register</div>
-  </div>
-  <div class="tbl-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>SKU</th>
-          <th>Item</th>
-          <th>Category</th>
-          <th>Stock</th>
-          <th>Low At</th>
-          <th>Supplier</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (item of ops.inventory; track item.sku) {
-        <tr>
-          <td><strong>{{ item.sku }}</strong></td>
-          <td>{{ item.name }}</td>
-          <td>{{ item.category }}</td>
-          <td>{{ item.stock }}</td>
-          <td>{{ item.low }}</td>
-          <td>{{ item.supplier }}</td>
-          <td><span class="status-pill" [class]="stockClass(item)">{{ item.stock <= item.low ? 'Low stock' : 'OK'
-                }}</span>
-          </td>
-        </tr>
+  <section class="inventory-kpis" aria-label="Inventory summary">
+    <article class="inventory-kpi">
+      <span class="inventory-kpi-icon">SKU</span>
+      <div><strong>{{ ops.inventory.length }}</strong><span>Active SKUs</span></div>
+      <small>{{ ops.inventoryDashboard()?.sourceStatus === 'connected' ? 'Database connected' : 'Waiting for data' }}</small>
+    </article>
+    <article class="inventory-kpi inventory-kpi-warning">
+      <span class="inventory-kpi-icon">!</span>
+      <div><strong>{{ reorderItems().length }}</strong><span>At / below reorder level</span></div>
+      <small>{{ criticalItems().length }} currently unavailable</small>
+    </article>
+    <article class="inventory-kpi">
+      <span class="inventory-kpi-icon">Σ</span>
+      <div><strong>{{ totalUnits() | number }}</strong><span>Physical units</span></div>
+      <small>{{ reservedUnits() | number }} reserved across jobs and projects</small>
+    </article>
+    <article class="inventory-kpi">
+      <span class="inventory-kpi-icon">₹</span>
+      <div><strong>{{ formatCurrency(inventoryValue()) }}</strong><span>Warehouse valuation</span></div>
+      <small>{{ ops.inventoryDashboard()?.canViewCosts ? 'Based on purchase cost × units on hand' : 'Cost visibility is restricted for this role' }}</small>
+    </article>
+  </section>
+
+  <section class="inventory-analytics" aria-label="Inventory analytics">
+    <article class="panel inventory-chart-card">
+      <header><div><span class="inventory-chart-kicker">VALUE & HEALTH</span><h2>ABC stock mix</h2></div></header>
+      @if (ops.inventory.length) {
+        <app-admin-chart type="doughnut" [compact]="true" [labels]="analytics().abc.labels"
+          [datasets]="analytics().abc.datasets" label="Inventory stock mix by ABC class" />
+      } @else {
+        <p class="inventory-chart-empty">Add inventory records to see the class mix.</p>
+      }
+    </article>
+    <article class="panel inventory-chart-card">
+      <header><div><span class="inventory-chart-kicker">OEM / MAKE</span><h2>Units by manufacturer</h2></div></header>
+      @if (ops.inventory.length) {
+        <app-admin-chart type="bar" [compact]="true" [labels]="analytics().oem.labels"
+          [datasets]="analytics().oem.datasets" label="Stock by equipment manufacturer" />
+      } @else {
+        <p class="inventory-chart-empty">Manufacturer analytics appear when items are recorded.</p>
+      }
+    </article>
+    <article class="panel inventory-chart-card">
+      <header><div><span class="inventory-chart-kicker">LINKED MODULES</span><h2>Consumption flow</h2></div></header>
+      @if (ops.inventoryDashboard()?.movements?.length) {
+        <app-admin-chart type="bar" [compact]="true" [labels]="analytics().usage.labels"
+          [datasets]="analytics().usage.datasets" label="Inventory issues grouped by module" />
+      } @else {
+        <p class="inventory-chart-empty">Recorded stock issues will appear by linked module.</p>
+      }
+    </article>
+    <article class="panel inventory-chart-card">
+      <header><div><span class="inventory-chart-kicker">30-DAY FORECAST</span><h2>Projected stock burn-down</h2></div></header>
+      @if (ops.inventory.length) {
+        <app-admin-chart type="line" [compact]="true" [labels]="analytics().forecast.labels"
+          [datasets]="analytics().forecast.datasets" label="Projected inventory for the next 30 days" />
+      } @else {
+        <p class="inventory-chart-empty">Add stock records to calculate a forward forecast.</p>
+      }
+    </article>
+    <article class="panel inventory-chart-card">
+      <header><div><span class="inventory-chart-kicker">CAPITAL & AGING</span><h2>Stock age profile</h2></div></header>
+      @if (ops.inventory.length) {
+        <app-admin-chart type="doughnut" [compact]="true" [labels]="analytics().aging.labels"
+          [datasets]="analytics().aging.datasets" label="Inventory stock age profile" />
+      } @else {
+        <p class="inventory-chart-empty">Aging buckets appear when stock is recorded.</p>
+      }
+    </article>
+    <article class="panel inventory-chart-card">
+      <header><div><span class="inventory-chart-kicker">INWARD / OUTWARD</span><h2>Weekly stock flow</h2></div></header>
+      @if (ops.inventoryDashboard()?.movements?.length) {
+        <app-admin-chart type="bar" [compact]="true" [labels]="analytics().weekly.labels"
+          [datasets]="analytics().weekly.datasets" label="Weekly inventory receipts and issues" />
+      } @else {
+        <p class="inventory-chart-empty">Receipts and issues appear after the first stock movement.</p>
+      }
+    </article>
+  </section>
+
+  <section class="panel inventory-register">
+    <div class="inventory-register-heading">
+      <div>
+        <span class="inventory-chart-kicker">LIVE STOCK REGISTER</span>
+        <h2>Materials ledger</h2>
+        <p>On-hand and reserved quantities change only through recorded stock movements.</p>
+      </div>
+      <div class="inventory-view-switcher" role="tablist" aria-label="Inventory views">
+        <button type="button" role="tab" [attr.aria-selected]="view() === 'visual'" [class.active]="view() === 'visual'"
+          (click)="view.set('visual')">Visual cards</button>
+        <button type="button" role="tab" [attr.aria-selected]="view() === 'matrix'" [class.active]="view() === 'matrix'"
+          (click)="view.set('matrix')">Matrix table</button>
+        <button type="button" role="tab" [attr.aria-selected]="view() === 'reorder'" [class.active]="view() === 'reorder'"
+          (click)="view.set('reorder')">Reorder board</button>
+      </div>
+    </div>
+
+    <div class="inventory-filters">
+      <label class="inventory-search">
+        <span class="sr-only">Search inventory</span>
+        <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)"
+          placeholder="Search SKU, item, OEM, supplier or location" />
+      </label>
+      <label class="inventory-filter">
+        <span>Stock state</span>
+        <select [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+          <option value="all">All stock</option>
+          <option value="critical">No available units</option>
+          <option value="reorder">At / below reorder</option>
+          <option value="healthy">Healthy</option>
+        </select>
+      </label>
+      <span class="inventory-result-count">{{ visibleItems().length }} of {{ ops.inventory.length }} SKUs</span>
+    </div>
+
+    @if (ops.sourceStatus('inventory') === 'loading' && !ops.inventoryDashboard()) {
+      <div class="inventory-empty">Loading inventory records…</div>
+    } @else if (!ops.inventory.length) {
+      <div class="inventory-empty">
+        <strong>No inventory records yet</strong>
+        <span>Register an item, import a CSV, and use stock movements to maintain the live balance.</span>
+      </div>
+    } @else if (!visibleItems().length) {
+      <div class="inventory-empty">No inventory records match the selected search and stock state.</div>
+    } @else if (view() === 'visual') {
+      <div class="inventory-item-grid">
+        @for (item of visibleItems(); track item.id) {
+          <article class="inventory-item-card">
+            <header>
+              <span class="inventory-item-class" [attr.data-class]="item.abcClass">Class {{ item.abcClass }}</span>
+              <span class="status-pill" [class]="stockClass(item)">
+                {{ item.availableToIssue <= 0 ? 'Unavailable' : item.availableToIssue <= item.minReorderLevel ? 'Reorder' : 'Healthy' }}
+              </span>
+            </header>
+            <strong class="inventory-item-name">{{ item.name }}</strong>
+            <span class="inventory-item-sku">{{ item.skuCode }}@if (item.oemMake) { · {{ item.oemMake }}}</span>
+            <div class="inventory-quantity-row">
+              <div><strong>{{ item.availableToIssue }}</strong><span>Available</span></div>
+              <div><strong>{{ item.quantityReserved }}</strong><span>Reserved</span></div>
+              <div><strong>{{ item.quantityAvailable }}</strong><span>On hand</span></div>
+            </div>
+            <div class="inventory-item-meta">
+              <span>{{ item.category }}</span>
+              <span>{{ item.locationName || item.rackBinLoc || 'Location not set' }}</span>
+              <span>{{ item.supplier || 'Supplier not set' }}</span>
+            </div>
+            <footer>
+              @if (auth.canAccess('inventory', 'edit')) {
+                <button class="icon-only-button" type="button" (click)="openMovement(item, 'GRN_IN')"
+                  [attr.aria-label]="'Receive stock for ' + item.name" [title]="'Receive stock for ' + item.name">
+                  <span class="menu-icon button-icon" data-icon="arrow-down" aria-hidden="true"></span>
+                </button>
+                <button class="icon-only-button" type="button" (click)="openMovement(item, 'PRJ_HOLD')"
+                  [attr.aria-label]="'Reserve stock for ' + item.name" [title]="'Reserve stock for ' + item.name">
+                  <span class="menu-icon button-icon" data-icon="lock" aria-hidden="true"></span>
+                </button>
+                <button class="icon-only-button" type="button" (click)="editItem(item)"
+                  [attr.aria-label]="'Edit ' + item.name" [title]="'Edit ' + item.name">
+                  <span class="menu-icon button-icon" data-icon="edit" aria-hidden="true"></span>
+                </button>
+              }
+              @if (auth.canAccess('inventory', 'delete')) {
+                <button class="inventory-action-danger icon-only-button" type="button" (click)="archiveItem(item)"
+                  [attr.aria-label]="'Archive ' + item.name" [title]="'Archive ' + item.name">
+                  <span class="menu-icon button-icon" data-icon="archive" aria-hidden="true"></span>
+                </button>
+              }
+            </footer>
+          </article>
         }
-      </tbody>
-    </table>
+      </div>
+    } @else if (view() === 'matrix') {
+      <div class="inventory-table-scroll">
+        <table class="inventory-table">
+          <thead>
+            <tr>
+              <th>SKU / Item</th><th>OEM / Category</th><th>ABC</th><th>On hand</th>
+              <th>Reserved</th><th>Available</th><th>Reorder at</th>
+              @if (ops.inventoryDashboard()?.canViewCosts) { <th>Purchase cost</th><th>Value</th> }
+              <th>Supplier / location</th><th>State</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of visibleItems(); track item.id) {
+              <tr>
+                <td><strong>{{ item.skuCode }}</strong><small>{{ item.name }}</small></td>
+                <td>{{ item.oemMake || '—' }}<small>{{ item.category }}</small></td>
+                <td><span class="inventory-item-class" [attr.data-class]="item.abcClass">{{ item.abcClass }}</span></td>
+                <td>{{ item.quantityAvailable }}</td>
+                <td>{{ item.quantityReserved }}</td>
+                <td><strong>{{ item.availableToIssue }}</strong></td>
+                <td>{{ item.minReorderLevel }}</td>
+                @if (ops.inventoryDashboard()?.canViewCosts) {
+                  <td>{{ formatCurrency(item.purchaseCost) }}</td>
+                  <td>{{ formatCurrency((item.purchaseCost ?? 0) * item.quantityAvailable) }}</td>
+                }
+                <td>{{ item.supplier || '—' }}<small>{{ item.locationName || item.rackBinLoc || '—' }}</small></td>
+                <td><span class="status-pill" [class]="stockClass(item)">
+                  {{ item.availableToIssue <= 0 ? 'Unavailable' : item.availableToIssue <= item.minReorderLevel ? 'Reorder' : 'Healthy' }}
+                </span></td>
+                <td class="inventory-row-actions">
+                  @if (auth.canAccess('inventory', 'edit')) {
+                    <button class="icon-only-button" type="button" (click)="openMovement(item, 'GRN_IN')"
+                      [attr.aria-label]="'Receive stock for ' + item.name" [title]="'Receive stock for ' + item.name">
+                      <span class="menu-icon button-icon" data-icon="arrow-down" aria-hidden="true"></span>
+                    </button>
+                    <button class="icon-only-button" type="button" (click)="openMovement(item, 'JOB_OUT')"
+                      [attr.aria-label]="'Issue stock for ' + item.name" [title]="'Issue stock for ' + item.name">
+                      <span class="menu-icon button-icon" data-icon="arrow-up" aria-hidden="true"></span>
+                    </button>
+                    <button class="icon-only-button" type="button" (click)="editItem(item)"
+                      [attr.aria-label]="'Edit ' + item.name" [title]="'Edit ' + item.name">
+                      <span class="menu-icon button-icon" data-icon="edit" aria-hidden="true"></span>
+                    </button>
+                  }
+                  @if (auth.canAccess('inventory', 'delete')) {
+                    <button class="inventory-action-danger icon-only-button" type="button" (click)="archiveItem(item)"
+                      [attr.aria-label]="'Archive ' + item.name" [title]="'Archive ' + item.name">
+                      <span class="menu-icon button-icon" data-icon="archive" aria-hidden="true"></span>
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="inventory-kanban">
+        <section>
+          <header><span class="inventory-kanban-dot healthy"></span><h3>Healthy</h3><span>{{ healthyItems().length }}</span></header>
+          @for (item of healthyItems(); track item.id) {
+            <article><strong>{{ item.name }}</strong><small>{{ item.skuCode }} · {{ item.availableToIssue }} available</small></article>
+          } @empty { <p>No healthy stock records.</p> }
+        </section>
+        <section>
+          <header><span class="inventory-kanban-dot reorder"></span><h3>Reorder needed</h3><span>{{ needsOrderItems().length }}</span></header>
+          @for (item of needsOrderItems(); track item.id) {
+            <article>
+              <strong>{{ item.name }}</strong><small>{{ item.skuCode }} · {{ item.availableToIssue }} available</small>
+              @if (auth.canAccess('inventory', 'create')) {
+                <button class="icon-only-button" type="button" (click)="openMovement(item, 'PO_ORDERED')"
+                  [attr.aria-label]="'Mark purchase order as ordered for ' + item.name"
+                  [title]="'Mark purchase order as ordered for ' + item.name">
+                  <span class="menu-icon button-icon" data-icon="clipboard-check" aria-hidden="true"></span>
+                </button>
+              }
+            </article>
+          } @empty { <p>No items awaiting purchase.</p> }
+        </section>
+        <section>
+          <header><span class="inventory-kanban-dot ordered"></span><h3>PO ordered</h3><span>{{ orderedItems().length }}</span></header>
+          @for (item of orderedItems(); track item.id) {
+            <article><strong>{{ item.name }}</strong><small>{{ item.skuCode }} · {{ item.availableToIssue }} available</small></article>
+          } @empty { <p>No open purchase orders recorded.</p> }
+        </section>
+      </div>
+    }
+  </section>
+
+  <section class="panel inventory-movement-ledger">
+    <header class="inventory-ledger-heading">
+      <div><span class="inventory-chart-kicker">AUDIT TRAIL</span><h2>Recent stock movements</h2></div>
+      <span>{{ ops.inventoryDashboard()?.movements?.length ?? 0 }} recent records</span>
+    </header>
+    @if (ops.inventoryDashboard()?.movements?.length) {
+      <div class="inventory-table-scroll">
+        <table class="inventory-table inventory-movement-table">
+          <thead><tr><th>When</th><th>Type</th><th>Item</th><th>Quantity change</th><th>Balance</th><th>Reference</th><th>Reason / actor</th></tr></thead>
+          <tbody>
+            @for (movement of ops.inventoryDashboard()?.movements ?? []; track movement.id) {
+              <tr>
+                <td>{{ movement.createdAt | date:'medium' }}</td>
+                <td><span class="movement-type">{{ movement.transactionType }}</span></td>
+                <td><strong>{{ movement.skuCode }}</strong><small>{{ movement.itemName }}</small></td>
+                <td>{{ movement.quantityDelta > 0 ? '+' : '' }}{{ movement.quantityDelta }}
+                  @if (movement.reservedDelta) { <small>Reserved {{ movement.reservedDelta > 0 ? '+' : '' }}{{ movement.reservedDelta }}</small> }
+                </td>
+                <td>{{ movement.balanceAfter }} on hand · {{ movement.reservedAfter }} reserved</td>
+                <td>{{ movement.referenceId || '—' }}</td>
+                <td>{{ movement.reason || '—' }}<small>{{ movement.actorEmail || 'System' }}</small></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="inventory-ledger-empty">Stock receipts, issues, reservations and adjustments will be recorded here.</p>
+    }
+  </section>
+</main>
+
+@if (modal()) {
+  <div class="inventory-modal-backdrop" (click)="closeModal()">
+    <section class="inventory-modal" role="dialog" aria-modal="true"
+      [attr.aria-label]="modal() === 'item' ? (editingItemId() ? 'Edit inventory item' : 'Add inventory item') : modal() === 'movement' ? 'Record stock movement' : modal() === 'supplier' ? 'Add supplier' : 'Add warehouse location'"
+      (click)="$event.stopPropagation()">
+      <header class="inventory-modal-heading">
+        <div>
+          <span class="inventory-chart-kicker">INVENTORY DATABASE</span>
+          <h2>
+            @if (modal() === 'item') { {{ editingItemId() ? 'Edit item details' : 'Register stock item' }} }
+            @else if (modal() === 'movement') { Record stock movement }
+            @else if (modal() === 'supplier') { Add supplier / vendor }
+            @else { Add warehouse location }
+          </h2>
+        </div>
+        <button type="button" aria-label="Close dialog" (click)="closeModal()">×</button>
+      </header>
+      @if (actionError()) { <div class="inventory-alert" role="alert">{{ actionError() }}</div> }
+
+      @if (modal() === 'item') {
+        <form class="inventory-form" (ngSubmit)="saveItem()">
+          <label>SKU code<input name="skuCode" [(ngModel)]="itemDraft.skuCode" maxlength="80" required /></label>
+          <label>Item name<input name="itemName" [(ngModel)]="itemDraft.itemName" maxlength="180" required /></label>
+          <label>Category<input name="category" [(ngModel)]="itemDraft.category" maxlength="120" required /></label>
+          <label>OEM / make<input name="oemMake" [(ngModel)]="itemDraft.oemMake" maxlength="120" /></label>
+          <label>ABC class
+            <select name="abcClass" [(ngModel)]="itemDraft.abcClass">
+              <option value="A">A · high value</option><option value="B">B · medium value</option><option value="C">C · standard</option>
+            </select>
+          </label>
+          <label>Barcode / QR value<input name="barcodeQr" [(ngModel)]="itemDraft.barcodeQr" maxlength="240" /></label>
+          <label>HSN code<input name="hsnCode" [(ngModel)]="itemDraft.hsnCode" maxlength="16" /></label>
+          <label>GST %<input name="gstPct" type="number" min="0" max="100" step="0.01" [(ngModel)]="itemDraft.gstPct" /></label>
+          <label>Minimum reorder level<input name="minReorderLevel" type="number" min="0" step="1" [(ngModel)]="itemDraft.minReorderLevel" required /></label>
+          @if (!editingItemId()) {
+            <label>Opening units<input name="quantityAvailable" type="number" min="0" step="1" [(ngModel)]="itemDraft.quantityAvailable" /></label>
+          } @else {
+            <p class="inventory-form-note">Use a stock movement to change quantities; this keeps the ledger auditable.</p>
+          }
+          @if (ops.inventoryDashboard()?.canViewCosts) {
+            <label>Purchase cost<input name="purchaseCost" type="number" min="0" step="0.01" [(ngModel)]="itemDraft.purchaseCost" /></label>
+            <label>Selling price<input name="sellingPrice" type="number" min="0" step="0.01" [(ngModel)]="itemDraft.sellingPrice" /></label>
+          }
+          <label>Supplier
+            <select name="supplierId" [(ngModel)]="itemDraft.supplierId">
+              <option [ngValue]="null">Not assigned</option>
+              @for (supplier of ops.inventoryDashboard()?.suppliers ?? []; track supplier.id) {
+                <option [ngValue]="supplier.id">{{ supplier.name }}</option>
+              }
+            </select>
+          </label>
+          <label>Warehouse location
+            <select name="locationId" [(ngModel)]="itemDraft.locationId">
+              <option [ngValue]="null">Not assigned</option>
+              @for (location of ops.inventoryDashboard()?.locations ?? []; track location.id) {
+                <option [ngValue]="location.id">{{ location.siteName }} · {{ location.type }}</option>
+              }
+            </select>
+          </label>
+          <label>Rack / bin<input name="rackBinLoc" [(ngModel)]="itemDraft.rackBinLoc" maxlength="120" /></label>
+          <label>Warranty until<input name="warrantyUntil" type="date" [(ngModel)]="itemDraft.warrantyUntil" /></label>
+          <label class="inventory-form-wide">Serial numbers
+            <input name="serialNumbers" [(ngModel)]="serialNumbersDraft" placeholder="Separate serial numbers with commas" />
+          </label>
+          <footer class="inventory-form-actions">
+            <button type="button" class="inventory-button inventory-button-secondary" (click)="closeModal()" [disabled]="busy()">Cancel</button>
+            <button type="submit" class="inventory-button inventory-button-primary" [disabled]="busy()">
+              {{ busy() ? 'Saving…' : editingItemId() ? 'Save changes' : 'Register item' }}
+            </button>
+          </footer>
+        </form>
+      } @else if (modal() === 'movement') {
+        <form class="inventory-form" (ngSubmit)="saveMovement()">
+          <div class="inventory-form-summary"><strong>{{ selectedItem()?.name }}</strong><span>{{ selectedItem()?.skuCode }} · {{ selectedItem()?.availableToIssue }} available</span></div>
+          <label>Movement type
+            <select name="transactionType" [ngModel]="movementDraft.transactionType"
+              (ngModelChange)="setMovementType($event)">
+              <option value="GRN_IN">Goods received</option><option value="JOB_OUT">Issue to job</option>
+              <option value="PRJ_HOLD">Reserve for project</option><option value="HOLD_RELEASE">Release reservation</option>
+              <option value="PRJ_OUT">Issue to project</option><option value="REPAIR_OUT">Issue to repair</option>
+              <option value="VAN_OUT">Transfer to partner van</option><option value="VAN_TRANSFER">Van transfer out</option>
+              <option value="RETURN">Return to stock</option><option value="ADJUSTMENT_IN">Positive adjustment</option>
+              <option value="ADJUSTMENT_OUT">Negative adjustment</option><option value="PO_ORDERED">Mark purchase order ordered</option>
+            </select>
+          </label>
+          <label>Quantity<input name="quantity" type="number" [min]="movementDraft.transactionType === 'PO_ORDERED' ? 0 : 1"
+            step="1" [(ngModel)]="movementDraft.quantity" required /></label>
+          <label>Linked module
+            <select name="moduleType" [(ngModel)]="movementDraft.moduleType">
+              <option value="">Not linked</option><option value="JOB">Job</option><option value="PROJECT">Project</option>
+              <option value="REPAIR">Repair</option><option value="PARTNER_VAN">Partner van</option><option value="AMC">AMC</option>
+            </select>
+          </label>
+          <label>Reference ID<input name="referenceId" [(ngModel)]="movementDraft.referenceId" maxlength="120" /></label>
+          <label>Partner ID<input name="partnerId" [(ngModel)]="movementDraft.partnerId" maxlength="120" /></label>
+          <label class="inventory-form-wide">Serial numbers
+            <input name="movementSerials" [(ngModel)]="serialNumbersDraft" placeholder="Required for serial-tracked units" />
+          </label>
+          <label class="inventory-checkbox"><input name="isAmcFree" type="checkbox" [(ngModel)]="movementDraft.isAmcFree" /> AMC / warranty free issue</label>
+          <label class="inventory-form-wide">Reason<input name="reason" [(ngModel)]="movementDraft.reason" maxlength="500" required /></label>
+          <footer class="inventory-form-actions">
+            <button type="button" class="inventory-button inventory-button-secondary" (click)="closeModal()" [disabled]="busy()">Cancel</button>
+            <button type="submit" class="inventory-button inventory-button-primary" [disabled]="busy()">
+              {{ busy() ? 'Recording…' : 'Record movement' }}
+            </button>
+          </footer>
+        </form>
+      } @else if (modal() === 'supplier') {
+        <form class="inventory-form" (ngSubmit)="saveSupplier()">
+          <label>Vendor name<input name="vendorName" [(ngModel)]="supplierDraft.name" maxlength="180" required /></label>
+          <label>GSTIN<input name="gstin" [(ngModel)]="supplierDraft.gstin" maxlength="20" /></label>
+          <label>City<input name="supplierCity" [(ngModel)]="supplierDraft.city" maxlength="120" /></label>
+          <label>Contact phone<input name="contactPhone" [(ngModel)]="supplierDraft.contactPhone" maxlength="32" /></label>
+          <label>Email<input name="contactEmail" type="email" [(ngModel)]="supplierDraft.contactEmail" maxlength="254" /></label>
+          <label>Lead time (days)<input name="leadTimeDays" type="number" min="0" [(ngModel)]="supplierDraft.leadTimeDays" /></label>
+          <label>Credit terms (days)<input name="creditDays" type="number" min="0" [(ngModel)]="supplierDraft.creditDays" /></label>
+          <footer class="inventory-form-actions">
+            <button type="button" class="inventory-button inventory-button-secondary" (click)="closeModal()" [disabled]="busy()">Cancel</button>
+            <button type="submit" class="inventory-button inventory-button-primary" [disabled]="busy()">Save supplier</button>
+          </footer>
+        </form>
+      } @else {
+        <form class="inventory-form" (ngSubmit)="saveLocation()">
+          <label>Location name<input name="siteName" [(ngModel)]="locationDraft.siteName" maxlength="180" required /></label>
+          <label>Location type
+            <select name="locationType" [(ngModel)]="locationDraft.type">
+              <option value="MAIN_PLANT">Main plant / warehouse</option>
+              <option value="REPAIR_BENCH">Repair bench</option>
+              <option value="VAN">Partner van</option>
+            </select>
+          </label>
+          <label>Custodian user ID<input name="custodianUserId" [(ngModel)]="locationDraft.custodianUserId" maxlength="120" /></label>
+          <footer class="inventory-form-actions">
+            <button type="button" class="inventory-button inventory-button-secondary" (click)="closeModal()" [disabled]="busy()">Cancel</button>
+            <button type="submit" class="inventory-button inventory-button-primary" [disabled]="busy()">Save location</button>
+          </footer>
+        </form>
+      }
+    </section>
   </div>
-</div>
+}

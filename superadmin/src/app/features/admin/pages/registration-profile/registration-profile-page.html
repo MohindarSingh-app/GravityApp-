@@ -39,6 +39,12 @@
     <div class="hero-actions">
       <span class="role-badge">{{ statusLabel(person.role) }}</span>
       <small>Registered {{ formatDate(person.registeredAt) }}</small>
+      <button type="button" class="btn-sm" (click)="review('approved')">Approve</button>
+      <button type="button" class="btn-sm" (click)="review('needs_information')">Request info</button>
+      <button type="button" class="btn-sm" (click)="review('rejected')">Reject</button>
+      @if (person.status === 'approved' || person.status === 'active') {
+        <button type="button" class="btn-sm" (click)="review('suspended')">Suspend</button>
+      }
     </div>
   </header>
 
@@ -397,7 +403,7 @@
         <article class="content-card">
           <div class="section-heading"><div><h2>Companies</h2><p>Companies associated with this account.</p></div></div>
           @for (company of data.account.companies; track company.name) {
-            <div class="company-row"><strong>{{ company.name }}</strong><span>{{ company.industry || 'Industry not recorded' }}</span><small>{{ company.location || 'Location not recorded' }} · {{ company.status || 'Status not recorded' }}</small></div>
+            <div class="company-row"><strong>{{ company.name }}</strong><span>{{ company.industry || 'Industry not recorded' }}</span><small>{{ company.location || 'Location not recorded' }} · {{ company.status || 'Status not recorded' }}</small>@if (company.approvalReason) { <p>{{ company.approvalReason }}</p> }</div>
           } @empty {
             <p class="empty-state">No company is linked to this account.</p>
           }

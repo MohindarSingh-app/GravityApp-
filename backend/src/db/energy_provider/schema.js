@@ -8,9 +8,8 @@
  *    documented next to them
  *  - `created_at` / `updated_at` are maintained by the application layer
  *
- * The same declaration is rendered to MySQL 8 and SQLite, so the product can be
- * pointed at a hosted MySQL instance through DATABASE_URL without any code
- * change, while still running locally with zero setup.
+ * The same declaration is rendered for PostgreSQL, MySQL, and isolated SQLite
+ * smoke tests. Runtime PostgreSQL connection settings come from the shared DB_* environment.
  */
 
 const tables = {
@@ -64,6 +63,7 @@ const tables = {
       { name: 'mobile_role', columns: ['mobile', 'role'], unique: true },
       { name: 'role', columns: ['role'] },
       { name: 'status', columns: ['status'] },
+      { name: 'availability', columns: ['role', 'status', 'is_online', 'is_busy'] },
     ],
   },
 
@@ -185,6 +185,7 @@ const tables = {
       customer_name: { type: 'text' },
       customer_company: { type: 'text' },
       customer_phone: { type: 'text' },
+      customer_email: { type: 'text' },
       site_address: { type: 'text', long: true },
       site_area: { type: 'text' },
       latitude: { type: 'real' },
@@ -202,6 +203,7 @@ const tables = {
       stage: { type: 'text' },
       // partner assigned to the job
       assigned_partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
+      assigned_at: { type: 'datetime' },
       scheduled_at: { type: 'text' },
       sla_due_at: { type: 'datetime' },
       sla_paused: { type: 'bool', default: 0 },
@@ -221,6 +223,7 @@ const tables = {
       { name: 'reference', columns: ['reference_id'], unique: true },
       { name: 'status', columns: ['status'] },
       { name: 'target_role', columns: ['target_role'] },
+      { name: 'marketplace_open', columns: ['target_role', 'status', 'id'] },
       { name: 'assigned', columns: ['assigned_partner_id'] },
     ],
   },
@@ -236,6 +239,28 @@ const tables = {
       created_at: { type: 'datetime' },
     },
     indexes: [{ name: 'job', columns: ['job_id'] }],
+  },
+
+  job_quotes: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      revision: { type: 'int' },
+      service_charge: { type: 'real', default: 0 },
+      parts_total: { type: 'real', default: 0 },
+      total_amount: { type: 'real', default: 0 },
+      parts: { type: 'json', default: '[]' },
+      status: { type: 'text' },
+      submitted_by: { type: 'int', references: { table: 'users', column: 'id' } },
+      decision_note: { type: 'text' },
+      decided_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+      updated_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job', columns: ['job_id'] },
+      { name: 'job_revision', columns: ['job_id', 'revision'], unique: true },
+    ],
   },
 
   job_workflow_steps: {
@@ -316,6 +341,7 @@ const tables = {
     indexes: [
       { name: 'job', columns: ['job_id'] },
       { name: 'job_partner', columns: ['job_id', 'partner_id'], unique: true },
+      { name: 'partner', columns: ['partner_id', 'id'] },
     ],
   },
 
@@ -396,13 +422,17 @@ const tables = {
       id: { type: 'id' },
       partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
       job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      idempotency_key: { type: 'text' },
       type: { type: 'text' },
       title: { type: 'text' },
       body: { type: 'text', long: true },
       is_read: { type: 'bool', default: 0 },
       created_at: { type: 'datetime' },
     },
-    indexes: [{ name: 'partner', columns: ['partner_id'] }],
+    indexes: [
+      { name: 'partner', columns: ['partner_id', 'id'] },
+      { name: 'idempotency_key', columns: ['idempotency_key'], unique: true },
+    ],
   },
 
   audit_logs: {

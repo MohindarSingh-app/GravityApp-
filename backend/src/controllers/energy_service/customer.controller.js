@@ -2,7 +2,9 @@ const amc = require('../../services/energy_service/customer/amc.service');
 const repair = require('../../services/energy_service/customer/repair.service');
 const project = require('../../services/energy_service/customer/project.service');
 const services = require('../../services/energy_service/customer/service.service');
+const servicePayments = require('../../services/energy_service/customer/service-payment.service');
 const attachments = require('../../services/energy_service/customer/attachment.service');
+const disputes = require('../../services/energy_provider/disputesService');
 const { sendSuccess } = require('../../utils/energy_service/response');
 
 async function listAmcContracts(req, res) {
@@ -185,6 +187,18 @@ async function createServiceRequest(req, res) {
   sendSuccess(res, result, 201, 'Service request submitted.');
 }
 
+async function decideServiceQuote(req, res) {
+  sendSuccess(res, await services.decideQuote(req.user, req.params.id, req.body, req));
+}
+
+async function getServicePayment(req, res) {
+  sendSuccess(res, await servicePayments.getPaymentState(req.user, req.params.id));
+}
+
+async function createServicePaymentLink(req, res) {
+  sendSuccess(res, await servicePayments.createPaymentLink(req.user, req.params.id), 201, 'Payment link is ready.');
+}
+
 async function cancelServiceRequest(req, res) {
   sendSuccess(res, await services.cancelRequest(req.user, req.params.id, req.body, req));
 }
@@ -195,6 +209,14 @@ async function setServiceStatus(req, res) {
 
 async function serviceRequestHistory(req, res) {
   sendSuccess(res, await services.requestHistory(req.user, req.params.id));
+}
+
+async function listDisputeCases(req, res) {
+  sendSuccess(res, await disputes.listCustomerCases(req.user));
+}
+
+async function raiseDisputeCase(req, res) {
+  sendSuccess(res, await disputes.raiseCustomerCase(req.user, req.body), 201, 'Dispute case submitted.');
 }
 
 async function createAttachment(req, res) {
@@ -263,9 +285,14 @@ module.exports = {
   listServiceRequests,
   getServiceRequest,
   createServiceRequest,
+  decideServiceQuote,
+  getServicePayment,
+  createServicePaymentLink,
   cancelServiceRequest,
   setServiceStatus,
   serviceRequestHistory,
+  listDisputeCases,
+  raiseDisputeCase,
   createAttachment,
   listAttachments,
   getAttachmentContent,

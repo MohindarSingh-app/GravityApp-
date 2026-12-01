@@ -22,6 +22,7 @@ router.use((_req, res, next) => {
 router.get('/catalog', requireAuth, requireAccess('jobs.read'), asyncHandler(fieldController.catalog));
 router.get('/products', requireAuth, requireAccess('marketplace.read'), asyncHandler(fieldController.products));
 router.get('/jobs', requireAuth, requireAccess('jobs.read'), asyncHandler(fieldController.jobs));
+router.get('/jobs/:id', requireAuth, requireAccess('jobs.read'), asyncHandler(fieldController.job));
 router.post('/jobs', requireAuth, requireAccess('jobs.create'), validate(createJobSchema), asyncHandler(fieldController.createJob));
 router.patch(
   '/jobs/:id/status',

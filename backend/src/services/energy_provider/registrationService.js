@@ -10,6 +10,7 @@ const RegistrationModel = require('../../models/energy_provider/RegistrationMode
 const DocumentModel = require('../../models/energy_provider/DocumentModel');
 const AuthService = require('./authService');
 const { DeliveryVerificationModel, AuditLogModel } = require('../../models/energy_provider/MarketplaceModels');
+const { normalizeIndianMobile } = require('../../utils/energy_provider/phone');
 const { ApiError, isValidEmail, isValidIfsc, isValidMobile } = require('../../utils/energy_provider/apiError');
 const {
   REQUIRED_DOCUMENTS,
@@ -74,9 +75,10 @@ const RegistrationService = {
 
     const roleApplications = role ? await RegistrationModel.findByMobile(mobile) : [];
     const existingRoleApplication = roleApplications.find(
-      (item) => item.partner_role === role && item.status !== 'rejected'
+      (item) => item.partner_role === role && ['draft', 'needs_information'].includes(item.status)
     );
-    if (existingRoleApplication && existingRoleApplication.status !== 'draft') {
+    if (existingRoleApplication && existingRoleApplication.status !== 'draft'
+      && existingRoleApplication.status !== 'needs_information') {
       throw ApiError.conflict('This partner role is already registered for this mobile number. Please log in instead.');
     }
 
@@ -129,12 +131,17 @@ const RegistrationService = {
   async savePersonalDetails(id, details) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
 
-    const emergencyContact = String(details.emergencyContact || details.emergencyContactPhone || '').trim();
+    const emergencyContact = normalizeIndianMobile(details.emergencyContact || details.emergencyContactPhone);
     const emergencyContactName = String(details.emergencyContactName || '').trim();
-    if (!details.fullName || !details.dateOfBirth || !details.address || !emergencyContact) {
-      throw ApiError.badRequest('Full name, date of birth, address and emergency contact are required');
+    if (!details.fullName || !details.dateOfBirth || !details.address || !emergencyContactName) {
+      throw ApiError.badRequest('Full name, date of birth, address and emergency contact name are required');
+    }
+    if (!emergencyContact) {
+      throw ApiError.badRequest('Enter a valid 10-digit Indian emergency contact mobile number');
     }
 
     const profilePhoto = details.profilePhotoBase64
@@ -196,7 +203,7 @@ const RegistrationService = {
     if (application.partner_role && application.partner_role !== role) {
       throw ApiError.badRequest('The selected partner type must match this role-specific registration');
     }
-    if (application.status !== 'draft') {
+    if (!['draft', 'needs_information'].includes(application.status)) {
       throw ApiError.conflict('Submitted role registrations cannot be changed; start a separate role application');
     }
     const updated = await RegistrationModel.updateById(id, {
@@ -225,7 +232,9 @@ const RegistrationService = {
   async saveBankDetails(id, details) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
 
     if (!details.accountNumber || !details.ifscCode) {
       throw ApiError.badRequest('Account number and IFSC code are required');
@@ -258,7 +267,9 @@ const RegistrationService = {
   async saveServiceArea(id, { serviceAreas, serviceArea, travelRadiusKm }) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
 
     const areas = Array.isArray(serviceAreas)
       ? serviceAreas
@@ -296,7 +307,9 @@ const RegistrationService = {
   async uploadDocument(id, { type, name, file, mimeType, sizeBytes }) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
     if (!type || !file) {
       throw ApiError.badRequest('Document type and file are required');
     }
@@ -334,7 +347,9 @@ const RegistrationService = {
   async deleteDocument(id, docId) {
     const application = await RegistrationModel.findById(id);
     if (!application) throw ApiError.notFound('Registration not found');
-    if (application.status !== 'draft') throw ApiError.conflict('Submitted role registrations cannot be changed');
+    if (!['draft', 'needs_information'].includes(application.status)) {
+      throw ApiError.conflict('Submitted role registrations cannot be changed');
+    }
     const documents = await DocumentModel.findByApplication(id);
     const found = documents.find((doc) => String(doc.id) === String(docId));
     if (!found) throw ApiError.notFound('Document not found');
@@ -613,7 +628,12 @@ const RegistrationService = {
     if (updates.fullName !== undefined) dbUpdates.full_name = String(updates.fullName).trim();
     if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = String(updates.dateOfBirth).trim();
     if (updates.address !== undefined) dbUpdates.address = String(updates.address).trim();
-    if (updates.emergencyContact !== undefined) dbUpdates.emergency_contact_phone = String(updates.emergencyContact).trim();
+    if (updates.emergencyContact !== undefined) {
+      dbUpdates.emergency_contact_phone = normalizeIndianMobile(updates.emergencyContact);
+      if (!dbUpdates.emergency_contact_phone) {
+        throw ApiError.badRequest('Enter a valid 10-digit Indian emergency contact mobile number');
+      }
+    }
     if (updates.qualificationDetails !== undefined) dbUpdates.qualification_details = String(updates.qualificationDetails).trim();
     if (updates.specializationDetails !== undefined) {
       if (!updates.specializationDetails || typeof updates.specializationDetails !== 'object' || Array.isArray(updates.specializationDetails)) throw ApiError.badRequest('Expertise selections must be a category map');

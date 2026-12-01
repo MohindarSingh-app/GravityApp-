@@ -108,8 +108,129 @@ test('platform directory returns private-safe profiles with stable app registrat
   assert.equal('bank_account_number' in partner, false);
 });
 
+test('customer review persists the company decision, reason, and audit record', async () => {
+  let companyDecision;
+  let auditRecord;
+  const servicePool = {
+    async query(sql, values = []) {
+      if (sql.includes('WITH service_totals AS')) {
+        return {
+          rows: [{
+            id: 'customer-42',
+            full_name: 'Customer Reviewer',
+            email: 'customer@example.test',
+            status: 'pending',
+            company_id: 'company-42',
+            company_name: 'Example Industries',
+            company_approval_status: 'needs_information',
+          }],
+        };
+      }
+      if (sql.includes('SELECT company_id FROM public.users')) {
+        return { rows: [{ company_id: 'company-42' }] };
+      }
+      if (sql.includes('UPDATE public.companies')) {
+        companyDecision = values;
+        return { rows: [{ id: 'company-42' }] };
+      }
+      if (sql.includes('INSERT INTO public.audit_logs')) {
+        auditRecord = values;
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+  const directory = createPlatformDirectory({
+    providerDb: { async query() { return []; } },
+    servicePool,
+  });
+
+  const result = await directory.reviewRegistration(
+    'service-admin:customer-42',
+    'needs_information',
+    'GST certificate required',
+  );
+
+  assert.ok(result);
+  assert.deepEqual(companyDecision, [
+    'company-42',
+    'needs_information',
+    'GST certificate required',
+  ]);
+  assert.equal(auditRecord[0], 'company-42');
+  assert.match(auditRecord[1], /needs_information/);
+  assert.deepEqual(JSON.parse(auditRecord[2]), {
+    status: 'needs_information',
+    reason: 'GST certificate required',
+  });
+});
+
+test('partner suspension and reinstatement update both account and application status', async () => {
+  const partner = {
+    id: 12,
+    role: 'service_partner',
+    status: 'approved',
+    full_name: 'Partner Account',
+    business_name: 'Partner Services',
+    created_at: '2026-01-01T00:00:00.000Z',
+  };
+  const application = {
+    id: 3,
+    user_id: 12,
+    partner_role: 'service_partner',
+    status: 'approved',
+    submitted_at: '2026-01-01T00:00:00.000Z',
+  };
+  const auditEvents = [];
+  const providerDb = {
+    async query(sql) {
+      if (sql.includes('FROM users')) return [{ ...partner }];
+      if (sql.includes('FROM partner_applications')) return [{ ...application }];
+      return [];
+    },
+    async run(sql, values) {
+      if (sql.includes('UPDATE partner_applications')) {
+        application.status = values[0];
+        application.rejection_reason = values[1];
+        return;
+      }
+      if (sql.includes('UPDATE users SET status')) {
+        partner.status = values[0];
+        return;
+      }
+      if (sql.includes('INSERT INTO audit_logs')) {
+        auditEvents.push(values);
+        return;
+      }
+      throw new Error('Unexpected provider write');
+    },
+  };
+  const directory = createPlatformDirectory({
+    providerDb,
+    servicePool: { async query() { return { rows: [] }; } },
+  });
+
+  const suspended = await directory.reviewRegistration(
+    'energy-hub:12',
+    'suspended',
+    'Policy review',
+  );
+  assert.ok(suspended);
+  assert.equal(partner.status, 'suspended');
+  assert.equal(application.status, 'suspended');
+  assert.equal(application.rejection_reason, 'Policy review');
+
+  const reinstated = await directory.reviewRegistration('energy-hub:12', 'approved');
+  assert.ok(reinstated);
+  assert.equal(partner.status, 'approved');
+  assert.equal(application.status, 'approved');
+  assert.equal(auditEvents.length, 2);
+});
+
 test('partner profile includes job stages, documents and payout breakdown without bank identifiers', async () => {
   let locationUpdatedAt = new Date().toISOString();
+  let liveLatitude = 18.5204;
+  let liveLongitude = 73.8567;
   const providerDb = {
     async query(sql) {
       if (sql.includes('FROM users')) {
@@ -137,20 +258,33 @@ test('partner profile includes job stages, documents and payout breakdown withou
         }];
       }
       if (sql.includes('FROM jobs')) {
-        return [{
-          id: 101,
-          reference_id: 'JOB-101',
-          job_type: 'service',
-          title: 'Inverter service',
-          status: 'in_progress',
-          category: 'Electrical',
-          equipment: 'Inverter',
-          stage: 'diagnosed',
-          created_at: '2026-02-01T00:00:00.000Z',
-          completed_at: '2026-02-02T00:00:00.000Z',
-          total_bill: 2500,
-          payout_amount: 1800,
-        }];
+        return [
+          {
+            id: 102,
+            reference_id: 'JOB-102',
+            job_type: 'service',
+            title: 'Newly accepted service',
+            status: 'accepted',
+            stage: 'accepted',
+            created_at: '2026-03-01T00:00:00.000Z',
+          },
+          {
+            id: 101,
+            reference_id: 'JOB-101',
+            job_type: 'service',
+            title: 'Inverter service',
+            status: 'in_progress',
+            category: 'Electrical',
+            equipment: 'Inverter',
+            stage: 'checked_in',
+            created_at: '2026-02-01T00:00:00.000Z',
+            completed_at: '2026-02-02T00:00:00.000Z',
+            total_bill: 2500,
+            payout_amount: 1800,
+            distance_km: 8.5,
+            estimated_drive_minutes: 24,
+          },
+        ];
       }
       if (sql.includes('FROM earnings')) {
         return [{
@@ -173,13 +307,23 @@ test('partner profile includes job stages, documents and payout breakdown withou
         return [{ job_id: 101, from_stage: 'accepted', to_stage: 'completed', at: '2026-02-02T00:00:00.000Z' }];
       }
       if (sql.includes('FROM job_workflow_steps')) {
-        return [{ job_id: 101, step_key: 'diagnosis', status: 'completed', at: '2026-02-02T00:00:00.000Z' }];
+        return [
+          {
+            job_id: 101,
+            step_key: 'checkin',
+            status: 'done',
+            checked_in_at: '2026-02-01T01:00:00.000Z',
+            completed_at: '2026-02-01T01:00:00.000Z',
+            at: '2026-02-01T01:00:00.000Z',
+          },
+          { job_id: 101, step_key: 'diagnosis', status: 'completed', at: '2026-02-02T00:00:00.000Z' },
+        ];
       }
       if (sql.includes('FROM job_live_locations')) {
         return [{
           job_id: 101,
-          latitude: 18.5204,
-          longitude: 73.8567,
+          latitude: liveLatitude,
+          longitude: liveLongitude,
           updated_at: locationUpdatedAt,
         }];
       }
@@ -191,11 +335,14 @@ test('partner profile includes job stages, documents and payout breakdown withou
   const details = await directory.getRegistrationDetails('energy-hub:21');
 
   assert.equal(details.registration.registrationId, 'EH-PARTNER-21');
-  assert.equal(details.activity[0].reference, 'JOB-101');
-  assert.equal(details.activity[0].timeline.length, 2);
+  assert.equal(details.activity.find((item) => item.reference === 'JOB-101').timeline.length, 3);
   assert.equal(details.account.onboarding.currentStep, 5);
   assert.equal(details.account.documents[0].status, 'verified');
   assert.equal(details.account.currentWork.reference, 'JOB-101');
+  assert.equal(details.account.currentWork.startedAt, '2026-02-01T00:00:00.000Z');
+  assert.equal(details.account.currentWork.checkedInAt, '2026-02-01T01:00:00.000Z');
+  assert.equal(details.account.currentWork.distanceKm, 8.5);
+  assert.equal(details.account.currentWork.travelEtaMinutes, 24);
   assert.deepEqual(details.account.currentWork.liveLocation, { latitude: 18.5204, longitude: 73.8567 });
   assert.equal(details.financialSummary.pending, 1800);
   assert.equal(details.earnings[0].commission, 500);
@@ -206,6 +353,10 @@ test('partner profile includes job stages, documents and payout breakdown withou
   const staleDetails = await directory.getRegistrationDetails('energy-hub:21');
   assert.equal(staleDetails.account.currentWork.liveLocation, null);
   assert.ok(staleDetails.account.currentWork.lastLocationUpdateAt);
+  locationUpdatedAt = new Date().toISOString();
+  liveLatitude = 91;
+  const invalidLocationDetails = await directory.getRegistrationDetails('energy-hub:21');
+  assert.equal(invalidLocationDetails.account.currentWork.liveLocation, null);
 });
 
 test('customer profile includes service, repair, company, site and marketplace history', async () => {

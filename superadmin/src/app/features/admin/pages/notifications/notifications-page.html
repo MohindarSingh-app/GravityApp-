@@ -30,8 +30,9 @@
     <div class="toolbar-actions">
       <span class="unread-summary">{{ unreadCount() }} unread</span>
       @if (unreadCount()) {
-        <button class="action-button primary-action" type="button" (click)="notifications.markAllRead()">
-          Mark all as read
+        <button class="action-button primary-action icon-only-button" type="button" (click)="notifications.markAllRead()"
+          aria-label="Mark all notifications as read" title="Mark all notifications as read">
+          <span class="menu-icon button-icon" data-icon="check" aria-hidden="true"></span>
         </button>
       }
       <button class="action-button refresh-action" type="button" (click)="notifications.refresh(true)"
@@ -50,7 +51,10 @@
     <div class="feedback" role="alert">
       <span>{{ notifications.error() }}</span>
       <button class="action-button" type="button" (click)="notifications.refresh(true)"
-        [disabled]="notifications.loading()">Try again</button>
+        [disabled]="notifications.loading()" aria-label="Retry loading notifications" title="Retry loading notifications">
+        <span class="menu-icon button-icon" data-icon="refresh"
+          [class.spinning]="notifications.loading()" aria-hidden="true"></span>
+      </button>
     </div>
   }
 
@@ -158,8 +162,10 @@
                   {{ eventDetails(event.details) || 'This system event was securely recorded in the administrator activity log.' }}
                 </p>
                 @if (!notifications.isRead(event.id)) {
-                  <button class="mark-read-button" type="button" (click)="markRead(event)">
-                    Mark as read
+                  <button class="mark-read-button icon-only-button" type="button" (click)="markRead(event)"
+                    [attr.aria-label]="'Mark notification as read: ' + eventTitle(event.action)"
+                    [title]="'Mark as read: ' + eventTitle(event.action)">
+                    <span class="menu-icon button-icon" data-icon="check" aria-hidden="true"></span>
                   </button>
                 } @else {
                   <span class="read-indicator">Read</span>

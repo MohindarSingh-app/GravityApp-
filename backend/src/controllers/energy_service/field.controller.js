@@ -5,6 +5,10 @@ async function jobs(req, res) {
   sendSuccess(res, await fieldService.listJobs(req.user));
 }
 
+async function job(req, res) {
+  sendSuccess(res, await fieldService.getJob(req.user, req.params.id));
+}
+
 async function createJob(req, res) {
   sendSuccess(res, await fieldService.createJob(req.user, req.body, req), 201, 'Job created.');
 }
@@ -47,6 +51,7 @@ async function products(req, res) {
 
 module.exports = {
   jobs,
+  job,
   createJob,
   setStatus,
   signals,

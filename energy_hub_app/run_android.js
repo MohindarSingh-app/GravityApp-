@@ -159,9 +159,10 @@ const runAndroidInstall = (serial) => new Promise((resolve, reject) => {
   installProcess = spawn(process.execPath, [
     reactNativeCli,
     'run-android',
-    '--deviceId',
+    '--device',
     serial,
     '--no-packager',
+    '--active-arch-only',
   ], {
     cwd: appDirectory,
     env: process.env,

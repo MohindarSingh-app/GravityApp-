@@ -15,9 +15,10 @@ import { errorCodes, isErrorWithCode, keepLocalCopy, pick, types } from '@react-
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppButton } from '../../components/AppButton';
-import { AppHeader } from '../../components/AppHeader';
+import { AppHeader, goBackOrHome } from '../../components/AppHeader';
 import { AppTextInput } from '../../components/AppTextInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
 import { SelectionCard } from '../../components/SelectionCard';
 import { StepProgress } from '../../components/StepProgress';
 import { theme } from '../../components/theme';
@@ -278,6 +279,11 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       setError('Complete all required personal details to continue.');
       return false;
     }
+    const emergencyContact = normalizeIndianMobileInput(personal.emergencyContact);
+    if (!isValidIndianMobile(emergencyContact)) {
+      setError('Enter a valid 10-digit Indian emergency contact mobile number.');
+      return false;
+    }
     let encodedPhoto = photoBase64;
     let mimeType = photoMimeType;
     if (personal.profilePhoto && !encodedPhoto) {
@@ -289,21 +295,28 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       dateOfBirth: personal.dateOfBirth,
       address: personal.address,
       emergencyContactName: personal.emergencyContactName,
-      emergencyContact: personal.emergencyContact,
+      emergencyContact,
       ...(encodedPhoto ? { profilePhotoBase64: `data:${mimeType};base64,${encodedPhoto}` } : {}),
     });
-    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: personal });
+    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: { ...personal, emergencyContact } });
     return true;
   };
 
   const saveProfessional = async () => {
-    if (
-      !partnerType
-      || !EXPERIENCE_OPTIONS.includes(experience)
-      || !QUALIFICATION_OPTIONS.includes(qualification)
-      || !categories.some((category) => CATEGORIES_BY_ROLE[partnerType].options.includes(category))
-    ) {
-      setError('Choose a partner role, experience, qualification and at least one category.');
+    if (!partnerType) {
+      setError('Choose a partner role.');
+      return false;
+    }
+    if (!EXPERIENCE_OPTIONS.includes(experience)) {
+      setError('Choose your years of experience.');
+      return false;
+    }
+    if (!QUALIFICATION_OPTIONS.includes(qualification)) {
+      setError('Choose your highest qualification.');
+      return false;
+    }
+    if (!categories.some((category) => CATEGORIES_BY_ROLE[partnerType].options.includes(category))) {
+      setError('Choose at least one category for your partner role.');
       return false;
     }
     const professionalDetails: ProfessionalDetails = {
@@ -495,9 +508,9 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
           <AppTextInput
             label="Emergency Contact Phone"
             value={personal.emergencyContact}
-            onChangeText={(value) => setPersonal({ ...personal, emergencyContact: value.replace(/\D/g, '').slice(0, 10) })}
+            onChangeText={(value) => setPersonal({ ...personal, emergencyContact: normalizeIndianMobileInput(value) })}
             keyboardType="phone-pad"
-            maxLength={10}
+            maxLength={16}
             styleOverride={{ paddingLeft: 40 }}
           />
           <Text style={styles.helper}>+91 India</Text>
@@ -554,6 +567,30 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
               </View>
             </>
           ) : null}
+          <Text style={styles.fieldLabel}>Years of Experience</Text>
+          <View style={styles.roleGrid}>
+            {EXPERIENCE_OPTIONS.map((option) => (
+              <SelectionCard
+                key={option}
+                title={option}
+                value={option}
+                selected={experience === option}
+                onPress={() => setExperience(option)}
+              />
+            ))}
+          </View>
+          <Text style={styles.fieldLabel}>Highest Qualification</Text>
+          <View style={styles.roleGrid}>
+            {QUALIFICATION_OPTIONS.map((option) => (
+              <SelectionCard
+                key={option}
+                title={option}
+                value={option}
+                selected={qualification === option}
+                onPress={() => setQualification(option)}
+              />
+            ))}
+          </View>
           <View style={styles.infoBox}>
             <Text style={styles.infoIcon}>ℹ️</Text>
             <Text style={styles.infoText}>After approval, you will be able to set up your detailed Specializations & Brand matrix in your profile.</Text>
@@ -744,7 +781,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <AppHeader title="Partner registration" subtitle="Complete each section to submit your application" onBack={() => navigation.goBack()} />
+      <AppHeader title="Partner registration" subtitle="Complete each section to submit your application" onBack={() => goBackOrHome(navigation)} />
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.introCard}>

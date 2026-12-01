@@ -46,6 +46,11 @@ describe('OtpScreen', () => {
     fireEvent.changeText(screen.getByLabelText('One-time password'), '123456');
     fireEvent.press(screen.getByText('Verify & Continue'));
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('AdminSchedule'));
+    await waitFor(() => expect(mockLogin).toHaveBeenCalledWith(
+      'admin-token',
+      expect.objectContaining({ id: 8, role: 'admin' }),
+      { name: 'AdminSchedule' },
+    ));
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 });

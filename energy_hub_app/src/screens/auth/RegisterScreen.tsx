@@ -8,7 +8,7 @@ import { apiService } from '../../services/api';
 import { theme } from '../../components/theme';
 import { AuthHero } from '../../components/AuthHero';
 import { AppButton } from '../../components/AppButton';
-import { PhoneNumberInput } from '../../components/PhoneNumberInput';
+import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { EmailInput } from '../../components/EmailInput';
 import { OtpInput } from '../../components/OtpInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
@@ -32,7 +32,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
   const [step, setStep] = useState<'details' | 'otp' | 'done'>(
     route.params?.registrationId ? 'done' : 'details'
   );
-  const [mobile, setMobile] = useState(route.params?.mobile || '');
+  const [mobile, setMobile] = useState(normalizeIndianMobileInput(route.params?.mobile || ''));
   const [email, setEmail] = useState(route.params?.email || '');
   const [selectedRole, setSelectedRole] = useState<(typeof PARTNER_ROLES)[number]['value']>('service_partner');
   const [registrationId, setRegistrationId] = useState(route.params?.registrationId || '');
@@ -45,8 +45,9 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
   const { login } = useAuth();
 
   const handleRegisterStart = async () => {
-    if (!mobile || mobile.length < 10) {
-      setError('Please enter a valid mobile number');
+    const normalizedMobile = normalizeIndianMobileInput(mobile);
+    if (!isValidIndianMobile(normalizedMobile)) {
+      setError('Enter a valid Indian mobile number: 10 digits starting with 6–9.');
       return;
     }
     if (!email || !email.includes('@')) {
@@ -57,7 +58,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
     setError('');
     setErrorMessage(null);
     try {
-      const response = await apiService.registerStart(mobile, email, selectedRole);
+      const response = await apiService.registerStart(normalizedMobile, email, selectedRole);
       if (response.success && response.data) {
         setRegistrationId(String(response.data.id));
         setDevOtp(response.data.devOtp || '');
@@ -97,6 +98,26 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
         setError('Your registration could not be found. Please start again.');
         return;
       }
+      const nextRoute = requiresRegistration
+        ? {
+            name: 'PersonalInfo' as const,
+            params: {
+              registrationId: String(resolvedRegistrationId),
+              mobile,
+              email: user.email || email,
+              partnerRole: selectedRole,
+            },
+          }
+        : user.role !== 'admin' && user.status !== 'approved'
+          ? {
+              name: 'Status' as const,
+              params: {
+                registrationId: String(verifiedRegistrationId || ''),
+                status: user.status || 'under_review',
+              },
+            }
+          : { name: user.role === 'admin' ? 'AdminSchedule' as const : 'Home' as const };
+
       await login(token, {
         id: user.id,
         mobile: user.mobile,
@@ -105,20 +126,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
         status: user.status,
         token,
         refreshToken,
-      });
-      if (requiresRegistration && resolvedRegistrationId) {
-        navigation.replace('PersonalInfo', {
-          registrationId: String(resolvedRegistrationId),
-          mobile,
-          email: user.email || email,
-          partnerRole: selectedRole,
-        });
-      } else {
-        navigation.replace(
-          user.status === 'approved' ? 'Home' : 'Status',
-          { registrationId: String(verifiedRegistrationId || ''), status: user.status || 'under_review' }
-        );
-      }
+      }, nextRoute);
     } catch (err: any) {
       setErrorMessage(err.response?.data?.message || 'Verification failed. Please try again.');
     } finally {

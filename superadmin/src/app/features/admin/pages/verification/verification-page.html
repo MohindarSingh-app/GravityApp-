@@ -1,30 +1,176 @@
-<section class="page-head">
-  <div>
-    <h1>Partner Verification</h1>
-    <p>Submitted applications from the live partner database. Review actions are not connected.</p>
-  </div>
-  <span class="badge b-y">{{ ops.verifications().length }} pending</span>
-</section>
-
-@if (ops.sourceStatus('verification') === 'loading') {
-<div class="panel"><div class="panel-body empty-state">Loading submitted applications…</div></div>
-} @else if (ops.sourceStatus('verification') === 'not-connected') {
-<div class="panel"><div class="panel-body empty-state">No partner application source is connected.</div></div>
-} @else {
-<div class="card-list">
-  @for (v of ops.verifications(); track v.id) {
-  <div class="op-card">
-    <div class="oc-icon">{{ v.name.charAt(0) }}</div>
-    <div class="oc-main">
-      <strong>{{ v.name }} <span class="badge b-b">{{ v.type }}</span></strong>
-      <small>Applied {{ v.appliedAt }} · Documents: {{ v.documents.join(', ') }}</small>
+<main class="verification-page">
+  <header class="page-head verification-heading">
+    <div>
+      <span class="verification-eyebrow">FIELD PARTNERS · KYC &amp; COMPLIANCE</span>
+      <h1>Partner Verification</h1>
+      <p>Review partner details and submitted documents before enabling their account.</p>
     </div>
-    <div class="oc-actions"><span class="status-pill info">Read-only</span></div>
-  </div>
-  } @empty {
-  <div class="panel">
-    <div class="panel-body empty-state">No submitted partner applications are pending review.</div>
-  </div>
+    <div class="verification-heading-actions">
+      <span class="verification-pill">{{ ops.verifications().length }} applications</span>
+      <button class="verification-button" type="button" (click)="ops.refreshVerification()">Refresh</button>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="verification-alert" role="alert">{{ error() }}</p>
   }
-</div>
-}
+  @if (ops.loadErrors()['verification']; as loadError) {
+    <p class="verification-alert" role="alert">{{ loadError }}</p>
+  }
+  @if (ops.sourceStatus('verification') === 'loading') {
+    <section class="panel"><div class="panel-body empty-state">Loading partner applications…</div></section>
+  } @else if (ops.sourceStatus('verification') === 'not-connected') {
+    <section class="panel"><div class="panel-body empty-state">The partner verification data source is unavailable.</div></section>
+  } @else {
+    <section class="expertise-review-panel panel" aria-labelledby="expertise-review-title">
+      <header class="expertise-review-heading">
+        <div>
+          <span class="verification-eyebrow">SKILLS REVIEW</span>
+          <h2 id="expertise-review-title">Expertise approvals</h2>
+          <p>Review partner skill changes submitted from the Partner app.</p>
+        </div>
+        <span class="verification-pill warn">{{ expertiseReviews().length }} waiting</span>
+      </header>
+      <div class="expertise-review-list">
+        @for (review of expertiseReviews(); track review.id) {
+          <article class="expertise-review-card">
+            <div class="expertise-review-copy">
+              <strong>{{ review.name }}</strong>
+              <small>{{ review.partnerRole.replace('_', ' ') }} · {{ review.qualification || 'Qualification not provided' }} · {{ review.experience || 'Experience not provided' }}</small>
+              <p>{{ review.expertise.join(' · ') || 'Expertise selection submitted' }}</p>
+              <small>Submitted {{ review.submittedAt || 'date not recorded' }}</small>
+            </div>
+            <div class="expertise-review-actions">
+              <button
+                type="button"
+                class="verification-button verification-button-approve"
+                [disabled]="expertiseBusyId() === review.id"
+                (click)="reviewExpertise(review.id, 'approved')"
+              >Approve</button>
+              <button
+                type="button"
+                class="verification-button verification-button-danger"
+                [disabled]="expertiseBusyId() === review.id"
+                (click)="reviewExpertise(review.id, 'rejected')"
+              >Reject</button>
+            </div>
+          </article>
+        } @empty {
+          <div class="expertise-review-empty">No expertise changes are waiting for review.</div>
+        }
+      </div>
+    </section>
+
+    <section class="verification-workspace panel">
+      <aside class="verification-queue" aria-label="Partner application queue">
+        <div class="verification-queue-heading">
+          <div><span class="verification-eyebrow">REVIEW QUEUE</span><h2>Applications</h2></div>
+          <span class="verification-queue-count">{{ ops.verifications().length }} records</span>
+        </div>
+        <div class="verification-queue-list">
+          @for (application of ops.verifications(); track application.id) {
+            <button
+              type="button"
+              class="verification-queue-item"
+              [class.selected]="selectedId() === application.id"
+              [attr.aria-pressed]="selectedId() === application.id"
+              (click)="select(application.id)"
+            >
+              <span class="verification-avatar">{{ application.name.charAt(0).toUpperCase() }}</span>
+              <span class="verification-queue-copy">
+                <strong>{{ application.name }}</strong>
+                <small>{{ application.type }} · {{ application.city || 'Location not provided' }}</small>
+                <small>Submitted {{ application.appliedAt || 'date not recorded' }}</small>
+              </span>
+              <span class="verification-pill" [class]=" 'verification-pill ' + statusTone(application.status) ">
+                {{ application.status.replace('_', ' ') }}
+              </span>
+            </button>
+          } @empty {
+            <div class="verification-queue-empty">
+              <strong>No applications awaiting review</strong>
+              <span>Submitted partner applications will appear here.</span>
+            </div>
+          }
+        </div>
+      </aside>
+
+      <section class="verification-inspector" aria-live="polite">
+        @if (selected(); as application) {
+          <header class="verification-inspector-heading">
+            <div>
+              <span class="verification-eyebrow">{{ application.type }}</span>
+              <h2>{{ application.name }}</h2>
+              <p>{{ application.contactName || 'Contact not provided' }} · {{ application.city || 'Location not provided' }}</p>
+            </div>
+            <span class="verification-pill" [class]=" 'verification-pill ' + statusTone(application.status) ">
+              {{ application.status.replace('_', ' ') }}
+            </span>
+          </header>
+
+          <div class="verification-profile-grid">
+            <div><span>Service areas</span><strong>{{ application.serviceAreas || 'Not recorded' }}</strong></div>
+            <div><span>Qualification</span><strong>{{ application.qualification || 'Not recorded' }}</strong></div>
+            <div><span>Experience</span><strong>{{ application.experience || 'Not recorded' }}</strong></div>
+            <div><span>Trust score</span><strong>{{ application.trustScore ?? 'Not available' }}</strong></div>
+            <div><span>Face match</span><strong>{{ application.faceMatchPct === null ? 'Not available' : application.faceMatchPct + '%' }}</strong></div>
+            <div><span>Bank verification</span><strong>{{ application.pennyDropVerified ? 'Verified' : 'Not verified' }}</strong></div>
+          </div>
+
+          <div class="verification-documents-heading">
+            <div><span class="verification-eyebrow">ONBOARDING</span><h3>Submitted documents</h3></div>
+            <span>{{ application.documents.length }} documents</span>
+          </div>
+          <div class="verification-document-list">
+            @for (document of application.documents; track document.id) {
+              <article class="verification-document">
+                <div class="verification-document-copy">
+                  <strong>{{ document.type }}</strong>
+                  <small>{{ document.fileName }} · {{ document.status }}</small>
+                  @if (document.documentNumberMasked) {
+                    <small>Document number: {{ document.documentNumberMasked }}</small>
+                  }
+                  @if (document.rejectionReason) {
+                    <p class="verification-document-reason">{{ document.rejectionReason }}</p>
+                  }
+                </div>
+              </article>
+            } @empty {
+              <p class="verification-document-empty">No documents are attached to this application.</p>
+            }
+          </div>
+
+          @if (isReviewable(application)) {
+            <div class="verification-heading-actions">
+              <button
+                type="button"
+                class="verification-button verification-button-approve"
+                [disabled]="busy()"
+                (click)="approve(application.id)"
+              >Approve</button>
+              <button
+                type="button"
+                class="verification-button verification-button-warning"
+                [disabled]="busy()"
+                (click)="requestInformation(application.id)"
+              >Request information</button>
+              <button
+                type="button"
+                class="verification-button verification-button-danger"
+                [disabled]="busy()"
+                (click)="reject(application.id)"
+              >Reject</button>
+            </div>
+          } @else {
+            <p class="verification-readonly-note">This onboarding application has already been reviewed.</p>
+          }
+        } @else {
+          <div class="verification-inspector-empty">
+            <strong>Select an application</strong>
+            <span>Choose an item from the queue to review the partner profile and documents.</span>
+          </div>
+        }
+      </section>
+    </section>
+  }
+</main>
