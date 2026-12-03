@@ -2,6 +2,7 @@ const { getDefaultConfig } = require('@react-native/metro-config');
 const path = require('path');
 
 const config = getDefaultConfig(__dirname);
+config.watchFolders = [...config.watchFolders, path.resolve(__dirname, '..', 'shared')];
 const featureFlagsPath = path.join(
   path.dirname(require.resolve('react-native/package.json')),
   'src',
