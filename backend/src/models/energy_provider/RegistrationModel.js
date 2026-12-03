@@ -59,6 +59,23 @@ const RegistrationModel = {
       [userId, role]
     ),
 
+  findLatestSubmittedByUserAndRole: async (userId, role, handle = db) =>
+    handle.get(
+      `SELECT * FROM \`${TABLE}\` WHERE \`user_id\` = ? AND \`partner_role\` = ? AND \`status\` <> 'draft' ORDER BY \`id\` DESC LIMIT 1`,
+      [userId, role]
+    ),
+
+  restoreExpiredDisputeSuspension: async (application, handle = db) => {
+    if (application?.status !== 'suspended' || !application.suspension_until) return application;
+    const expiresAt = new Date(application.suspension_until).getTime();
+    if (!Number.isFinite(expiresAt) || expiresAt > Date.now()) return application;
+    return RegistrationModel.updateById(application.id, {
+      status: application.suspension_previous_status || 'pending',
+      suspension_until: null,
+      suspension_previous_status: null,
+    }, handle);
+  },
+
   /** Most recent draft application, optionally filtered to a partner role. */
   findUnsubmittedByMobile: async (mobile, role, handle = db) =>
     handle.get(
@@ -127,6 +144,9 @@ const RegistrationModel = {
       email: row.email,
       partnerRole: row.partner_role,
       status: row.status,
+      suspensionUntil: row.suspension_until || null,
+      skillTier: row.skill_tier || null,
+      reverificationRequired: !!row.reverification_required,
       currentStep: row.current_step,
       personalDetails: parseJson(row.personal_details, null),
       professionalDetails: parseJson(row.professional_details, null),

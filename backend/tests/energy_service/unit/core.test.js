@@ -17,6 +17,12 @@ test('accepts format-correct GSTIN values and rejects malformed values', () => {
 test('normalizes Indian phone numbers to E.164', () => {
   assert.equal(normalizePhone('9876543210'), '+919876543210');
   assert.equal(normalizePhone('+91 98765 43210'), '+919876543210');
+  assert.equal(normalizePhone('09876543210'), '+919876543210');
+  assert.equal(normalizePhone('91 98765 43210'), '+919876543210');
+  assert.equal(normalizePhone('+1 415 555 2671'), '+14155552671');
+  assert.throws(() => normalizePhone('987654321'));
+  assert.throws(() => normalizePhone('14155552671'));
+  assert.throws(() => normalizePhone('+91 12345 67890'));
   assert.equal(isValidPhone('12345'), false);
 });
 

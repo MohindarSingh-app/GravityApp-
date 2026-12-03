@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../../middleware/energy_provider/auth');
+const { authenticate, requireApprovedPartner } = require('../../middleware/energy_provider/auth');
 const {
   listProducts,
   listMyProducts,
@@ -18,9 +18,11 @@ const {
   markEarningPaid,
   listNotifications,
   markNotificationRead,
+  listDisputes,
+  raiseDispute,
 } = require('../../controllers/energy_provider/marketplaceController');
 
-router.use(authenticate);
+router.use(authenticate, requireApprovedPartner);
 
 // Supplier catalogue
 router.get('/products', listProducts);
@@ -41,6 +43,10 @@ router.get('/earnings/summary', earningsSummary);
 router.get('/earnings', listEarnings);
 router.get('/earnings/:id', getEarning);
 router.post('/earnings/:id/paid', markEarningPaid);
+
+// Disputes
+router.get('/disputes', listDisputes);
+router.post('/disputes', raiseDispute);
 
 // Notifications
 router.get('/notifications', listNotifications);

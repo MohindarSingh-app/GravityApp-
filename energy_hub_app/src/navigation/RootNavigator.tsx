@@ -8,7 +8,7 @@ import { GetStartedScreen } from '../screens/auth/GetStartedScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { OtpScreen } from '../screens/auth/OtpScreen';
 import { RoleSelectScreen } from '../screens/auth/RoleSelectScreen';
-import { UserRole } from '../types';
+import { ApplicationStatus, UserRole } from '../types';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { RegistrationFlowScreen } from '../screens/registration/RegistrationFlowScreen';
 import { StatusScreen } from '../screens/dashboard/StatusScreen';
@@ -16,6 +16,7 @@ import { JobsScreen } from '../screens/marketplace/JobsScreen';
 import { HelpSupportScreen } from '../screens/marketplace/HelpSupportScreen';
 import { JobDetailScreen } from '../screens/marketplace/JobDetailScreen';
 import { MaskedCallScreen } from '../screens/marketplace/MaskedCallScreen';
+import { JobMessagesScreen } from '../screens/marketplace/JobMessagesScreen';
 import { DeliveryScreen } from '../screens/marketplace/DeliveryScreen';
 import { IncomingHardwareScreen } from '../screens/marketplace/IncomingHardwareScreen';
 import { WorkshopJobDetailScreen } from '../screens/marketplace/WorkshopJobDetailScreen';
@@ -43,10 +44,11 @@ export type RootStackParamList = {
   RoleSelect: { mobile: string; roleSelectionToken: string; roles: Array<{ userId: number; role: UserRole; status: string; registrationId?: number | null }> };
   Register: undefined;
   PersonalInfo: { registrationId: string; mobile: string; email: string; partnerRole?: UserRole } | undefined;
-  Status: undefined;
+  Status: { registrationId: string; status: ApplicationStatus; message?: string };
   Jobs: { mode?: 'open' | 'mine' | 'delivery' } | undefined;
   JobDetail: { jobId: number; job?: any };
   MaskedCall: { jobId: number; job?: any };
+  JobMessages: { jobId: number; job?: any };
   Delivery: { jobId: number; job?: any };
   SupplierCatalog: undefined;
   SupplierProductForm: { product?: SupplierProduct } | undefined;
@@ -100,6 +102,7 @@ const AuthenticatedScreens = (
     <Stack.Screen name="Jobs" component={JobsScreen} />
     <Stack.Screen name="JobDetail" component={JobDetailScreen} />
     <Stack.Screen name="MaskedCall" component={MaskedCallScreen} />
+    <Stack.Screen name="JobMessages" component={JobMessagesScreen} />
     <Stack.Screen name="Delivery" component={DeliveryScreen} />
     <Stack.Screen name="IncomingHardware" component={IncomingHardwareScreen} />
     <Stack.Screen name="WorkshopJobDetail" component={WorkshopJobDetailScreen} />
@@ -127,13 +130,21 @@ const TAB_BAR_HIDDEN_ROUTES = new Set([
   'Status',
   'JobDetail',
   'MaskedCall',
+  'JobMessages',
   'Delivery',
   'WorkshopJobDetail',
   'JobCompleted',
 ]);
 
 export const RootNavigator: React.FC = () => {
-  const { isLoading, isAuthenticated, user, previewRole } = useAuth();
+  const {
+    isLoading,
+    isAuthenticated,
+    user,
+    previewRole,
+    postLoginRoute,
+    clearPostLoginRoute,
+  } = useAuth();
   const activeRole = previewRole || user?.role;
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   const [currentRoute, setCurrentRoute] = React.useState<{ name: string; params?: object } | null>(null);
@@ -159,16 +170,18 @@ export const RootNavigator: React.FC = () => {
     const currentIsAdmin = currentRoute?.name === 'AdminSchedule';
     const roleChanged = previousRole.current !== activeRole;
     if (navigationRef.isReady() && (!wasAuthenticated.current || roleChanged || currentIsAdmin !== shouldOpenAdmin)) {
+      const initialRoute = postLoginRoute || (shouldOpenAdmin ? { name: 'AdminSchedule' as const } : roleLandingRoute());
       navigationRef.reset({
         index: 0,
-        routes: [shouldOpenAdmin ? { name: 'AdminSchedule' } : roleLandingRoute()],
+        routes: [initialRoute],
       });
+      clearPostLoginRoute();
       updateCurrentRoute();
     }
 
     wasAuthenticated.current = true;
     previousRole.current = activeRole;
-  }, [isLoading, isAuthenticated, activeRole, currentRoute?.name]);
+  }, [isLoading, isAuthenticated, activeRole, currentRoute?.name, postLoginRoute, clearPostLoginRoute]);
 
   const { appearance, colors } = useUserPreferences();
   const navigationTheme = {

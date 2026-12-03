@@ -8,9 +8,8 @@
  *    documented next to them
  *  - `created_at` / `updated_at` are maintained by the application layer
  *
- * The same declaration is rendered to MySQL 8 and SQLite, so the product can be
- * pointed at a hosted MySQL instance through DATABASE_URL without any code
- * change, while still running locally with zero setup.
+ * The same declaration is rendered for PostgreSQL, MySQL, and isolated SQLite
+ * smoke tests. Runtime PostgreSQL connection settings come from the shared DB_* environment.
  */
 
 const tables = {
@@ -64,6 +63,7 @@ const tables = {
       { name: 'mobile_role', columns: ['mobile', 'role'], unique: true },
       { name: 'role', columns: ['role'] },
       { name: 'status', columns: ['status'] },
+      { name: 'availability', columns: ['role', 'status', 'is_online', 'is_busy'] },
     ],
   },
 
@@ -185,6 +185,8 @@ const tables = {
       customer_name: { type: 'text' },
       customer_company: { type: 'text' },
       customer_phone: { type: 'text' },
+      customer_email: { type: 'text' },
+      customer_user_id: { type: 'text' },
       site_address: { type: 'text', long: true },
       site_area: { type: 'text' },
       latitude: { type: 'real' },
@@ -202,7 +204,13 @@ const tables = {
       stage: { type: 'text' },
       // partner assigned to the job
       assigned_partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
+      assigned_at: { type: 'datetime' },
       scheduled_at: { type: 'text' },
+      estimated_duration_hours: { type: 'real' },
+      schedule_revision: { type: 'int', default: 0 },
+      schedule_status: { type: 'text', default: 'unplanned' },
+      work_paused_at: { type: 'datetime' },
+      pause_reason: { type: 'text' },
       sla_due_at: { type: 'datetime' },
       sla_paused: { type: 'bool', default: 0 },
       // whether the customer asked for a repair-centre recommendation
@@ -221,7 +229,105 @@ const tables = {
       { name: 'reference', columns: ['reference_id'], unique: true },
       { name: 'status', columns: ['status'] },
       { name: 'target_role', columns: ['target_role'] },
+      { name: 'marketplace_open', columns: ['target_role', 'status', 'id'] },
       { name: 'assigned', columns: ['assigned_partner_id'] },
+    ],
+  },
+
+  job_ratings: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
+      customer_user_id: { type: 'text' },
+      rating: { type: 'int' },
+      feedback: { type: 'text', long: true },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job', columns: ['job_id'], unique: true },
+      { name: 'partner_created', columns: ['partner_id', 'created_at'] },
+    ],
+  },
+
+  job_schedule_proposals: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      revision: { type: 'int' },
+      partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
+      created_by_type: { type: 'text', default: 'partner' },
+      start_date: { type: 'text' },
+      estimated_hours: { type: 'real' },
+      day_plan: { type: 'json' },
+      milestones: { type: 'json' },
+      // pending_customer | approved | rejected | superseded
+      status: { type: 'text', default: 'pending_customer' },
+      decision_note: { type: 'text' },
+      decided_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job_revision', columns: ['job_id', 'revision'], unique: true },
+      { name: 'partner_status', columns: ['partner_id', 'status'] },
+    ],
+  },
+
+  job_schedule_days: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      proposal_id: { type: 'int', references: { table: 'job_schedule_proposals', column: 'id' } },
+      partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
+      day_number: { type: 'int' },
+      work_date: { type: 'text' },
+      expected_hours: { type: 'real' },
+      plan: { type: 'text', long: true },
+      // planned | in_progress | completed | blocked | superseded
+      status: { type: 'text', default: 'planned' },
+      started_at: { type: 'datetime' },
+      completed_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job_proposal_day', columns: ['job_id', 'proposal_id', 'day_number'], unique: true },
+      { name: 'partner_work_date', columns: ['partner_id', 'work_date'] },
+    ],
+  },
+
+  job_schedule_events: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      day_id: { type: 'int', references: { table: 'job_schedule_days', column: 'id' } },
+      actor_type: { type: 'text' },
+      actor_id: { type: 'text' },
+      event_type: { type: 'text' },
+      note: { type: 'text', long: true },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [{ name: 'job_created', columns: ['job_id', 'created_at'] }],
+  },
+
+  job_milestones: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      proposal_id: { type: 'int', references: { table: 'job_schedule_proposals', column: 'id' } },
+      sequence: { type: 'int' },
+      title: { type: 'text' },
+      amount: { type: 'real' },
+      due_date: { type: 'text' },
+      // awaiting_work | payment_due | paid | verified | payout_pending | paid_out
+      status: { type: 'text', default: 'awaiting_work' },
+      completed_at: { type: 'datetime' },
+      verified_at: { type: 'datetime' },
+      verified_by: { type: 'text' },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job_proposal_sequence', columns: ['job_id', 'proposal_id', 'sequence'], unique: true },
+      { name: 'proposal', columns: ['proposal_id'] },
     ],
   },
 
@@ -236,6 +342,28 @@ const tables = {
       created_at: { type: 'datetime' },
     },
     indexes: [{ name: 'job', columns: ['job_id'] }],
+  },
+
+  job_quotes: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      revision: { type: 'int' },
+      service_charge: { type: 'real', default: 0 },
+      parts_total: { type: 'real', default: 0 },
+      total_amount: { type: 'real', default: 0 },
+      parts: { type: 'json', default: '[]' },
+      status: { type: 'text' },
+      submitted_by: { type: 'int', references: { table: 'users', column: 'id' } },
+      decision_note: { type: 'text' },
+      decided_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+      updated_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job', columns: ['job_id'] },
+      { name: 'job_revision', columns: ['job_id', 'revision'], unique: true },
+    ],
   },
 
   job_workflow_steps: {
@@ -268,6 +396,9 @@ const tables = {
       job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
       latitude: { type: 'real' },
       longitude: { type: 'real' },
+      accuracy_m: { type: 'real' },
+      heading_degrees: { type: 'real' },
+      speed_mps: { type: 'real' },
       created_at: { type: 'datetime' },
       updated_at: { type: 'datetime' },
     },
@@ -275,6 +406,69 @@ const tables = {
       { name: 'job', columns: ['job_id'], unique: true },
       { name: 'updated_at', columns: ['updated_at'] },
     ],
+  },
+
+  job_live_location_history: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      latitude: { type: 'real' },
+      longitude: { type: 'real' },
+      accuracy_m: { type: 'real' },
+      heading_degrees: { type: 'real' },
+      speed_mps: { type: 'real' },
+      recorded_at: { type: 'datetime' },
+      expires_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job_recorded_at', columns: ['job_id', 'recorded_at'] },
+      { name: 'expires_at', columns: ['expires_at'] },
+    ],
+  },
+
+  job_messages: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      sender_type: { type: 'text' },
+      sender_id: { type: 'text' },
+      body: { type: 'text', long: true },
+      read_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job_message_order', columns: ['job_id', 'id'] },
+      { name: 'sender_rate', columns: ['job_id', 'sender_type', 'sender_id', 'created_at'] },
+    ],
+  },
+
+  job_message_blocks: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      blocker_type: { type: 'text' },
+      blocker_id: { type: 'text' },
+      blocked_type: { type: 'text' },
+      blocked_id: { type: 'text' },
+      is_active: { type: 'bool', default: 1 },
+      updated_at: { type: 'datetime' },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [
+      { name: 'job_message_block_pair', columns: ['job_id', 'blocker_type', 'blocker_id', 'blocked_type', 'blocked_id'], unique: true },
+    ],
+  },
+
+  job_message_reports: {
+    columns: {
+      id: { type: 'id' },
+      job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      reporter_type: { type: 'text' },
+      reporter_id: { type: 'text' },
+      reason: { type: 'text' },
+      created_at: { type: 'datetime' },
+    },
+    indexes: [{ name: 'job_message_reports_job', columns: ['job_id', 'created_at'] }],
   },
 
   job_parts: {
@@ -316,6 +510,7 @@ const tables = {
     indexes: [
       { name: 'job', columns: ['job_id'] },
       { name: 'job_partner', columns: ['job_id', 'partner_id'], unique: true },
+      { name: 'partner', columns: ['partner_id', 'id'] },
     ],
   },
 
@@ -356,6 +551,7 @@ const tables = {
       id: { type: 'id' },
       partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
       job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      milestone_id: { type: 'int', references: { table: 'job_milestones', column: 'id' } },
       // service | delivery
       source: { type: 'text' },
       gross_amount: { type: 'real', default: 0 },
@@ -372,6 +568,7 @@ const tables = {
       { name: 'partner', columns: ['partner_id'] },
       { name: 'source', columns: ['source'] },
       { name: 'status', columns: ['status'] },
+      { name: 'milestone', columns: ['milestone_id'], unique: true },
     ],
   },
 
@@ -396,13 +593,17 @@ const tables = {
       id: { type: 'id' },
       partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
       job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
+      idempotency_key: { type: 'text' },
       type: { type: 'text' },
       title: { type: 'text' },
       body: { type: 'text', long: true },
       is_read: { type: 'bool', default: 0 },
       created_at: { type: 'datetime' },
     },
-    indexes: [{ name: 'partner', columns: ['partner_id'] }],
+    indexes: [
+      { name: 'partner', columns: ['partner_id', 'id'] },
+      { name: 'idempotency_key', columns: ['idempotency_key'], unique: true },
+    ],
   },
 
   audit_logs: {

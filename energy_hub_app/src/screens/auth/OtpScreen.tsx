@@ -75,6 +75,30 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
         return;
       }
 
+      if (requiresRegistration && !registrationId) {
+        setError('Your registration could not be found. Please start again.');
+        return;
+      }
+
+      const nextRoute = requiresRegistration
+        ? {
+            name: 'PersonalInfo' as const,
+            params: {
+              registrationId: String(registrationId),
+              mobile,
+              email: user.email || '',
+            },
+          }
+        : user.role !== 'admin' && user.status !== 'approved'
+          ? {
+              name: 'Status' as const,
+              params: {
+                registrationId: String(registrationId ?? ''),
+                status: user.status || 'under_review',
+              },
+            }
+          : { name: user.role === 'admin' ? 'AdminSchedule' as const : 'Home' as const };
+
       await login(token, {
         id: user.id,
         mobile: user.mobile || mobile,
@@ -83,22 +107,7 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
         status: user.status,
         token,
         refreshToken: refreshToken || '',
-      });
-
-      if (requiresRegistration) {
-        navigation.replace('PersonalInfo', {
-          registrationId: String(registrationId),
-          mobile,
-          email: user.email,
-        });
-      } else if (user.role !== 'admin' && user.status !== 'approved') {
-        navigation.replace('Status', {
-          registrationId: String(registrationId ?? ''),
-          status: user.status || 'under_review',
-        });
-      } else {
-        navigation.replace(user.role === 'admin' ? 'AdminSchedule' : 'Home');
-      }
+      }, nextRoute);
     } catch (err: any) {
       setErrorMessage(err.response?.data?.message || 'Verification failed. Please try again.');
     } finally {

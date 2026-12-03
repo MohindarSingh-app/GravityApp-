@@ -101,6 +101,7 @@ export interface PlatformRegistration {
     rating: number | null;
     ratingCount: number | null;
     ratings: Array<{ rating: number; service: string; at: string | null }>;
+    avatarUrl?: string | null;
     latestService: {
       id: string;
       title: string;
@@ -185,15 +186,20 @@ export interface PlatformRegistrationDetails {
     lastLoginAt: string | null;
     updatedAt: string | null;
     currentWork: {
+      id: string;
       reference: string | null;
       title: string;
       stage: string;
       site: string | null;
+      startedAt: string | null;
+      checkedInAt: string | null;
       lastLocationUpdateAt: string | null;
       liveLocation: {
         latitude: number;
         longitude: number;
       } | null;
+      distanceKm: number | null;
+      travelEtaMinutes: number | null;
     } | null;
     partnerSince: string | null;
     travelRadiusKm: number | null;
@@ -214,6 +220,7 @@ export interface PlatformRegistrationDetails {
       industry: string | null;
       location: string | null;
       status: string | null;
+      approvalReason?: string | null;
     }>;
     sites: Array<{
       name: string;
@@ -233,7 +240,11 @@ export interface PlatformRegistrationDetails {
       createdAt: string | null;
     }>;
     documents: Array<{
+      id: string;
       type: string;
+      fileName: string;
+      mimeType: string;
+      canPreview: boolean;
       status: string;
       uploadedAt: string | null;
       rejectionReason: string | null;

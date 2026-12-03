@@ -1,0 +1,91 @@
+import React from 'react';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { describe, expect, it, jest } from '@jest/globals';
+import { RegisterScreen } from '../RegisterScreen';
+import { UserPreferencesProvider } from '../../../providers/UserPreferencesProvider';
+import { isValidIndianMobile, normalizeIndianMobileInput } from '../../../components/PhoneNumberInput';
+
+const mockLogin = jest.fn<(...args: unknown[]) => Promise<void>>();
+const mockRegisterStart = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockVerifyOtp = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+
+jest.mock('../../../providers/AuthProvider', () => ({
+  useAuth: () => ({ login: mockLogin }),
+}));
+
+jest.mock('../../../services/api', () => ({
+  apiService: {
+    registerStart: (...args: unknown[]) => mockRegisterStart(...args),
+    verifyOtp: (...args: unknown[]) => mockVerifyOtp(...args),
+  },
+}));
+
+describe('RegisterScreen', () => {
+  it('accepts valid 10-digit Indian mobile numbers and normalizes common prefixes', () => {
+    expect(isValidIndianMobile('6377595936')).toBe(true);
+    expect(normalizeIndianMobileInput('+91 63775 95936')).toBe('6377595936');
+    expect(normalizeIndianMobileInput('06377595936')).toBe('6377595936');
+    expect(isValidIndianMobile('5377595936')).toBe(false);
+  });
+
+  it('does not silently truncate overlong or foreign-prefixed input into a valid Indian number', () => {
+    expect(normalizeIndianMobileInput('+91 63775 95936 1')).toBe('9163775959361');
+    expect(isValidIndianMobile('+91 63775 95936 1')).toBe(false);
+    expect(normalizeIndianMobileInput('+1 63775 95936')).toBe('16377595936');
+    expect(isValidIndianMobile('+1 63775 95936')).toBe(false);
+  });
+
+  it('hands registration navigation to the authenticated root after OTP verification', async () => {
+    mockLogin.mockResolvedValue(undefined);
+    mockRegisterStart.mockResolvedValue({
+      success: true,
+      data: { id: 6, devOtp: '123456' },
+    });
+    mockVerifyOtp.mockResolvedValue({
+      success: true,
+      data: {
+        token: 'partner-token',
+        refreshToken: 'partner-refresh-token',
+        user: {
+          id: '12',
+          mobile: '6377595936',
+          email: 'partner@example.com',
+          role: 'service_partner',
+          status: 'pending',
+        },
+        registrationId: 6,
+        requiresRegistration: true,
+      },
+    });
+    const navigation = { replace: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <RegisterScreen route={{ params: {} }} navigation={navigation} />
+      </UserPreferencesProvider>
+    );
+
+    fireEvent.changeText(screen.getByLabelText('Mobile Number'), '+91 63775 95936');
+    fireEvent.changeText(screen.getByLabelText('Email Address'), 'partner@example.com');
+    fireEvent.press(screen.getByText('Verify mobile & continue'));
+
+    await waitFor(() => expect(screen.getByLabelText('One-time password')).toBeTruthy());
+    expect(mockRegisterStart).toHaveBeenCalledWith('6377595936', 'partner@example.com', 'service_partner');
+    fireEvent.changeText(screen.getByLabelText('One-time password'), '123456');
+    fireEvent.press(screen.getByText('Verify & Continue'));
+
+    await waitFor(() => expect(mockLogin).toHaveBeenCalledWith(
+      'partner-token',
+      expect.objectContaining({ id: '12', role: 'service_partner' }),
+      {
+        name: 'PersonalInfo',
+        params: {
+          registrationId: '6',
+          mobile: '6377595936',
+          email: 'partner@example.com',
+          partnerRole: 'service_partner',
+        },
+      },
+    ));
+    expect(navigation.replace).not.toHaveBeenCalled();
+  }, 20000);
+});

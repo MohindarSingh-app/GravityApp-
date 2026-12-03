@@ -5,7 +5,7 @@
  */
 
 const { db, nowIso } = require('../../db/energy_provider/index');
-const { insertInto, updateTable } = require('./helpers');
+const { insertInto, updateTable, parseJson } = require('./helpers');
 
 /**
  * Build a small CRUD model for a table whose columns map 1:1 to the API shape.
@@ -70,34 +70,73 @@ const WorkflowStepModel = makeCrud('job_workflow_steps', {
 });
 
 const LiveLocationModel = {
-  upsert: async (jobId, latitude, longitude, handle = db) => {
+  upsert: async (jobId, location, handle = db) => {
     const timestamp = nowIso();
+    const values = [
+      jobId,
+      location.latitude,
+      location.longitude,
+      location.accuracyM ?? null,
+      location.headingDegrees ?? null,
+      location.speedMps ?? null,
+      timestamp,
+      timestamp,
+    ];
     const sql = db.driver === 'postgres'
-      ? `INSERT INTO job_live_locations (job_id, latitude, longitude, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+      ? `INSERT INTO job_live_locations
+           (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (job_id) DO UPDATE
            SET latitude = EXCLUDED.latitude,
                longitude = EXCLUDED.longitude,
+               accuracy_m = EXCLUDED.accuracy_m,
+               heading_degrees = EXCLUDED.heading_degrees,
+               speed_mps = EXCLUDED.speed_mps,
                updated_at = EXCLUDED.updated_at`
       : db.driver === 'mysql'
-        ? `INSERT INTO job_live_locations (job_id, latitude, longitude, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+        ? `INSERT INTO job_live_locations
+             (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE
              latitude = VALUES(latitude),
              longitude = VALUES(longitude),
+             accuracy_m = VALUES(accuracy_m),
+             heading_degrees = VALUES(heading_degrees),
+             speed_mps = VALUES(speed_mps),
              updated_at = VALUES(updated_at)`
-        : `INSERT INTO job_live_locations (job_id, latitude, longitude, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+        : `INSERT INTO job_live_locations
+             (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(job_id) DO UPDATE SET
              latitude = excluded.latitude,
              longitude = excluded.longitude,
+             accuracy_m = excluded.accuracy_m,
+             heading_degrees = excluded.heading_degrees,
+             speed_mps = excluded.speed_mps,
              updated_at = excluded.updated_at`;
-    await handle.run(sql, [jobId, latitude, longitude, timestamp, timestamp]);
+    await handle.run(sql, values);
+    await handle.run(
+      `INSERT INTO job_live_location_history
+         (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, recorded_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        ...values.slice(0, 6),
+        timestamp,
+        new Date(Date.now() + (7 * 24 * 60 * 60 * 1000)).toISOString(),
+      ],
+    );
+    await handle.run(
+      'DELETE FROM job_live_location_history WHERE expires_at <= ?',
+      [timestamp],
+    );
     return handle.get('SELECT * FROM job_live_locations WHERE job_id = ?', [jobId]);
   },
 
   deleteForJob: async (jobId, handle = db) =>
     handle.run('DELETE FROM job_live_locations WHERE job_id = ?', [jobId]),
+
+  deleteExpiredHistory: async (handle = db, now = nowIso()) =>
+    handle.run('DELETE FROM job_live_location_history WHERE expires_at <= ?', [now]),
 };
 
 const PartModel = makeCrud('job_parts', {
@@ -138,6 +177,63 @@ const PartnerResponseModel = makeCrud('job_partner_responses', {
     declineReason: 'decline_reason',
   },
 });
+
+const JobQuoteModel = {
+  TABLE: 'job_quotes',
+
+  findById: async (id, handle = db) =>
+    handle.get('SELECT * FROM job_quotes WHERE id = ?', [id]),
+
+  findLatestByJob: async (jobId, handle = db) =>
+    handle.get(
+      'SELECT * FROM job_quotes WHERE job_id = ? ORDER BY revision DESC LIMIT 1',
+      [jobId],
+    ),
+
+  create: async (record, handle = db) => {
+    const id = await insertInto('job_quotes', {
+      job_id: record.jobId,
+      revision: record.revision,
+      service_charge: record.serviceCharge,
+      parts_total: record.partsTotal,
+      total_amount: record.totalAmount,
+      parts: JSON.stringify(record.parts || []),
+      status: record.status,
+      submitted_by: record.submittedBy,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    }, handle);
+    return JobQuoteModel.findById(id, handle);
+  },
+
+  updateById: async (id, updates, handle = db) => {
+    const columns = {
+      status: 'status',
+      decisionNote: 'decision_note',
+      decidedAt: 'decided_at',
+    };
+    const values = {};
+    for (const [key, column] of Object.entries(columns)) {
+      if (updates[key] !== undefined) values[column] = updates[key];
+    }
+    values.updated_at = nowIso();
+    await updateTable('job_quotes', id, values, handle);
+    return JobQuoteModel.findById(id, handle);
+  },
+
+  toApi: (row) => row ? ({
+    id: row.id,
+    revision: row.revision,
+    serviceCharge: Number(row.service_charge || 0),
+    partsTotal: Number(row.parts_total || 0),
+    totalAmount: Number(row.total_amount || 0),
+    parts: parseJson(row.parts, []),
+    status: row.status,
+    decisionNote: row.decision_note || '',
+    decidedAt: row.decided_at || null,
+    createdAt: row.created_at,
+  }) : null,
+};
 PartnerResponseModel.findByPartner = async (partnerId, handle = db) =>
   handle.query(
     `SELECT * FROM \`job_partner_responses\` WHERE \`partner_id\` = ? ORDER BY \`id\` DESC`,
@@ -218,6 +314,43 @@ const EarningsModel = {
 
 const NotificationModel = {
   TABLE: 'notifications',
+
+  hasJobOffer: async (partnerId, jobId, handle = db) =>
+    !!(await handle.get(
+      `SELECT 1 FROM \`notifications\`
+        WHERE \`partner_id\` = ? AND \`job_id\` = ? AND \`type\` = 'job_offer'
+        LIMIT 1`,
+      [partnerId, jobId]
+    )),
+
+  createJobOfferIfMissing: async (data, handle = db) => {
+    if (await NotificationModel.hasJobOffer(data.partnerId, data.jobId, handle)) return false;
+
+    const values = [
+      data.partnerId,
+      data.jobId,
+      `job-offer:${data.partnerId}:${data.jobId}`,
+      data.title || '',
+      data.body || '',
+      nowIso(),
+    ];
+    const sql = db.driver === 'postgres'
+      ? `INSERT INTO notifications
+           (partner_id, job_id, idempotency_key, type, title, body, is_read, created_at)
+         VALUES (?, ?, ?, 'job_offer', ?, ?, 0, ?)
+         ON CONFLICT (idempotency_key) DO NOTHING`
+      : db.driver === 'mysql'
+        ? `INSERT INTO notifications
+             (partner_id, job_id, idempotency_key, type, title, body, is_read, created_at)
+           VALUES (?, ?, ?, 'job_offer', ?, ?, 0, ?)
+           ON DUPLICATE KEY UPDATE id = id`
+        : `INSERT INTO notifications
+             (partner_id, job_id, idempotency_key, type, title, body, is_read, created_at)
+           VALUES (?, ?, ?, 'job_offer', ?, ?, 0, ?)
+           ON CONFLICT (idempotency_key) DO NOTHING`;
+    const result = await handle.run(sql, values);
+    return result.affectedRows > 0;
+  },
 
   findByPartner: async (partnerId, handle = db) =>
     handle.query(
@@ -368,6 +501,7 @@ module.exports = {
   PhotoModel,
   StageHistoryModel,
   PartnerResponseModel,
+  JobQuoteModel,
   EarningsModel,
   NotificationModel,
   AuditLogModel,

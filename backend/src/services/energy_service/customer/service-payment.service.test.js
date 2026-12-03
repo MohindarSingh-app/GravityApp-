@@ -1,0 +1,176 @@
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const test = require('node:test');
+const {
+  amountToPaise,
+  createServicePaymentService,
+  verifyWebhookSignature,
+} = require('./service-payment.service');
+
+const requestId = 'c2f5c955-b40a-49e1-9cb8-c4c06b4f8e98';
+
+function createPaymentPool() {
+  const payment = { id: 'payment-row', amount_paise: '12550', attempt_number: 1, job_id: 11, reference_id: 'QS-2026-000002-1', status: 'creating' };
+  let milestonePayment = null;
+  const job = {
+    request_id: requestId,
+    request_number: 'QS-2026-000002',
+    request_status: 'completed',
+    job_id: 11,
+    job_status: 'completed',
+    total_bill: '125.50',
+    customer_name: 'Customer',
+    customer_email: 'customer@example.com',
+    customer_phone: '+919876543210',
+  };
+  const client = {
+    async query(sql) {
+      const statement = sql.replace(/\s+/g, ' ').trim();
+      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(statement)) return { rows: [] };
+      if (statement.startsWith('SELECT r.id AS request_id')) return { rows: [job] };
+      if (statement.startsWith('SELECT * FROM service_job_payments')) return { rows: [] };
+      if (statement.startsWith('INSERT INTO service_job_payments')) return { rows: [payment] };
+      throw new Error(`Unexpected client SQL: ${statement}`);
+    },
+    release() {},
+  };
+  return {
+    payment,
+    async connect() { return client; },
+    async query(sql, params) {
+      const statement = sql.replace(/\s+/g, ' ').trim();
+      if (statement.startsWith('UPDATE service_job_payments')) {
+        if (statement.includes("SET status = 'paid'")) {
+          Object.assign(payment, {
+            status: 'paid',
+            provider_status: 'paid',
+            razorpay_payment_id: params[1],
+          });
+          return { rows: [payment] };
+        }
+        Object.assign(payment, {
+          razorpay_payment_link_id: params[1],
+          short_url: params[2],
+          status: 'created',
+          provider_status: params[3],
+        });
+        return { rows: [payment] };
+      }
+      if (statement.startsWith('SELECT * FROM service_job_payments WHERE razorpay_payment_link_id')) {
+        return { rows: payment.razorpay_payment_link_id === params[0] ? [payment] : [] };
+      }
+      if (statement.startsWith('SELECT * FROM service_milestone_payments WHERE razorpay_payment_link_id')) {
+        return { rows: milestonePayment && milestonePayment.razorpay_payment_link_id === params[0] ? [milestonePayment] : [] };
+      }
+      if (statement.startsWith('UPDATE service_milestone_payments')) {
+        Object.assign(milestonePayment, {
+          status: params[1],
+          razorpay_payment_id: params[2],
+          provider_status: params[3],
+        });
+        return { rows: [milestonePayment] };
+      }
+      if (statement.startsWith('UPDATE energy_provider.job_milestones')) {
+        return { rows: [] };
+      }
+      throw new Error(`Unexpected pool SQL: ${statement}`);
+    },
+    setMilestonePayment(row) { milestonePayment = row; },
+  };
+}
+
+test('service payment amounts are converted to paise and invalid totals are rejected', () => {
+  assert.equal(amountToPaise('125.50'), 12550);
+  assert.throws(() => amountToPaise(0), { code: 'SERVICE_PAYMENT_AMOUNT_INVALID' });
+});
+
+test('payment link amount is taken from the completed job total, not a client-supplied amount', async () => {
+  const pool = createPaymentPool();
+  let providerBody;
+  const payments = createServicePaymentService(pool, {
+    env: { RAZORPAY_KEY_ID: 'test-id', RAZORPAY_KEY_SECRET: 'test-secret' },
+    fetchImpl: async (_url, options) => {
+      providerBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        json: async () => ({
+          id: 'plink_test',
+          short_url: 'https://rzp.io/i/test',
+          reference_id: 'QS-2026-000002-1',
+          amount: 12550,
+          currency: 'INR',
+          status: 'created',
+        }),
+      };
+    },
+  });
+
+  const result = await payments.createPaymentLink({ company_id: 'company-id' }, requestId);
+  assert.equal(providerBody.amount, 12550);
+  assert.equal(providerBody.reference_id, 'QS-2026-000002-1');
+  assert.equal(result.payment.status, 'pending');
+  assert.equal(result.payment.paymentUrl, 'https://rzp.io/i/test');
+});
+
+test('payment webhook requires a valid HMAC and confirms the exact saved amount', async () => {
+  const secret = 'test-webhook-secret';
+  const body = Buffer.from(JSON.stringify({
+    event: 'payment_link.paid',
+    payload: {
+      payment_link: { entity: { id: 'plink_test', status: 'paid', amount: 12550, amount_paid: 12550, currency: 'INR' } },
+      payment: { entity: { id: 'pay_test' } },
+    },
+  }));
+  const signature = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  assert.equal(verifyWebhookSignature(body, signature, secret), true);
+  assert.equal(verifyWebhookSignature(body, '0'.repeat(64), secret), false);
+  const pool = createPaymentPool();
+  pool.payment.razorpay_payment_link_id = 'plink_test';
+  pool.payment.status = 'created';
+  const payments = createServicePaymentService(pool, { env: { RAZORPAY_WEBHOOK_SECRET: secret } });
+  assert.deepEqual(await payments.processWebhook(body, signature), { processed: true, status: 'paid' });
+  assert.equal(pool.payment.status, 'paid');
+  assert.equal(pool.payment.razorpay_payment_id, 'pay_test');
+
+  const mismatchPool = createPaymentPool();
+  mismatchPool.payment.razorpay_payment_link_id = 'plink_test';
+  mismatchPool.payment.status = 'created';
+  const mismatchPayments = createServicePaymentService(mismatchPool, { env: { RAZORPAY_WEBHOOK_SECRET: secret } });
+  const mismatchBody = Buffer.from(JSON.stringify({
+    event: 'payment_link.paid',
+    payload: { payment_link: { entity: { id: 'plink_test', status: 'paid', amount: 12550, amount_paid: 100, currency: 'INR' } } },
+  }));
+  const mismatchSignature = crypto.createHmac('sha256', secret).update(mismatchBody).digest('hex');
+  await assert.rejects(
+    mismatchPayments.processWebhook(mismatchBody, mismatchSignature),
+    { code: 'SERVICE_PAYMENT_AMOUNT_MISMATCH' },
+  );
+  assert.equal(mismatchPool.payment.status, 'created');
+});
+
+test('milestone payment webhook updates only the matching saved milestone capture', async () => {
+  const secret = 'test-webhook-secret';
+  const pool = createPaymentPool();
+  pool.setMilestonePayment({
+    id: 'milestone-payment-row',
+    milestone_id: 29,
+    amount_paise: '12550',
+    razorpay_payment_link_id: 'plink_milestone',
+    status: 'created',
+  });
+  const body = Buffer.from(JSON.stringify({
+    event: 'payment_link.paid',
+    payload: {
+      payment_link: { entity: { id: 'plink_milestone', status: 'paid', amount: 12550, amount_paid: 12550, currency: 'INR' } },
+      payment: { entity: { id: 'pay_milestone' } },
+    },
+  }));
+  const signature = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  const payments = createServicePaymentService(pool, { env: { RAZORPAY_WEBHOOK_SECRET: secret } });
+
+  assert.deepEqual(await payments.processWebhook(body, signature), {
+    processed: true,
+    status: 'paid',
+    milestoneId: '29',
+  });
+});

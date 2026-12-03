@@ -1,37 +1,434 @@
-<section class="page-head">
+<section class="page-head company-head">
   <div>
     <h1>Companies</h1>
-    <p>B2B customers — sites, users, AMC status & revenue.</p>
+    <p>Customer accounts, legal entities, sites, installed assets and credit health.</p>
+  </div>
+  <div class="company-head-status">
+    @if (demoAccountCount()) {
+      <span class="demo-source">{{ demoAccountCount() }} demo accounts · {{ demoSiteCount() }} demo sites</span>
+    }
+    <span class="source-pill" [attr.data-state]="ops.sourceStatus('companies')">
+      <span class="source-dot"></span>
+      @if (ops.sourceStatus('companies') === 'loading') {
+        Syncing database
+      } @else if (ops.sourceStatus('companies') === 'connected') {
+        Live database
+      } @else if (ops.sourceStatus('companies') === 'error') {
+        Database error
+      } @else {
+        Waiting for data
+      }
+    </span>
   </div>
 </section>
 
-<div class="panel">
-  <div class="tbl-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Company</th>
-          <th>GST Number</th>
-          <th>Sites</th>
-          <th>Users</th>
-          <th>AMC</th>
-          <th>Total Jobs</th>
-          <th>Revenue</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (c of ops.companies; track c.gst) {
-        <tr>
-          <td><strong>{{ c.name }}</strong></td>
-          <td>{{ c.gst }}</td>
-          <td>{{ c.sites }}</td>
-          <td>{{ c.users }}</td>
-          <td><span class="status-pill" [class]="amcClass(c.amc)">{{ c.amc }}</span></td>
-          <td>{{ c.totalJobs }}</td>
-          <td>₹{{ c.revenue.toLocaleString('en-IN') }}</td>
-        </tr>
+@if (ops.loadErrors()['companies']; as loadError) {
+  <section class="panel company-error" role="alert">
+    <strong>Company accounts could not be loaded</strong>
+    <p>{{ loadError }}</p>
+  </section>
+}
+
+@if (ops.companyPortfolio(); as portfolio) {
+  <section class="company-kpis" aria-label="Company portfolio metrics">
+    <article class="company-kpi" data-tone="blue">
+      <span class="kpi-label">Parent accounts</span>
+      <strong>{{ portfolio.metrics.accounts }}</strong>
+      <small>Grouped customer portfolios</small>
+    </article>
+    <article class="company-kpi" data-tone="violet">
+      <span class="kpi-label">Legal entities</span>
+      <strong>{{ portfolio.metrics.legalEntities }}</strong>
+      <small>{{ portfolio.metrics.sites }} active and registered sites</small>
+    </article>
+    <article class="company-kpi" data-tone="green">
+      <span class="kpi-label">AMC covered</span>
+      <strong>{{ portfolio.metrics.activeAmcAccounts }}</strong>
+      <small>Accounts with active contracts</small>
+    </article>
+    <article class="company-kpi" data-tone="amber">
+      <span class="kpi-label">Non-AMC leads</span>
+      <strong>{{ portfolio.metrics.uncoveredAccounts }}</strong>
+      <small>Potential contract opportunities</small>
+    </article>
+    <article class="company-kpi" data-tone="cyan">
+      <span class="kpi-label">Lifetime revenue</span>
+      <strong>{{ formatCurrency(portfolio.metrics.ltvRevenue) }}</strong>
+      <small>Recorded account LTV</small>
+    </article>
+    <article class="company-kpi" data-tone="red">
+      <span class="kpi-label">Credit holds</span>
+      <strong>{{ portfolio.metrics.creditHoldAccounts }}</strong>
+      <small>{{ formatCurrency(portfolio.metrics.overdueExposure) }} overdue exposure</small>
+    </article>
+  </section>
+
+  <section class="company-chart-grid" aria-label="Company portfolio charts">
+    <article class="panel company-chart-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Account value / risk matrix</div>
+          <p>Bubble size indicates installed assets; red outline marks a credit hold.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="bubble-plot">
+          <div class="plot-axis-y">Outstanding</div>
+          <svg viewBox="0 0 580 180" role="img" aria-label="Account lifetime revenue plotted against outstanding balance">
+            <path class="plot-grid" d="M35 30H565 M35 70H565 M35 110H565 M35 150H565 M35 20V150 M168 20V150 M300 20V150 M432 20V150 M565 20V150" />
+            <path class="plot-axis" d="M35 20V150H565" />
+            @for (account of ops.companies; track account.id) {
+              <circle [attr.cx]="bubbleX(account)" [attr.cy]="bubbleY(account)"
+                [attr.r]="bubbleRadius(account)" [class.credit-risk]="account.creditHold">
+                <title>{{ account.name }} · LTV {{ formatCurrency(account.revenue) }} · outstanding {{ formatCurrency(account.outstanding ?? 0) }}</title>
+              </circle>
+            }
+          </svg>
+          <div class="plot-axis-x">Lifetime revenue →</div>
+        </div>
+        <div class="chart-footnote"><span><i class="bubble-dot"></i>Account</span><span><i class="bubble-dot risk"></i>Credit hold</span></div>
+      </div>
+    </article>
+
+    <article class="panel company-chart-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">AMC coverage</div>
+          <p>Active AMC accounts versus uncovered accounts.</p>
+        </div>
+        <a routerLink="/amc">View contracts</a>
+      </div>
+      <div class="panel-body coverage-body">
+        <div class="coverage-ring" role="img"
+          [attr.aria-label]="portfolio.charts.amcCoverage.covered + ' covered accounts out of ' + portfolio.metrics.accounts">
+          <svg viewBox="0 0 120 80" aria-hidden="true">
+            <path class="ring-track" d="M 15 65 A 45 45 0 0 0 105 65"></path>
+            <path class="ring-value" d="M 15 65 A 45 45 0 0 0 105 65"
+              [attr.stroke-dasharray]="amcDasharray(portfolio.charts.amcCoverage.covered, portfolio.metrics.accounts)"></path>
+          </svg>
+          <div><strong>{{ portfolio.charts.amcCoverage.covered }}</strong><span>covered</span></div>
+        </div>
+        <div class="coverage-legend">
+          <div><i class="legend-swatch covered"></i><span>Covered</span><strong>{{ portfolio.charts.amcCoverage.covered }}</strong></div>
+          <div><i class="legend-swatch uncovered"></i><span>Uncovered</span><strong>{{ portfolio.charts.amcCoverage.uncovered }}</strong></div>
+          <a routerLink="/amc">Explore AMC management</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="panel company-chart-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Revenue by industry</div>
+          <p>Account lifetime revenue distribution.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="industry-treemap" role="img" aria-label="Lifetime revenue by industry">
+          @for (industry of portfolio.charts.industryRevenue; track industry.label) {
+            <div class="treemap-cell" [attr.data-industry]="industry.label"
+              [style.flex-grow]="industryShare(industry.value)">
+              <strong>{{ industry.label.replace('_', ' ') }}</strong>
+              <span>{{ formatCurrency(industry.value) }}</span>
+            </div>
+          }
+        </div>
+      </div>
+    </article>
+
+    <article class="panel company-chart-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Credit limit vs. used</div>
+          <p>Highest outstanding balances against approved limits.</p>
+        </div>
+      </div>
+      <div class="panel-body exposure-list">
+        @for (account of portfolio.charts.creditExposure; track account.id) {
+          <button type="button" class="exposure-row" (click)="openAccountById(account.id)">
+            <span class="exposure-name">{{ account.label }}</span>
+            <span class="exposure-track">
+              <i [style.width.%]="exposureWidth(account.used, account.limit)"></i>
+              <b [class.credit-risk]="account.creditHold"
+                [style.left.%]="exposureWidth(account.used, account.limit)"></b>
+            </span>
+            <span class="exposure-value">{{ formatCurrency(account.used) }} <small>/ {{ formatCurrency(account.limit) }}</small></span>
+          </button>
         }
-      </tbody>
-    </table>
+      </div>
+    </article>
+
+    <article class="panel company-chart-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Top accounts by installed assets</div>
+          <p>Largest customer equipment portfolios.</p>
+        </div>
+        <a routerLink="/repair">Repair Center</a>
+      </div>
+      <div class="panel-body asset-rank">
+        @for (account of portfolio.charts.topAssets; track account.id; let i = $index) {
+          <button type="button" class="asset-rank-row" (click)="openAccountById(account.id)">
+            <span class="rank-index">{{ (i + 1).toString().padStart(2, '0') }}</span>
+            <span class="asset-label">{{ account.label }}</span>
+            <span class="lollipop"><i [style.width.%]="assetWidth(account.value, portfolio.charts.topAssets)"></i></span>
+            <strong>{{ account.value }}</strong>
+          </button>
+        }
+      </div>
+    </article>
+
+    <article class="panel company-chart-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Account &amp; site growth</div>
+          <p>New records created by month, from database timestamps.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="growth-chart">
+          <svg viewBox="0 0 600 132" role="img" aria-label="Monthly account and site additions">
+            <path class="growth-grid" d="M20 25H580 M20 65H580 M20 105H580 M20 110H580" />
+            <polyline class="growth-area" [attr.points]="growthArea('sites')"></polyline>
+            <polyline class="growth-line sites-line" [attr.points]="growthLine('sites')"></polyline>
+            <polyline class="growth-line accounts-line" [attr.points]="growthLine('accounts')"></polyline>
+            @for (point of portfolio.charts.growth; track point.label; let i = $index) {
+              <text [attr.x]="growthX(i, portfolio.charts.growth.length)" y="129">{{ point.label }}</text>
+            }
+          </svg>
+        </div>
+        <div class="chart-footnote"><span><i class="legend-line"></i>Accounts</span><span><i class="legend-line sites"></i>Sites</span></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="panel company-directory">
+    <div class="panel-head directory-head">
+      <div>
+        <div class="panel-title">Account register</div>
+        <p>Parent accounts grouped across legal entities and operating sites.</p>
+      </div>
+      <span class="directory-count">{{ filteredCompanies().length }} accounts</span>
+    </div>
+    <div class="directory-filters">
+      <label class="company-search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input type="search" placeholder="Search account, GSTIN, PAN or manager" [value]="searchTerm()" (input)="setSearch($event)" />
+      </label>
+      <label class="filter-select">
+        <span>Industry</span>
+        <select (change)="setIndustry($event)">
+          <option value="all">All industries</option>
+          @for (industry of industries; track industry) {
+            <option [value]="industry">{{ industry.replace('_', ' ') }}</option>
+          }
+        </select>
+      </label>
+      <label class="filter-select">
+        <span>Tier</span>
+        <select (change)="setTier($event)">
+          <option value="all">All tiers</option>
+          @for (tier of tiers; track tier) {
+            <option [value]="tier">{{ tier.replace('_', ' ') }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    <div class="tbl-wrap company-table-wrap">
+      <table class="company-table">
+        <thead>
+          <tr>
+            <th>Parent account</th>
+            <th>Industry / tier</th>
+            <th>Legal entities</th>
+            <th>Sites / assets</th>
+            <th>AMC</th>
+            <th>Credit exposure</th>
+            <th>Lifetime value</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (company of filteredCompanies(); track company.id) {
+            <tr [attr.data-credit-hold]="company.creditHold">
+              <td>
+                <strong>{{ company.name }}</strong>
+                <small>{{ company.gst || 'GSTIN not recorded' }} · {{ company.accountManager || 'Unassigned manager' }}</small>
+                @if (company.isDemo) { <span class="demo-badge">Demo data</span> }
+                @if (company.creditHold) { <span class="hold-flag">Credit hold</span> }
+              </td>
+              <td><span class="industry-label">{{ (company.industry || 'OTHER').replace('_', ' ') }}</span><small>{{ (company.tier || 'SME').replace('_', ' ') }}</small></td>
+              <td>{{ company.legalEntities ?? 0 }}</td>
+              <td>{{ company.sites }} <small>/ {{ company.assets ?? 0 }} assets</small></td>
+              <td><span class="status-pill" [class]="amcClass(company.amc)">{{ company.amc }}</span></td>
+              <td><strong>{{ formatCurrency(company.outstanding ?? 0) }}</strong><small>of {{ formatCurrency(company.creditLimit ?? 0) }}</small></td>
+              <td>{{ formatCurrency(company.revenue) }}</td>
+              <td><button class="btn btn-ghost sm" type="button" (click)="openAccount(company)">Company 360</button></td>
+            </tr>
+          } @empty {
+            <tr><td class="company-empty" colspan="8">No company accounts match these filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+} @else if (ops.sourceStatus('companies') !== 'loading' && !ops.loadErrors()['companies']) {
+  <section class="panel company-empty-panel">
+    <p>No company account records are available from the database.</p>
+  </section>
+}
+
+@if (selectedAccount(); as account) {
+  <div class="company-drawer-backdrop" (click)="closeAccount()">
+    <aside class="company-drawer" role="dialog" aria-modal="true" aria-labelledby="company-drawer-title"
+      tabindex="-1" (click)="$event.stopPropagation()">
+      <header class="drawer-header">
+        <div>
+          <span class="drawer-eyebrow">Company 360</span>
+          <h2 id="company-drawer-title">{{ account.name }}</h2>
+          <p>{{ account.industry?.replace('_', ' ') || 'Other' }} · {{ account.tier?.replace('_', ' ') || 'SME' }} · {{ account.legalEntities ?? 0 }} legal entities</p>
+        </div>
+        <button type="button" class="drawer-close" aria-label="Close company details" (click)="closeAccount()">×</button>
+      </header>
+
+      <nav class="drawer-tabs" aria-label="Company detail sections">
+        <button type="button" [class.active]="activeTab() === 'overview'" (click)="selectTab('overview')">Overview</button>
+        <button type="button" [class.active]="activeTab() === 'sites-assets'" (click)="selectTab('sites-assets')">Sites &amp; assets</button>
+        <button type="button" [class.active]="activeTab() === 'amc'" (click)="selectTab('amc')">AMC</button>
+        <button type="button" [class.active]="activeTab() === 'finance'" (click)="selectTab('finance')">Finance</button>
+        <button type="button" [class.active]="activeTab() === 'activity'" (click)="selectTab('activity')">Activity</button>
+      </nav>
+
+      <div class="drawer-content">
+        @if (detailLoading()) {
+          <div class="drawer-loading" role="status">Loading linked company records…</div>
+        } @else if (detailError()) {
+          <div class="drawer-error" role="alert">{{ detailError() }}</div>
+        } @else if (accountDetail(); as detail) {
+          @if (actionError()) { <div class="drawer-error" role="alert">{{ actionError() }}</div> }
+
+          @if (activeTab() === 'overview') {
+            <section class="drawer-summary">
+              <div><span>Lifetime value</span><strong>{{ formatCurrency(account.revenue) }}</strong></div>
+              <div><span>Outstanding</span><strong>{{ formatCurrency(account.outstanding ?? 0) }}</strong></div>
+              <div><span>Installed assets</span><strong>{{ account.assets ?? 0 }}</strong></div>
+              <div><span>Active jobs</span><strong>{{ account.totalJobs }}</strong></div>
+            </section>
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Legal entities</h3><span>{{ detail.entities.length }}</span></div>
+              @for (entity of detail.entities; track entity.id) {
+                <article class="entity-card">
+                  <strong>{{ entity.name }}</strong>
+                  <small>{{ entity.legalName }}</small>
+                  <span>{{ entity.gst }} · {{ entity.city }}, {{ entity.state }}</span>
+                </article>
+              } @empty { <p class="drawer-empty">No legal entity records.</p> }
+            </section>
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Account controls</h3></div>
+              <div class="credit-control">
+                <div><strong>{{ account.creditHold ? 'Credit hold active' : 'Credit account open' }}</strong><small>Changes are saved to the company account and audited.</small></div>
+                <button class="btn sm" [class.btn-primary]="!account.creditHold" [class.btn-ghost]="account.creditHold"
+                  type="button" [disabled]="actionLoading()" (click)="toggleCreditHold()">
+                  {{ actionLoading() ? 'Saving…' : account.creditHold ? 'Release hold' : 'Place on hold' }}
+                </button>
+              </div>
+            </section>
+          }
+
+          @if (activeTab() === 'sites-assets') {
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Operating sites</h3><span>{{ detail.sites.length }}</span></div>
+              @for (site of detail.sites; track site.id) {
+                <article class="site-card">
+                  <div><strong>{{ site.name }}</strong><span class="status-pill" [class]="site.status === 'active' ? 'ok' : 'muted'">{{ site.status }}</span></div>
+                  <small>{{ site.company }} · {{ site.city }}, {{ site.state }}</small>
+                  <p>{{ site.address }}</p>
+                  <small>{{ site.contactName || 'Contact not recorded' }}{{ site.contactPhone ? ' · ' + site.contactPhone : '' }}</small>
+                </article>
+              } @empty { <p class="drawer-empty">No sites linked to this account.</p> }
+            </section>
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Installed assets</h3><span>{{ detail.assets.length }}</span></div>
+              @for (asset of detail.assets; track asset.id) {
+                <article class="asset-card">
+                  <div><strong>{{ asset.assetNumber || asset.serialNumber }}</strong><span>{{ asset.type }} · {{ asset.site }}</span></div>
+                  <small>{{ asset.manufacturer }} {{ asset.model }}</small>
+                  <label class="serial-editor">
+                    <span>Serial number</span>
+                    <input [value]="assetSerialDrafts()[asset.id] ?? asset.serialNumber"
+                      maxlength="120" (input)="setAssetSerial(asset.id, $event)" />
+                    <button class="btn btn-ghost sm" type="button"
+                      [disabled]="serialSaving() !== null || !assetSerialDrafts()[asset.id]?.trim() || (assetSerialDrafts()[asset.id] ?? asset.serialNumber) === asset.serialNumber"
+                      (click)="saveAssetSerial(asset.id)">
+                      {{ serialSaving() === asset.id ? 'Saving…' : 'Save serial' }}
+                    </button>
+                  </label>
+                  <small>Warranty {{ asset.warrantyExpiresAt || 'not recorded' }}</small>
+                </article>
+              } @empty { <p class="drawer-empty">No installed assets linked to this account.</p> }
+            </section>
+            <a class="drawer-link" routerLink="/repair" [queryParams]="{ company: account.name }">Open Repair Center records</a>
+          }
+
+          @if (activeTab() === 'amc') {
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Maintenance contracts</h3><span>{{ detail.amcs.length }}</span></div>
+              @for (contract of detail.amcs; track contract.id) {
+                <article class="contract-card">
+                  <div><strong>{{ contract.number }}</strong><span class="status-pill" [class]="amcClass(contract.status === 'active' ? 'Active' : 'None')">{{ contract.status }}</span></div>
+                  <small>{{ contract.type }} · {{ contract.company }} / {{ contract.site }}</small>
+                  <p>{{ contract.coverage }}</p>
+                  <small>{{ contract.startDate }} — {{ contract.endDate }}</small>
+                </article>
+              } @empty { <p class="drawer-empty">No AMC contracts on this account.</p> }
+              <a class="drawer-link" routerLink="/amc" [queryParams]="{ company: account.name }">Open AMC management</a>
+            </section>
+          }
+
+          @if (activeTab() === 'finance') {
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Customer invoices</h3><span>{{ detail.invoices.length }}</span></div>
+              @for (invoice of detail.invoices; track invoice.id) {
+                <article class="invoice-card">
+                  <div><strong>{{ invoice.number }}</strong><span class="status-pill" [class]="invoice.status === 'paid' ? 'ok' : invoice.status === 'overdue' ? 'bad' : 'warn'">{{ invoice.status }}</span></div>
+                  <small>{{ invoice.description }} · {{ invoice.company }} / {{ invoice.site }}</small>
+                  <p>{{ formatCurrency(invoice.amount) }} · due {{ invoice.due }}</p>
+                </article>
+              } @empty { <p class="drawer-empty">No invoices recorded for this account.</p> }
+              <a class="drawer-link" routerLink="/invoices" [queryParams]="{ company: account.name }">Open invoice register</a>
+            </section>
+          }
+
+          @if (activeTab() === 'activity') {
+            <section class="drawer-section activity-section">
+              <div class="drawer-section-head"><h3>Service jobs</h3><span>{{ detail.jobs.length }}</span></div>
+              @for (job of detail.jobs; track job.id) {
+                <article class="activity-card">
+                  <strong>{{ job.reference }} · {{ job.title || 'Service job' }}</strong>
+                  <small>{{ job.status }}{{ job.stage ? ' / ' + job.stage : '' }} · {{ job.createdAt | date: 'mediumDate' }}</small>
+                </article>
+              } @empty { <p class="drawer-empty">No linked service jobs found.</p> }
+              <a class="drawer-link" routerLink="/jobs" [queryParams]="{ company: account.name }">Open Jobs</a>
+            </section>
+            <section class="drawer-section">
+              <div class="drawer-section-head"><h3>Disputes</h3><span>{{ detail.disputes.length }}</span></div>
+              @for (dispute of detail.disputes; track dispute.id) {
+                <article class="activity-card">
+                  <strong>{{ dispute.jobReference || dispute.id }}</strong>
+                  <small>{{ dispute.status }} · {{ dispute.createdAt | date: 'mediumDate' }}</small>
+                </article>
+              } @empty { <p class="drawer-empty">No disputes linked to this account.</p> }
+              <a class="drawer-link" routerLink="/disputes" [queryParams]="{ company: account.name }">Open Disputes</a>
+            </section>
+          }
+        }
+      </div>
+      <footer class="drawer-footer">
+        <a routerLink="/modules/customer-panel" [queryParams]="{ company: account.name }">Customer Panel</a>
+        <a routerLink="/invoices" [queryParams]="{ company: account.name }">Invoices</a>
+        <a routerLink="/disputes" [queryParams]="{ company: account.name }">Disputes</a>
+      </footer>
+    </aside>
   </div>
-</div>
+}

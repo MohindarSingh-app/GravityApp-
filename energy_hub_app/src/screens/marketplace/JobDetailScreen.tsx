@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
 import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { FieldWorkflowScreen } from './FieldWorkflowScreen';
+import { JobSchedulePanel } from './JobSchedulePanel';
 
 interface Job {
   id: number;
@@ -24,8 +25,6 @@ interface Job {
   siteArea?: string;
   siteAddress?: string;
   customerName?: string;
-  customerPhone?: string;
-  customerPhoneMasked?: string;
   distanceKm?: number;
   estimatedDriveMinutes?: number;
   basePay?: number;
@@ -40,6 +39,8 @@ interface JobDetailScreenProps {
   navigation: any;
 }
 
+const DISPUTE_CATEGORIES = ['quality', 'delay', 'payment', 'damage', 'safety', 'communication', 'other'] as const;
+
 export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigation }) => {
   const { colors } = useUserPreferences();
   const { jobId } = route.params;
@@ -47,6 +48,11 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   const [loading, setLoading] = useState(!route.params.job);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  const [disputeModalOpen, setDisputeModalOpen] = useState(false);
+  const [disputeCategory, setDisputeCategory] = useState<typeof DISPUTE_CATEGORIES[number]>('quality');
+  const [disputeDescription, setDisputeDescription] = useState('');
+  const [disputeWorking, setDisputeWorking] = useState(false);
+  const [disputeMessage, setDisputeMessage] = useState('');
 
   const loadJob = async () => {
     setLoading(true);
@@ -91,8 +97,31 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
     }
   };
 
-  const callCustomer = () => {
-    navigation.navigate('MaskedCall', { jobId, job });
+  const openMessages = () => {
+    navigation.navigate('JobMessages', { jobId, job });
+  };
+
+  const submitDispute = async () => {
+    if (disputeDescription.trim().length < 3) {
+      setError('Describe the dispute before submitting it.');
+      return;
+    }
+    setDisputeWorking(true);
+    setError('');
+    try {
+      const response = await apiService.raiseDispute({
+        jobId,
+        category: disputeCategory,
+        description: disputeDescription.trim(),
+      });
+      setDisputeMessage(`Dispute submitted${response.data?.id ? ` · ${response.data.id}` : ''}.`);
+      setDisputeDescription('');
+      setDisputeModalOpen(false);
+    } catch (submitError: any) {
+      setError(submitError.response?.data?.message || 'Could not submit this dispute.');
+    } finally {
+      setDisputeWorking(false);
+    }
   };
 
   if (loading) {
@@ -110,7 +139,6 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   }
 
   const isOpen = job.status === 'open';
-  const hasCustomerContact = !!(job.customerPhone || job.customerPhoneMasked);
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -128,7 +156,6 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
           <Fact label="Customer" value={job.customerName} />
           <Fact label="Site" value={job.siteAddress} />
           <Fact label="Area" value={job.siteArea} />
-          <Fact label="Contact" value={job.customerPhone || job.customerPhoneMasked} />
         </View>
 
         <View style={styles.equipmentCard}>
@@ -159,11 +186,23 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.actions}>
           <AppButton title="Navigate" onPress={navigateToSite} variant="outline" style={styles.actionButton} />
-          {hasCustomerContact ? <AppButton title="Call customer" onPress={callCustomer} variant="outline" style={styles.actionButton} /> : null}
+          {!isOpen ? <AppButton title="Messages" onPress={openMessages} variant="outline" style={styles.actionButton} /> : null}
         </View>
+        {!isOpen ? (
+          <AppButton
+            title="Report a job dispute"
+            onPress={() => { setError(''); setDisputeMessage(''); setDisputeModalOpen(true); }}
+            variant="outline"
+            style={styles.disputeAction}
+          />
+        ) : null}
+        {disputeMessage ? <Text style={styles.disputeSuccess}>{disputeMessage}</Text> : null}
         <View style={styles.privacyCard}>
-          <Text style={styles.privacyText}>Customer contact details are subject to partner-role access. Use only for this service request.</Text>
+          <Text style={styles.privacyText}>Use in-app messages for this job. Personal phone numbers are not shared.</Text>
         </View>
+        {!isOpen && job.jobType === 'service' ? (
+          <JobSchedulePanel jobId={jobId} enabled />
+        ) : null}
         {isOpen ? (
           <AppButton title="Accept request" onPress={accept} loading={working} style={styles.primaryAction} />
         ) : (
@@ -179,6 +218,49 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
           />
         )}
       </ScrollView>
+      <Modal
+        visible={disputeModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDisputeModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: colors.background }]}>
+            <Text style={styles.modalTitle}>Raise a dispute</Text>
+            <Text style={styles.modalCopy}>This report is linked to job {job.referenceId || job.id} for review.</Text>
+            <Text style={styles.modalLabel}>Issue category</Text>
+            <View style={styles.categoryGrid}>
+              {DISPUTE_CATEGORIES.map((category) => (
+                <Pressable
+                  key={category}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: disputeCategory === category }}
+                  style={[styles.categoryChip, disputeCategory === category && styles.categoryChipSelected]}
+                  onPress={() => setDisputeCategory(category)}
+                >
+                  <Text style={[styles.categoryText, disputeCategory === category && styles.categoryTextSelected]}>
+                    {category.replace('_', ' ')}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.modalLabel}>What happened?</Text>
+            <TextInput
+              value={disputeDescription}
+              onChangeText={setDisputeDescription}
+              placeholder="Describe the issue and relevant details"
+              placeholderTextColor={theme.colors.secondaryText}
+              maxLength={2000}
+              multiline
+              textAlignVertical="top"
+              style={[styles.disputeInput, { color: theme.colors.mainText, borderColor: colors.border }]}
+            />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <AppButton title="Submit dispute" onPress={submitDispute} loading={disputeWorking} />
+            <AppButton title="Cancel" onPress={() => setDisputeModalOpen(false)} variant="outline" style={styles.modalCancel} />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -220,6 +302,20 @@ const build_styles = () => StyleSheet.create({
   privacyCard: { backgroundColor: theme.colors.surfaceVariant, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.borderRadius.md, padding: theme.spacing.md, marginVertical: theme.spacing.sm },
   privacyText: { color: theme.colors.secondaryText, fontSize: 11, lineHeight: 16 },
   primaryAction: { marginTop: theme.spacing.sm },
+  disputeAction: { marginTop: theme.spacing.sm },
+  disputeSuccess: { color: theme.colors.success, fontSize: 12, fontWeight: '700', marginTop: theme.spacing.sm },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.48)' },
+  modalCard: { gap: 10, paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.lg, paddingBottom: 28, borderTopLeftRadius: theme.borderRadius.lg, borderTopRightRadius: theme.borderRadius.lg },
+  modalTitle: { color: theme.colors.mainText, fontSize: 18, fontWeight: '800' },
+  modalCopy: { color: theme.colors.secondaryText, fontSize: 12, lineHeight: 18 },
+  modalLabel: { color: theme.colors.secondaryText, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  categoryChip: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.borderRadius.pill, backgroundColor: theme.colors.surface },
+  categoryChipSelected: { borderColor: theme.colors.primary, backgroundColor: theme.colors.primaryLight },
+  categoryText: { color: theme.colors.secondaryText, fontSize: 11, textTransform: 'capitalize' },
+  categoryTextSelected: { color: theme.colors.brandInk, fontWeight: '800' },
+  disputeInput: { minHeight: 92, maxHeight: 180, padding: 10, borderWidth: 1, borderRadius: theme.borderRadius.sm, backgroundColor: theme.colors.surface, fontSize: 13, lineHeight: 19 },
+  modalCancel: { marginTop: 0 },
   error: { color: theme.colors.error, marginBottom: 12 },
   retry: { marginHorizontal: theme.spacing.lg },
   callButton: { marginBottom: theme.spacing.sm },

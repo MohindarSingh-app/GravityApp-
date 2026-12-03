@@ -70,6 +70,29 @@ export class RegistrationProfilePage {
     this.activeTab.set(tab);
   }
 
+  async review(decision: 'approved' | 'rejected' | 'needs_information' | 'suspended'): Promise<void> {
+    const details = this.details();
+    if (!details) return;
+    let reason = '';
+    if (decision !== 'approved') {
+      const entered = window.prompt(
+        decision === 'suspended'
+          ? 'Enter the suspension reason'
+          : decision === 'rejected'
+            ? 'Enter the rejection reason'
+            : 'Enter the information the account must correct',
+      );
+      if (!entered || entered.trim().length < 3) return;
+      reason = entered.trim();
+    }
+    try {
+      const reviewed = await this.api.reviewRegistration(details.registration.id, decision, reason);
+      this.details.set(reviewed);
+    } catch (error) {
+      this.error.set(this.api.errorMessage(error, 'Unable to save the review decision.'));
+    }
+  }
+
   countBarHeight(value: number): number {
     return Math.max(value > 0 ? 8 : 0, (value / this.maxMonthlyCount()) * 100);
   }
@@ -94,6 +117,22 @@ export class RegistrationProfilePage {
     if (value === null) return 'Not available';
     const amount = value.toLocaleString('en-IN', { maximumFractionDigits: 0 });
     return currency === 'INR' ? `₹${amount}` : `${currency} ${amount}`;
+  }
+
+  activityDuration(startedAt: string | null, completedAt: string | null): string | null {
+    if (!startedAt || !completedAt) return null;
+    const elapsed = Date.parse(completedAt) - Date.parse(startedAt);
+    if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+    const totalMinutes = Math.floor(elapsed / 60_000);
+    if (totalMinutes < 1) return 'Under 1 min';
+    const days = Math.floor(totalMinutes / 1_440);
+    const hours = Math.floor((totalMinutes % 1_440) / 60);
+    const minutes = totalMinutes % 60;
+    return [
+      days ? `${days}d` : null,
+      hours ? `${hours}h` : null,
+      minutes ? `${minutes}m` : null,
+    ].filter(Boolean).join(' ');
   }
 
   formatExperience(value: string | null): string {

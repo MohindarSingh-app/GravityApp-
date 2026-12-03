@@ -12,13 +12,13 @@
  */
 
 const { db, nowIso } = require('../../db/energy_provider/index');
-const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
 const JobCoreService = require('./jobCoreService');
 const { PartnerResponseModel, NotificationModel, AuditLogModel } =
   require('../../models/energy_provider/MarketplaceModels');
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const { FIELD_WORKFLOW_STEPS } = require('../../utils/energy_provider/constants');
+const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 
 const JobAcceptService = {
   /** Accept a job for the authenticated partner. */
@@ -47,8 +47,7 @@ const JobAcceptService = {
 
     const firstStage = (JobModel.STAGE_FLOWS[job.job_type] || JobModel.STAGE_FLOWS.service)[0];
 
-    try {
-      await db.transaction(async (handle) => {
+    await db.transaction(async (handle) => {
         const busy = await handle.run(
           `UPDATE \`users\` SET \`is_busy\` = 1, \`updated_at\` = ?
             WHERE \`id\` = ? AND \`is_busy\` = 0 AND \`is_online\` = 1`,
@@ -58,17 +57,28 @@ const JobAcceptService = {
           throw ApiError.conflict('You already have an active job. Complete it first.');
         }
 
+        const assignedAt = nowIso();
         const result = await handle.run(
           `UPDATE \`jobs\`
               SET \`status\` = 'accepted',
                   \`assigned_partner_id\` = ?,
                   \`stage\` = ?,
+                  \`assigned_at\` = ?,
                   \`updated_at\` = ?
             WHERE \`id\` = ? AND \`status\` = 'open' AND \`assigned_partner_id\` IS NULL`,
-          [user.id, firstStage, nowIso(), job.id]
+          [user.id, firstStage, assignedAt, assignedAt, job.id]
         );
         if (!result.affectedRows) {
           throw ApiError.conflict('This job has already been taken');
+        }
+
+        if (job.job_type === 'service') {
+          await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
+            fromStatuses: ['searching'],
+            toStatus: 'assigned',
+            assignedEngineerName: user.name || user.full_name || user.mobile || 'Service partner',
+            note: 'A service partner accepted the request.',
+          }, handle);
         }
 
         // Seed the five step field workflow for service style jobs.
@@ -106,14 +116,7 @@ const JobAcceptService = {
                  ON CONFLICT(job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, created_at = excluded.created_at`,
           [job.id, user.id, nowIso()]
         );
-      });
-    } catch (err) {
-      // The transaction rolled back, so release the busy flag again.
-      if (err instanceof ApiError) {
-        await UserModel.setBusy(user.id, false);
-      }
-      throw err;
-    }
+    });
 
     await NotificationModel.create({
       partnerId: user.id,

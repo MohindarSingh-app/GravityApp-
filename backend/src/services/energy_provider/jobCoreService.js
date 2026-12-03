@@ -7,7 +7,6 @@
  */
 
 const { db, nowIso } = require('../../db/energy_provider/index');
-const config = require('../../config/energy_provider/env');
 const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
 const {
@@ -18,10 +17,12 @@ const {
   PartnerResponseModel,
   NotificationModel,
   AuditLogModel,
+  JobQuoteModel,
 } = require('../../models/energy_provider/MarketplaceModels');
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const { FIELD_WORKFLOW_STEPS, ISSUE_TAGS } = require('../../utils/energy_provider/constants');
+const { isWithinServiceArea } = require('./serviceOfferDispatch');
 
 const JobService = {
   /** Open requests filtered by role and approved expertise, if configured. */
@@ -35,7 +36,7 @@ const JobService = {
         PartnerResponseModel.findByPartner(user.id),
       ]);
       const declined = new Set(responses.filter((response) => response.response === 'declined').map((response) => String(response.job_id)));
-      return jobs.filter((job) => !declined.has(String(job.id))).map((job) => {
+      return jobs.filter((job) => !declined.has(String(job.id)) && isWithinServiceArea(user, job)).map((job) => {
         const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
         api.customerPhoneMasked = maskPhone(job.customer_phone);
         return api;
@@ -43,8 +44,13 @@ const JobService = {
     }
     const legacyApplication = application ? null : await RegistrationModel.findLatestByUser(user.id);
     if (legacyApplication && legacyApplication.partner_role && legacyApplication.partner_role !== user.role) return [];
-    const activeApplicationRow = application || legacyApplication;
+    let activeApplicationRow = application || legacyApplication;
+    if (activeApplicationRow) {
+      activeApplicationRow = await RegistrationModel.restoreExpiredDisputeSuspension(activeApplicationRow);
+    }
     const activeApplication = activeApplicationRow ? RegistrationModel.toApi(activeApplicationRow) : null;
+    if (activeApplication?.status === 'suspended') return [];
+    if (activeApplication?.reverificationRequired) return [];
     const rawSpecializations = activeApplication?.specializations || {};
     const decodedSpecializations = typeof rawSpecializations === 'string' ? JSON.parse(rawSpecializations) : rawSpecializations;
 
@@ -87,7 +93,9 @@ const JobService = {
         .filter((response) => response.response === 'declined')
         .map((response) => String(response.job_id))
     );
-    const visibleJobs = jobs.filter((job) => !declinedJobIds.has(String(job.id)));
+    const visibleJobs = jobs.filter((job) =>
+      !declinedJobIds.has(String(job.id)) && isWithinServiceArea(user, job),
+    );
 
     const selectedTerms = hasSelection
       ? Object.entries(submittedCategories)
@@ -220,6 +228,9 @@ const JobService = {
       type: photo.photo_type,
       fileName: photo.file_name,
     }));
+    api.quote = isAssigned
+      ? JobQuoteModel.toApi(await JobQuoteModel.findLatestByJob(job.id))
+      : null;
     api.stageHistory = history.map((entry) => ({
       fromStage: entry.from_stage,
       toStage: entry.to_stage,
@@ -244,40 +255,20 @@ const JobService = {
   async requestMaskedCall(user, jobId) {
     const job = await JobModel.findById(jobId);
     if (!job) throw ApiError.notFound('Job not found');
-    const isAssigned = String(job.assigned_partner_id) === String(user.id);
-    if (!isAssigned) {
-      if (job.status !== 'open') {
-        throw ApiError.forbidden('You are not assigned to this job');
-      }
-      const visibleOpenJobs = await this.listOpenJobs(user);
-      if (!visibleOpenJobs.some((visible) => String(visible.id) === String(job.id))) {
-        throw ApiError.forbidden('This job is not available for your role and approved expertise');
-      }
-    }
-    if (!job.customer_phone) {
-      throw ApiError.badRequest('No customer contact number is stored for this job');
+    if (String(job.assigned_partner_id) !== String(user.id)) {
+      throw ApiError.forbidden('Only the assigned partner can request a private call');
     }
     await AuditLogModel.create({
       actorId: user.id,
-      action: 'masked_call_requested',
+      action: 'masked_call_blocked',
       entity: 'job',
       entityId: String(job.id),
-      afterState: JSON.stringify({ sessionId: 'mc_' + job.id + '_' + Date.now() }),
+      afterState: JSON.stringify({ reason: 'provider_and_legal_confirmation_required' }),
     });
-    return {
-      jobId: job.id,
-      // The dialer must receive a callable number. In production this is a\r
-      // masked-routing number from the call provider (e.g. Twilio proxy); in\r
-      // development we return the stored number so the session is testable.\r
-      dialNumber: config.NODE_ENV === 'production'
-        ? (process.env.MASKED_CALL_PROXY || (() => {
-            throw ApiError.serviceUnavailable('Masked calling requires a call-bridge provider (set MASKED_CALL_PROXY)');
-          })())
-        : job.customer_phone, // dev: dial the stored number so sessions are testable
-      customerPhoneMasked: maskPhone(job.customer_phone),
-customerName: this.canSeePii(user) ? job.customer_name : undefined,
-expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-};
+    throw ApiError.serviceUnavailable(
+      'Private calling is disabled until Twilio and legal counsel confirm that domestic masked calling is supported in India.',
+      'PRIVATE_CALLING_PROVIDER_BLOCKED',
+    );
 },
 /** Jobs currently assigned to the partner (active first, then history). */
   async listMyJobs(user) {

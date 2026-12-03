@@ -164,7 +164,9 @@ export function FieldModuleScreen() {
             title={job.title}
             detail={`${job.location || 'Company site'} · ${jobStatusLabel(job.status)}${job.etaMinutes ? ` · ETA ${job.etaMinutes} min` : ''}`}
           >
-            {canUpdateJobs(role) && ['open', 'on_the_way', 'in_progress'].includes(job.status) ? (
+            {job.source !== 'quick_service'
+              && canUpdateJobs(role)
+              && ['open', 'on_the_way', 'in_progress'].includes(job.status) ? (
               <View style={styles.actions}>
                 {job.status === 'open' ? (
                   <Button title="On the way" variant="secondary" onPress={() => submit(() => fieldApi.setJobStatus(job.id, { status: 'on_the_way', etaMinutes: 30 }))} />

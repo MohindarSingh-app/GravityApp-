@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ACTIONS,
-  PAGES,
+  getACTIONS,
+  getPAGESsync,
   type PageKey,
   type PermissionAction,
   type PermissionMatrix,
@@ -205,8 +205,8 @@ export class AccessControlService {
     matrix: PermissionMatrix,
   ): void {
     const actorPermissions = actor.permissions ?? matrix[actor.role];
-    for (const { key } of PAGES) {
-      for (const action of ACTIONS) {
+    for (const { key } of getPAGESsync()) {
+      for (const action of getACTIONS()) {
         if (target[key][action] && !actorPermissions[key][action]) {
           throw new InputError('You cannot grant access beyond your own permissions.');
         }

@@ -6,6 +6,7 @@ export const companyApi = {
   get: (id) => request(`/api/companies/${id}`),
   select: (id) => request(`/api/companies/${id}/select`, { method: 'POST', body: {} }),
   update: (id, body) => request(`/api/companies/${id}`, { method: 'PATCH', body }),
+  resubmit: (id) => request(`/api/companies/${id}/resubmit`, { method: 'POST', body: {} }),
 };
 
 export const siteApi = {
@@ -101,6 +102,8 @@ export const fieldApi = {
 };
 
 export const customerApi = {
+  disputes: () => request('/api/customer/disputes'),
+  raiseDispute: (body) => request('/api/customer/disputes', { method: 'POST', body }),
   uploadAttachment: (body) => request('/api/customer/attachments', { method: 'POST', body }),
   contracts: () => request(`/api/customer/amc/contracts${query({ limit: 50 })}`),
   contract: (id) => request(`/api/customer/amc/contracts/${id}`),
@@ -119,4 +122,19 @@ export const customerApi = {
   serviceCategory: (categoryId) => request(`/api/customer/service-categories/${categoryId}/services`),
   createServiceRequest: (body) => request('/api/customer/service-requests', { method: 'POST', body }),
   serviceRequest: (id) => request(`/api/customer/service-requests/${id}`),
+  serviceRating: (id) => request(`/api/customer/service-requests/${id}/rating`),
+  submitServiceRating: (id, body) => request(`/api/customer/service-requests/${id}/rating`, { method: 'POST', body }),
+  serviceLiveLocation: (id) => request(`/api/customer/service-requests/${id}/live-location`),
+  serviceSchedule: (id) => request(`/api/customer/service-requests/${id}/schedule`),
+  decideServiceSchedule: (id, proposalId, body) => request(`/api/customer/service-requests/${id}/schedule/${proposalId}/decision`, { method: 'POST', body }),
+  serviceMilestonePayment: (id, milestoneId) => request(`/api/customer/service-requests/${id}/milestones/${milestoneId}/payment`),
+  createServiceMilestonePaymentLink: (id, milestoneId) => request(`/api/customer/service-requests/${id}/milestones/${milestoneId}/payment-link`, { method: 'POST' }),
+  serviceMessages: (id) => request(`/api/customer/service-requests/${id}/messages`),
+  sendServiceMessage: (id, body) => request(`/api/customer/service-requests/${id}/messages`, { method: 'POST', body: { body } }),
+  setServiceConversationBlocked: (id, blocked) => request(`/api/customer/service-requests/${id}/messages/block`, { method: 'POST', body: { blocked } }),
+  reportServiceConversation: (id, reason) => request(`/api/customer/service-requests/${id}/messages/report`, { method: 'POST', body: { reason } }),
+  cancelServiceRequest: (id, body) => request(`/api/customer/service-requests/${id}/cancel`, { method: 'POST', body }),
+  servicePayment: (id) => request(`/api/customer/service-requests/${id}/payment`),
+  createServicePaymentLink: (id) => request(`/api/customer/service-requests/${id}/payment-link`, { method: 'POST' }),
+  decideServiceQuote: (id, body) => request(`/api/customer/service-requests/${id}/quote-decision`, { method: 'POST', body }),
 };

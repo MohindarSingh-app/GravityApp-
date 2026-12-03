@@ -53,6 +53,7 @@ const run = async () => {
       fullName: 'Test Partner',
       dateOfBirth: '1990-01-01',
       address: 'Jaipur',
+      emergencyContactName: 'Emergency Contact',
       emergencyContact: '9876543211',
       profilePhotoBase64: `data:image/png;base64,${Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64')}`,
     },
@@ -212,10 +213,24 @@ const run = async () => {
   });
   check('photos are accepted', photos.status === 200, photos.body);
 
+  const spoofedCompletion = await request('POST', `/jobs/${jobId}/workflow/complete`, {
+    token,
+    body: {
+      customerOtp: '482193',
+      partsTotal: 0,
+      checklist: [
+        { id: 'work_completed', checked: true },
+        { id: 'customer_satisfied', checked: true },
+        { id: 'site_cleaned', checked: true },
+      ],
+    },
+  });
+  check('completion rejects client-supplied parts totals', spoofedCompletion.status === 400, spoofedCompletion.body);
+
   const complete = await request('POST', `/jobs/${jobId}/workflow/complete`, {
     token,
     body: {
-      customerOtp: '4821',
+      customerOtp: '482193',
       checklist: [
         { id: 'work_completed', checked: true },
         { id: 'customer_satisfied', checked: true },

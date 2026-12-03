@@ -236,6 +236,8 @@ function serviceRequest(row, extras = {}) {
     siteName: row.site_name,
     siteAddress: row.site_address,
     siteCity: row.site_city,
+    siteLatitude: row.site_latitude == null ? null : Number(row.site_latitude),
+    siteLongitude: row.site_longitude == null ? null : Number(row.site_longitude),
     siteType: row.site_type,
     categoryId: row.category_id,
     categoryCode: row.category_code,
@@ -254,6 +256,9 @@ function serviceRequest(row, extras = {}) {
     answers: extras.answers || [],
     nextAction: extras.nextAction || null,
     nextActionLabel: extras.nextActionLabel || null,
+    marketplaceJobStatus: extras.marketplaceJobStatus || null,
+    marketplacePartnerAssigned: !!extras.marketplacePartnerAssigned,
+    quote: extras.quote || null,
     ...(extras.attachments ? { attachments: extras.attachments.map(attachment) } : {}),
     statusHistory: extras.history
       ? extras.history.map((event) => ({

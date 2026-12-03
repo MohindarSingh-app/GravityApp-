@@ -9,9 +9,11 @@ const attachmentModel = require('../../models/energy_service/customer/attachment
 const auditService = require('./audit.service');
 const attachmentSupport = require('./customer/support');
 const customerPresenters = require('./customer/presenters');
+const serviceRequestService = require('./customer/service.service');
 const { withTransaction } = require('../../utils/energy_service/transaction');
 
 const OPEN_STATUSES = new Set(['open', 'on_the_way', 'in_progress']);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requireCompany(user) {
   if (!user.company_id || !canAccessCompany(user, user.company_id)) {
@@ -43,6 +45,35 @@ function toJob(row) {
     notes: row.notes || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at || row.created_at,
+  };
+}
+
+function toServiceRequestJob(request) {
+  return {
+    id: `qs:${request.id}`,
+    source: 'quick_service',
+    code: request.requestNumber,
+    title: request.categoryName || 'Quick Service',
+    category: 'quick',
+    priority: request.priority,
+    status: request.status,
+    statusLabel: request.statusLabel,
+    requestStatus: request.status,
+    marketplaceJobStatus: request.marketplaceJobStatus,
+    trackingAvailable: Boolean(request.marketplacePartnerAssigned &&
+      ['accepted', 'in_progress'].includes(request.marketplaceJobStatus)),
+    latitude: request.siteLatitude,
+    longitude: request.siteLongitude,
+    location: [request.siteAddress, request.siteCity].filter(Boolean).join(', '),
+    engineerName: request.assignedEngineerName || '',
+    engineerTrade: request.assignedEngineerName ? 'Service partner' : '',
+    rating: null,
+    estimateAmount: request.quote && request.quote.totalAmount,
+    slaDueAt: null,
+    etaMinutes: null,
+    notes: '',
+    createdAt: request.submittedAt || request.createdAt,
+    updatedAt: request.updatedAt || request.createdAt,
   };
 }
 
@@ -238,9 +269,38 @@ async function snapshot(user, access) {
 }
 
 async function listJobs(user) {
+  requireCompany(user);
+  const [rows, serviceRequests] = await Promise.all([
+    fieldModel.listJobs(user.company_id),
+    serviceRequestService.listRequests(user, { page: 1, limit: 40 }),
+  ]);
+  const jobs = [
+    ...rows.map(toJob),
+    ...serviceRequests.items.map(toServiceRequestJob),
+  ];
+  jobs.sort((left, right) => (
+    new Date(right.createdAt || 0).getTime() - new Date(left.createdAt || 0).getTime()
+  ));
+  return { jobs: jobs.slice(0, 40) };
+}
+
+async function getJob(user, jobId) {
   const companyId = requireCompany(user);
-  const rows = await fieldModel.listJobs(companyId);
-  return { jobs: rows.map(toJob) };
+  const value = String(jobId || '');
+  if (value.startsWith('qs:')) {
+    const requestId = value.slice(3);
+    if (!UUID_PATTERN.test(requestId)) {
+      throw new AppError('Job not found.', 404, 'NOT_FOUND');
+    }
+    const result = await serviceRequestService.getRequest(user, requestId);
+    return { job: toServiceRequestJob(result.serviceRequest) };
+  }
+  if (!UUID_PATTERN.test(value)) {
+    throw new AppError('Job not found.', 404, 'NOT_FOUND');
+  }
+  const row = await fieldModel.findJob(value, companyId);
+  if (!row) throw new AppError('Job not found.', 404, 'NOT_FOUND');
+  return { job: toJob(row) };
 }
 
 async function createJob(user, input, req, options = {}) {
@@ -311,6 +371,9 @@ async function createJob(user, input, req, options = {}) {
 async function setJobStatus(user, jobId, input, req) {
   if (!can(user.role, 'jobs.update')) {
     throw new AppError('You do not have access to this area.', 403, 'FORBIDDEN');
+  }
+  if (String(jobId || '').startsWith('qs:')) {
+    throw new AppError('Quick Service job status is managed by the marketplace.', 409, 'JOB_STATUS_MANAGED_BY_MARKETPLACE');
   }
   const companyId = requireCompany(user);
   const existing = await fieldModel.findJob(jobId, companyId);
@@ -540,6 +603,7 @@ async function listProducts(user) {
 module.exports = {
   snapshot,
   listJobs,
+  getJob,
   createJob,
   setJobStatus,
   listSignals,

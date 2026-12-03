@@ -1,88 +1,38 @@
-import React, { useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
 import { registerThemeStyles, theme } from '../../components/theme';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
-import { apiService } from '../../services/api';
 
 interface MaskedCallScreenProps {
   route: { params: { jobId: number; job?: any } };
   navigation: any;
 }
 
-/**
- * Masked call interstitial (GAP-01).
- * Matches the HTML reference "Customer Call (Masked)" screen: the partner can
- * place a call to the customer without ever seeing the real phone number.
- * The backend resolves the masked session; the dialer opens with the
- * masked-routing number returned by the API.
- */
 export const MaskedCallScreen: React.FC<MaskedCallScreenProps> = ({ route, navigation }) => {
   const { colors } = useUserPreferences();
   const job = route.params.job;
   const jobId = route.params.jobId || job?.id;
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
-  const [calling, setCalling] = useState(false);
-  const [maskedDisplay, setMaskedDisplay] = useState(job?.customerPhoneMasked || '');
-
-  const startMaskedCall = async () => {
-    if (!jobId) {
-      setError('Job details are missing. Open this job from your jobs list again.');
-      return;
-    }
-    setWorking(true);
-    setError('');
-    try {
-      const response = await apiService.requestMaskedCall(jobId);
-      const dialNumber: string | undefined = response.data?.dialNumber;
-      if (!dialNumber) {
-        setError('Masked calling is not available for this job. Contact dispatch for assistance.');
-        return;
-      }
-      if (response.data?.customerPhoneMasked) {
-        setMaskedDisplay(response.data.customerPhoneMasked);
-      }
-      setCalling(true);
-      try {
-        await Linking.openURL(`tel:${dialNumber}`);
-      } catch {
-        setError('Could not open the phone dialer on this device.');
-      }
-    } catch (callError: any) {
-      setError(callError.response?.data?.message || 'Masked calling is not configured. Contact dispatch for assistance.');
-    } finally {
-      setWorking(false);
-    }
-  };
 
   return (
     <SafeAreaView edges={['bottom']} style={[styles.container, { backgroundColor: colors.background }]}>
-      <AppHeader title="Customer Call (Masked)" subtitle={job?.referenceId || (jobId ? `Job #${jobId}` : undefined)} onBack={() => goBackOrHome(navigation)} />
+      <AppHeader title="Private calling unavailable" subtitle={job?.referenceId || (jobId ? `Job #${jobId}` : undefined)} onBack={() => goBackOrHome(navigation)} />
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         <View style={styles.heroCard}>
           <View style={styles.ringWrap}>
             <Text style={styles.phoneIcon}>☎</Text>
           </View>
-          <Text style={styles.heroTitle}>Protected calling session</Text>
+          <Text style={styles.heroTitle}>Masked calling is coming soon</Text>
           <Text style={styles.heroCopy}>
-            Zypli connects you to {job?.customerName || 'the customer'} through a masked number. Neither side sees the other's real phone number.
+            Secure calling is unavailable until an India-compliant provider and legal review are complete. No personal numbers are shared. Use private in-app messages meanwhile.
           </Text>
         </View>
 
         <View style={styles.factsCard}>
           <View style={[styles.factRow, styles.lastFactRow]}>
-            <Text style={styles.factLabel}>Customer</Text>
-            <Text style={styles.factValue}>{job?.customerName || 'Not provided'}</Text>
-          </View>
-          <View style={[styles.factRow, styles.lastFactRow]}>
-            <Text style={styles.factLabel}>Dial as</Text>
-            <Text style={styles.factValue}>{maskedDisplay || 'Assigned at call time'}</Text>
-          </View>
-          <View style={[styles.factRow, styles.lastFactRow]}>
-            <Text style={styles.factLabel}>Purpose</Text>
+            <Text style={styles.factLabel}>Job</Text>
             <Text style={styles.factValue}>{job?.title || job?.equipment || 'Service visit'}</Text>
           </View>
         </View>
@@ -90,23 +40,13 @@ export const MaskedCallScreen: React.FC<MaskedCallScreenProps> = ({ route, navig
         <View style={styles.privacyCard}>
           <Text style={styles.privacyIcon}>i</Text>
           <Text style={styles.privacyText}>
-            Calls are recorded for quality where permitted. Do not share personal contact details during the call; use the app for updates.
+            Do not exchange personal numbers. Use the private in-app job conversation instead.
           </Text>
         </View>
 
-        {calling ? (
-          <View style={styles.activeCard}>
-            <Text style={styles.activeTitle}>Dialer opened</Text>
-            <Text style={styles.activeCopy}>Return here after the call ends. Log any agreed changes in the job workflow.</Text>
-          </View>
-        ) : null}
-
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-
         <AppButton
-          title={calling ? 'Call again' : 'Start masked call'}
-          onPress={startMaskedCall}
-          loading={working}
+          title="Open job messages"
+          onPress={() => navigation.navigate('JobMessages', { jobId, job })}
           disabled={!jobId}
         />
       </ScrollView>

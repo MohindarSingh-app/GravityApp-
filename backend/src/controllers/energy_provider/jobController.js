@@ -9,6 +9,8 @@
 const JobService = require('../../services/energy_provider/jobService');
 const DeliveryService = require('../../services/energy_provider/deliveryService');
 const WorkshopService = require('../../services/energy_provider/workshopService');
+const JobCommunicationService = require('../../services/energy_provider/jobCommunicationService');
+const JobMilestoneService = require('../../services/energy_provider/jobMilestoneService');
 const { asyncHandler, ok } = require('../../utils/energy_provider/apiError');
 
 /** GET /api/v1/jobs/open - open requests for this partner's marketplace. */
@@ -61,19 +63,90 @@ const saveParts = asyncHandler(async (req, res) =>
   ok(res, 'Parts saved', await JobService.saveParts(req.user, req.params.id, req.body || {}))
 );
 
+/** POST /api/v1/jobs/:id/workflow/estimate */
+const submitEstimate = asyncHandler(async (req, res) =>
+  ok(res, 'Estimate submitted for customer approval', await JobService.submitEstimate(req.user, req.params.id, req.body || {}))
+);
+
 /** POST /api/v1/jobs/:id/workflow/photos */
 const savePhotos = asyncHandler(async (req, res) =>
   ok(res, 'Photos saved', await JobService.savePhotos(req.user, req.params.id, req.body || {}))
 );
 
+/** POST /api/v1/jobs/:id/workflow/request-signoff-otp */
+const requestCompletionOtp = asyncHandler(async (req, res) =>
+  ok(res, 'Customer sign-off code requested', await JobService.requestCompletionOtp(req.user, req.params.id, req))
+);
+
 /** POST /api/v1/jobs/:id/workflow/complete - sign off and close the job. */
 const completeJob = asyncHandler(async (req, res) =>
-  ok(res, 'Job completed', await JobService.completeJob(req.user, req.params.id, req.body || {}))
+  ok(res, 'Job completed', await JobService.completeJob(req.user, req.params.id, req.body || {}, req))
 );
 
 /** POST /api/v1/jobs/:id/masked-call - open a protected call session (GAP-01). */
 const maskedCall = asyncHandler(async (req, res) =>
   ok(res, 'Masked call session opened', await JobService.requestMaskedCall(req.user, req.params.id))
+);
+
+const listMessages = asyncHandler(async (req, res) =>
+  ok(res, 'Job messages fetched', await JobCommunicationService.listMessages(
+    { type: 'partner', id: req.user.id },
+    req.params.id,
+  ))
+);
+
+const sendMessage = asyncHandler(async (req, res) =>
+  ok(res, 'Job message sent', await JobCommunicationService.sendMessage(
+    { type: 'partner', id: req.user.id },
+    req.params.id,
+    req.body.body,
+  ))
+);
+
+const blockConversation = asyncHandler(async (req, res) =>
+  ok(res, 'Conversation block updated', await JobCommunicationService.setBlocked(
+    { type: 'partner', id: req.user.id },
+    req.params.id,
+    req.body.blocked,
+  ))
+);
+
+const reportConversation = asyncHandler(async (req, res) =>
+  ok(res, 'Conversation report submitted', await JobCommunicationService.reportMessage(
+    { type: 'partner', id: req.user.id },
+    req.params.id,
+    req.body.reason,
+  ))
+);
+
+const getJobSchedule = asyncHandler(async (req, res) =>
+  ok(res, 'Job schedule fetched', await JobMilestoneService.partnerTimeline(req.user, req.params.id))
+);
+
+const proposeJobSchedule = asyncHandler(async (req, res) =>
+  ok(res, 'Schedule proposal submitted for customer approval', await JobMilestoneService.proposeSchedule(
+    req.user,
+    req.params.id,
+    req.body || {},
+  ))
+);
+
+const updateScheduleDayProgress = asyncHandler(async (req, res) =>
+  ok(res, 'Work day progress updated', await JobMilestoneService.recordDailyProgress(
+    req.user,
+    req.params.id,
+    req.params.dayId,
+    req.body || {},
+  ))
+);
+
+const requestMilestonePayment = asyncHandler(async (req, res) =>
+  ok(res, 'Milestone payment requested', await JobMilestoneService.markMilestoneDue(
+    req.user,
+    req.params.id,
+    req.params.milestoneId,
+    req.body && req.body.note,
+  ))
 );
 // ---- delivery -----------------------------------------------------------
 
@@ -120,7 +193,9 @@ module.exports = {
   recordLiveLocation,
   saveDiagnosis,
   saveParts,
+  submitEstimate,
   savePhotos,
+  requestCompletionOtp,
   completeJob,
   listOpenDeliveryJobs,
   acceptDelivery,
@@ -129,4 +204,12 @@ module.exports = {
   advanceStage,
   completeWorkshopJob,
   maskedCall,
+  listMessages,
+  sendMessage,
+  blockConversation,
+  reportConversation,
+  getJobSchedule,
+  proposeJobSchedule,
+  updateScheduleDayProgress,
+  requestMilestonePayment,
 };

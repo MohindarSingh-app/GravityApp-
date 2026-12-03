@@ -377,6 +377,14 @@ const createServiceRequestSchema = requestSchema(z.object({
   attachmentIds,
 }).strict());
 
+const createDisputeCaseSchema = requestSchema(z.object({
+  jobId: z.string().trim().min(1).max(120),
+  category: enumList(['quality', 'delay', 'payment', 'damage', 'safety', 'communication', 'other']),
+  description: z.string().trim().min(3).max(2000),
+  amount: z.number().min(0).max(100_000_000).optional(),
+  invoiceRef: z.string().trim().max(120).optional(),
+}).strict());
+
 const serviceListQuery = listQuery({
   status: enumList(status.SERVICE_REQUEST_STATUSES).optional(),
   categoryId: z.string().uuid().optional(),
@@ -386,6 +394,36 @@ const serviceStatusSchema = requestSchema(z.object({
   status: enumList(status.SERVICE_REQUEST_STATUSES),
   note,
   assignedEngineerName: z.string().trim().min(1).max(120).optional(),
+}).strict(), uuidParam('id'));
+
+const serviceQuoteDecisionSchema = requestSchema(z.object({
+  decision: z.enum(['approve', 'reject']),
+  note,
+}).strict(), uuidParam('id'));
+
+const jobMessageSchema = requestSchema(z.object({
+  body: z.string().trim().min(1).max(2000),
+}).strict(), uuidParam('id'));
+const jobMessageBlockSchema = requestSchema(z.object({
+  blocked: z.boolean(),
+}).strict(), uuidParam('id'));
+const jobMessageReportSchema = requestSchema(z.object({
+  reason: z.string().trim().min(1).max(300),
+}).strict(), uuidParam('id'));
+const scheduleDecisionSchema = requestSchema(z.object({
+  decision: z.enum(['approved', 'rejected']),
+  reason: z.string().trim().max(1000).optional(),
+}).strict(), z.object({
+  id: z.string().uuid(),
+  proposalId: z.string().regex(/^[1-9]\d{0,9}$/),
+}));
+const milestonePaymentParam = requestSchema(z.object({}).strict(), z.object({
+  id: z.string().uuid(),
+  milestoneId: z.string().regex(/^[1-9]\d{0,9}$/),
+}));
+const serviceRatingSchema = requestSchema(z.object({
+  rating: z.number().int().min(1).max(5),
+  feedback: z.string().trim().max(1000).optional(),
 }).strict(), uuidParam('id'));
 
 const categoryParam = requestSchema(z.object({}).strict(), uuidParam('categoryId'));
@@ -422,8 +460,16 @@ module.exports = {
   createAttachmentSchema,
   attachmentListQuery: requestSchema(z.object({}).strict(), z.object({}).passthrough(), attachmentListQuery),
   createServiceRequestSchema,
+  createDisputeCaseSchema,
   serviceListQuery: requestSchema(z.object({}).strict(), z.object({}).passthrough(), serviceListQuery),
   serviceStatusSchema,
+  serviceQuoteDecisionSchema,
+  jobMessageSchema,
+  jobMessageBlockSchema,
+  jobMessageReportSchema,
+  scheduleDecisionSchema,
+  milestonePaymentParam,
+  serviceRatingSchema,
   categoryParam,
   idParam: requestSchema(z.object({}).strict(), uuidParam('id')),
 };

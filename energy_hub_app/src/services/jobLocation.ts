@@ -4,6 +4,9 @@ import Geolocation from '@react-native-community/geolocation';
 export interface JobCoordinates {
   latitude: number;
   longitude: number;
+  accuracyM?: number;
+  headingDegrees?: number;
+  speedMps?: number;
 }
 
 export type LocationCapture =
@@ -19,7 +22,7 @@ async function requestForegroundPermission(): Promise<boolean> {
 
   const result = await PermissionsAndroid.request(permission, {
     title: 'Share location during this job',
-    message: 'Your location is shared with Superadmin only while this checked-in job is active and the app is open.',
+    message: 'Your location is shared with the customer and Superadmin only while this checked-in job is active and the app is open.',
     buttonPositive: 'Allow',
     buttonNegative: 'Not now',
   });
@@ -41,7 +44,13 @@ export async function captureJobLocation(): Promise<LocationCapture> {
   return new Promise((resolve) => {
     Geolocation.getCurrentPosition(
       ({ coords }) => {
-        const location = { latitude: coords.latitude, longitude: coords.longitude };
+        const location = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyM: coords.accuracy,
+          headingDegrees: coords.heading,
+          speedMps: coords.speed,
+        };
         resolve(isValidCoordinates(location)
           ? { status: 'granted', location }
           : { status: 'unavailable', location: null });
@@ -65,16 +74,22 @@ export async function watchActiveJobLocation(
 
   const watchId = Geolocation.watchPosition(
     ({ coords }) => {
-      const location = { latitude: coords.latitude, longitude: coords.longitude };
+      const location = {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracyM: coords.accuracy,
+        headingDegrees: coords.heading,
+        speedMps: coords.speed,
+      };
       if (isValidCoordinates(location)) onLocation(location);
     },
     (error) => onError(error.code === 1),
     {
       enableHighAccuracy: true,
-      distanceFilter: 25,
-      interval: 60000,
-      fastestInterval: 30000,
-      maximumAge: 15000,
+      distanceFilter: 10,
+      interval: 10000,
+      fastestInterval: 5000,
+      maximumAge: 5000,
     },
   );
 
