@@ -1,9 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { apiUrl, CONSOLE_API_PREFIX } from '../http/api-url';
 import type { CompanyProfile, User } from '../models/user.model';
-
-const API_PREFIX = '/api/superadmin/console';
 
 interface ProfileResponse {
   user: User;
@@ -38,7 +37,7 @@ export class ProfileApiService {
     };
     const response = await firstValueFrom(
       this.http.patch<ProfileResponse>(
-        `${API_PREFIX}/auth/profile`,
+        `${CONSOLE_API_PREFIX}/auth/profile`,
         body,
         { withCredentials: true },
       ),
@@ -47,37 +46,38 @@ export class ProfileApiService {
   }
 
   async loadAvatar(avatarUrl: string | null): Promise<void> {
-    if (avatarUrl === this.avatarSourceUrl &&
+    const sourceUrl = avatarUrl ? apiUrl(avatarUrl) : null;
+    if (sourceUrl === this.avatarSourceUrl &&
         (this.avatarImageUrl() || this.avatarRequest || !avatarUrl)) {
       if (this.avatarRequest) await this.avatarRequest;
       return;
     }
 
-    this.avatarSourceUrl = avatarUrl;
+    this.avatarSourceUrl = sourceUrl;
     this.avatarRequest = null;
     this.avatarLoadError.set(null);
     this.avatarImageUrl.set(null);
     if (this.avatarObjectUrl) URL.revokeObjectURL(this.avatarObjectUrl);
     this.avatarObjectUrl = null;
-    if (!avatarUrl) return;
+    if (!sourceUrl) return;
 
     const request = firstValueFrom(
-      this.http.get(avatarUrl, { responseType: 'blob', withCredentials: true }),
+      this.http.get(sourceUrl, { responseType: 'blob', withCredentials: true }),
     )
       .then((image) => {
-        if (this.avatarSourceUrl !== avatarUrl) return;
+        if (this.avatarSourceUrl !== sourceUrl) return;
         this.avatarObjectUrl = URL.createObjectURL(image);
         this.avatarImageUrl.set(this.avatarObjectUrl);
       })
       .catch((error: unknown) => {
-        if (this.avatarSourceUrl === avatarUrl) {
+        if (this.avatarSourceUrl === sourceUrl) {
           this.avatarLoadError.set(
             error instanceof Error ? error.message : 'Unable to load your profile picture.',
           );
         }
       })
       .finally(() => {
-        if (this.avatarSourceUrl === avatarUrl) this.avatarRequest = null;
+        if (this.avatarSourceUrl === sourceUrl) this.avatarRequest = null;
       });
     this.avatarRequest = request;
     await request;
@@ -120,7 +120,7 @@ export class ProfileApiService {
   async uploadAvatar(image: Blob): Promise<User> {
     const response = await firstValueFrom(
       this.http.put<ProfileResponse>(
-        `${API_PREFIX}/auth/profile/avatar`,
+        `${CONSOLE_API_PREFIX}/auth/profile/avatar`,
         image,
         {
           withCredentials: true,
@@ -134,7 +134,7 @@ export class ProfileApiService {
   async removeAvatar(): Promise<User> {
     const response = await firstValueFrom(
       this.http.delete<ProfileResponse>(
-        `${API_PREFIX}/auth/profile/avatar`,
+        `${CONSOLE_API_PREFIX}/auth/profile/avatar`,
         { withCredentials: true },
       ),
     );
@@ -144,7 +144,7 @@ export class ProfileApiService {
   async getCompanyProfile(): Promise<CompanyProfile> {
     const response = await firstValueFrom(
       this.http.get<CompanyProfileResponse>(
-        `${API_PREFIX}/auth/profile/company`,
+        `${CONSOLE_API_PREFIX}/auth/profile/company`,
         { withCredentials: true },
       ),
     );
@@ -154,7 +154,7 @@ export class ProfileApiService {
   async updateCompanyProfile(companyProfile: CompanyProfile): Promise<CompanyProfile> {
     const response = await firstValueFrom(
       this.http.patch<CompanyProfileResponse>(
-        `${API_PREFIX}/auth/profile/company`,
+        `${CONSOLE_API_PREFIX}/auth/profile/company`,
         companyProfile,
         { withCredentials: true },
       ),
@@ -165,7 +165,7 @@ export class ProfileApiService {
   async changePassword(input: { currentPassword: string; newPassword: string }): Promise<void> {
     await firstValueFrom(
       this.http.post<void>(
-        `${API_PREFIX}/auth/profile/password`,
+        `${CONSOLE_API_PREFIX}/auth/profile/password`,
         input,
         { withCredentials: true },
       ),
@@ -173,6 +173,6 @@ export class ProfileApiService {
   }
 
   async getApiHealth(): Promise<ApiHealth> {
-    return firstValueFrom(this.http.get<ApiHealth>('/api/health'));
+    return firstValueFrom(this.http.get<ApiHealth>(apiUrl('/api/health')));
   }
 }

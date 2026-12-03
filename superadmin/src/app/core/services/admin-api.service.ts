@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { CONSOLE_API_PREFIX } from '../http/api-url';
 import {
   AdminUser,
   AuditEntry,
@@ -22,7 +23,7 @@ import type { ExpertiseReviewDecision, VerificationReviewInput } from '../models
 import type { DisputeStatus, DisputeVerdict } from '../models/dispute.model';
 import type { CompanyAccountDetail, CompanyPortfolio } from '../models/company.model';
 
-const API_PREFIX = '/api/superadmin/console';
+const API_PREFIX = CONSOLE_API_PREFIX;
 
 export const ROLE_LABELS: Record<Role, string> = {
   superadmin: 'Superadmin',

@@ -1,8 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-
-const API_PREFIX = '/api/superadmin/console';
+import { CONSOLE_API_PREFIX } from '../../../../core/http/api-url';
 
 @Injectable({ providedIn: 'root' })
 export class RepairWorkshopService {
@@ -17,7 +16,7 @@ export class RepairWorkshopService {
   ): Promise<void> {
     await firstValueFrom(
       this.http.patch(
-        `${API_PREFIX}/admin/operations/repairs/${encodeURIComponent(reference)}/workshop`,
+        `${CONSOLE_API_PREFIX}/admin/operations/repairs/${encodeURIComponent(reference)}/workshop`,
         changes,
         { withCredentials: true },
       ),
@@ -27,7 +26,7 @@ export class RepairWorkshopService {
   async assignMany(references: string[], partnerId: string): Promise<void> {
     await firstValueFrom(
       this.http.patch(
-        `${API_PREFIX}/admin/operations/repairs/assignment`,
+        `${CONSOLE_API_PREFIX}/admin/operations/repairs/assignment`,
         { references, partnerId },
         { withCredentials: true },
       ),
