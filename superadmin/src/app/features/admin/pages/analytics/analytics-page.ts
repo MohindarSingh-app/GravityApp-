@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { OperationsService } from '../../../../core/services/operations.service';
 import type { AnalyticsEvent } from '../../../../core/services/operations.service';
+import { apiUrl } from '../../../../core/http/api-url';
 import { AdminChart } from '../../../../shared/admin-chart/admin-chart';
 
 type CategoryId = AnalyticsEvent['category'];
@@ -653,7 +654,7 @@ export class AnalyticsPage {
   }
 
   exportPdf(): void {
-    window.open('/api/superadmin/console/admin/operations/jobs/report.pdf', '_blank', 'noopener');
+    window.open(apiUrl('/api/superadmin/console/admin/operations/jobs/report.pdf'), '_blank', 'noopener');
   }
 
   private aggregate(range: DateRange, granularity: Exclude<Granularity, 'auto'>): PeriodMetrics {
