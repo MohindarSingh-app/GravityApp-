@@ -5,6 +5,7 @@ const pool = new Pool({
   ...getDatabaseConfig(),
   max: 10,
   idleTimeoutMillis: 30000,
+  ssl: { rejectUnauthorized: false },
   connectionTimeoutMillis: 30000,
 });
 
