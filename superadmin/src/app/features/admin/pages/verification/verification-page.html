@@ -121,23 +121,65 @@
             <div><span class="verification-eyebrow">ONBOARDING</span><h3>Submitted documents</h3></div>
             <span>{{ application.documents.length }} documents</span>
           </div>
-          <div class="verification-document-list">
-            @for (document of application.documents; track document.id) {
-              <article class="verification-document">
-                <div class="verification-document-copy">
-                  <strong>{{ document.type }}</strong>
-                  <small>{{ document.fileName }} · {{ document.status }}</small>
-                  @if (document.documentNumberMasked) {
-                    <small>Document number: {{ document.documentNumberMasked }}</small>
-                  }
+          <div class="verification-document-layout">
+            <div class="verification-document-list">
+              @for (document of application.documents; track document.id) {
+                <article class="verification-document" [class.document-active]="documentPreview()?.id === document.id">
+                  <button
+                    type="button"
+                    class="verification-document-open"
+                    [disabled]="!document.canPreview || documentLoadingId() === document.id"
+                    [attr.aria-pressed]="documentPreview()?.id === document.id"
+                    (click)="previewDocument(document)"
+                  >
+                    <span class="verification-file-mark">{{ document.mimeType === 'application/pdf' ? 'PDF' : document.mimeType.startsWith('image/') ? 'IMG' : 'FILE' }}</span>
+                    <span class="verification-document-copy">
+                      <strong>{{ document.type }}</strong>
+                      <small>{{ document.fileName }} · {{ document.status }}</small>
+                      @if (document.documentNumberMasked) {
+                        <small>Document number: {{ document.documentNumberMasked }}</small>
+                      }
+                    </span>
+                    <span class="verification-document-action">
+                      {{ documentLoadingId() === document.id ? 'Loading' : document.canPreview ? 'Preview' : 'Unavailable' }}
+                    </span>
+                  </button>
                   @if (document.rejectionReason) {
                     <p class="verification-document-reason">{{ document.rejectionReason }}</p>
                   }
+                  @if (!document.canPreview) {
+                    <small class="verification-document-unavailable">Inline preview is unavailable for this stored file.</small>
+                  }
+                </article>
+              } @empty {
+                <p class="verification-document-empty">No documents are attached to this application.</p>
+              }
+            </div>
+            <div class="verification-document-viewer" aria-label="Partner document preview" aria-live="polite">
+              @if (documentPreviewError()) {
+                <p class="verification-viewer-empty" role="alert">{{ documentPreviewError() }}</p>
+              } @else if (documentPreview(); as preview) {
+                <div class="verification-viewer-tools">
+                  <span>{{ preview.fileName }} · {{ preview.mimeType }}</span>
+                  <a [href]="preview.url" [download]="preview.fileName">Download</a>
+                  <a [href]="preview.url" target="_blank" rel="noopener noreferrer">Open separately</a>
                 </div>
-              </article>
-            } @empty {
-              <p class="verification-document-empty">No documents are attached to this application.</p>
-            }
+                @if (preview.mimeType.startsWith('image/')) {
+                  <div class="verification-image-stage">
+                    <img [src]="preview.url" [alt]="preview.fileName" />
+                  </div>
+                } @else {
+                  <iframe [src]="preview.safeUrl" [title]="'Preview of ' + preview.fileName"></iframe>
+                }
+              } @else if (documentLoadingId()) {
+                <p class="verification-viewer-empty">Loading the secured document preview…</p>
+              } @else {
+                <div class="verification-viewer-empty">
+                  <strong>Select a supported document</strong>
+                  <span>PDF and image previews are fetched through the authenticated verification endpoint.</span>
+                </div>
+              }
+            </div>
           </div>
 
           @if (isReviewable(application)) {

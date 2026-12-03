@@ -11,9 +11,17 @@ const { createSuperadminConsole } = require('../src/apps/superadmin/console');
 test('Superadmin console shares the main API process without shadowing mobile auth', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'gravityhub-console-'));
   const sessions = new Map();
+  let nextSessionCreatedAt = 0;
   const sessionRepository = {
-    async createSession(hash, userId, expiresAt) {
-      sessions.set(hash, { userId, expiresAt });
+    async createSession(hash, userId, expiresAt, clientIp) {
+      const activeForIp = [...sessions.entries()]
+        .filter(([, session]) => session.userId === userId && session.clientIp === clientIp &&
+          session.expiresAt > Date.now())
+        .sort(([, left], [, right]) => left.createdAt - right.createdAt);
+      for (const [oldHash] of activeForIp.slice(0, Math.max(0, activeForIp.length - 3))) {
+        sessions.delete(oldHash);
+      }
+      sessions.set(hash, { userId, expiresAt, clientIp, createdAt: ++nextSessionCreatedAt });
       return true;
     },
     async createImpersonationSession() { return false; },

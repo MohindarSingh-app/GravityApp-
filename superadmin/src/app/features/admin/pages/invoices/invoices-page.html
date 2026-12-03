@@ -20,10 +20,10 @@
     @if (actionError()) { <p class="invoice-alert" role="alert">{{ actionError() }}</p> }
 
     <section class="invoice-kpis" aria-label="Invoice summary">
-      <article class="invoice-kpi"><span class="kpi-symbol">TOTAL</span><div><strong>₹{{ totalAmount().toLocaleString('en-IN') }}</strong><span>Total invoiced</span></div></article>
-      <article class="invoice-kpi"><span class="kpi-symbol paid">PAID</span><div><strong>₹{{ paidAmount().toLocaleString('en-IN') }}</strong><span>Paid invoices</span></div></article>
-      <article class="invoice-kpi"><span class="kpi-symbol pending">DUE</span><div><strong>₹{{ outstandingAmount().toLocaleString('en-IN') }}</strong><span>Outstanding balance</span></div></article>
-      <article class="invoice-kpi"><span class="kpi-symbol overdue">RISK</span><div><strong>₹{{ overdueAmount().toLocaleString('en-IN') }}</strong><span>Overdue amount</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5M10 13h5M10 17h5"/></svg></span><div><strong>₹{{ totalAmount().toLocaleString('en-IN') }}</strong><span>Total invoiced</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol paid" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg></span><div><strong>₹{{ paidAmount().toLocaleString('en-IN') }}</strong><span>Paid invoices</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol pending" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div><strong>₹{{ outstandingAmount().toLocaleString('en-IN') }}</strong><span>Outstanding balance</span></div></article>
+      <article class="invoice-kpi"><span class="kpi-symbol overdue" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg></span><div><strong>₹{{ overdueAmount().toLocaleString('en-IN') }}</strong><span>Overdue amount</span></div></article>
     </section>
 
     <section class="invoice-bento" aria-label="Invoice visual overview">

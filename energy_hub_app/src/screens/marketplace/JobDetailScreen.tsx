@@ -6,6 +6,7 @@ import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { FieldWorkflowScreen } from './FieldWorkflowScreen';
+import { JobSchedulePanel } from './JobSchedulePanel';
 
 interface Job {
   id: number;
@@ -24,8 +25,6 @@ interface Job {
   siteArea?: string;
   siteAddress?: string;
   customerName?: string;
-  customerPhone?: string;
-  customerPhoneMasked?: string;
   distanceKm?: number;
   estimatedDriveMinutes?: number;
   basePay?: number;
@@ -98,8 +97,8 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
     }
   };
 
-  const callCustomer = () => {
-    navigation.navigate('MaskedCall', { jobId, job });
+  const openMessages = () => {
+    navigation.navigate('JobMessages', { jobId, job });
   };
 
   const submitDispute = async () => {
@@ -140,7 +139,6 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   }
 
   const isOpen = job.status === 'open';
-  const hasCustomerContact = !!(job.customerPhone || job.customerPhoneMasked);
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -158,7 +156,6 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
           <Fact label="Customer" value={job.customerName} />
           <Fact label="Site" value={job.siteAddress} />
           <Fact label="Area" value={job.siteArea} />
-          <Fact label="Contact" value={job.customerPhone || job.customerPhoneMasked} />
         </View>
 
         <View style={styles.equipmentCard}>
@@ -189,7 +186,7 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.actions}>
           <AppButton title="Navigate" onPress={navigateToSite} variant="outline" style={styles.actionButton} />
-          {hasCustomerContact ? <AppButton title="Call customer" onPress={callCustomer} variant="outline" style={styles.actionButton} /> : null}
+          {!isOpen ? <AppButton title="Messages" onPress={openMessages} variant="outline" style={styles.actionButton} /> : null}
         </View>
         {!isOpen ? (
           <AppButton
@@ -201,8 +198,11 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
         ) : null}
         {disputeMessage ? <Text style={styles.disputeSuccess}>{disputeMessage}</Text> : null}
         <View style={styles.privacyCard}>
-          <Text style={styles.privacyText}>Customer contact details are subject to partner-role access. Use only for this service request.</Text>
+          <Text style={styles.privacyText}>Use in-app messages for this job. Personal phone numbers are not shared.</Text>
         </View>
+        {!isOpen && job.jobType === 'service' ? (
+          <JobSchedulePanel jobId={jobId} enabled />
+        ) : null}
         {isOpen ? (
           <AppButton title="Accept request" onPress={accept} loading={working} style={styles.primaryAction} />
         ) : (

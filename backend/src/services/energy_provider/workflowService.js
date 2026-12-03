@@ -113,7 +113,7 @@ const WorkflowService = {
       await this.advanceStage(job, 'checked_in', user.id, 'Checked in at site', handle);
 
       if (coordinates) {
-        await LiveLocationModel.upsert(job.id, coordinates.latitude, coordinates.longitude, handle);
+        await LiveLocationModel.upsert(job.id, coordinates, handle);
       }
       await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
         fromStatuses: ['assigned', 'scheduled'],
@@ -138,7 +138,21 @@ const WorkflowService = {
         location.longitude < -180 || location.longitude > 180) {
       throw ApiError.badRequest('A valid GPS latitude and longitude are required');
     }
-    return { latitude: location.latitude, longitude: location.longitude };
+    const optionalMetrics = [
+      ['accuracyM', 0, 100000],
+      ['headingDegrees', 0, 360],
+      ['speedMps', 0, 1000],
+    ];
+    const coordinates = { latitude: location.latitude, longitude: location.longitude };
+    for (const [key, minimum, maximum] of optionalMetrics) {
+      const value = location[key];
+      if (value === undefined || value === null) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
+        throw ApiError.badRequest(`A valid ${key} value is required`);
+      }
+      coordinates[key] = value;
+    }
+    return coordinates;
   },
 
   async recordLiveLocation(user, jobId, location) {
@@ -150,12 +164,12 @@ const WorkflowService = {
     ) {
       throw ApiError.conflict('Live location is only accepted during checked-in active work');
     }
-    const record = await LiveLocationModel.upsert(
-      job.id,
-      coordinates.latitude,
-      coordinates.longitude,
-    );
-    return { jobId: job.id, updatedAt: record.updated_at };
+    const record = await LiveLocationModel.upsert(job.id, coordinates);
+    return {
+      jobId: job.id,
+      updatedAt: record.updated_at,
+      accuracyM: record.accuracy_m,
+    };
   },
 
   /** Step 2 - diagnosis with issue tags. */

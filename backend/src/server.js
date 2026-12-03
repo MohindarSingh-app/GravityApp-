@@ -45,6 +45,7 @@ async function start() {
   });
 
   const hub = require('./apps/energy_provider/index');
+  const { LiveLocationModel } = require('./models/energy_provider/MarketplaceModels');
   const { env } = require('./config/energy_service/env');
   const { connectDatabase } = require('./config/energy_service/db');
   const serviceRoutes = require('./routes/energy_service');
@@ -60,10 +61,21 @@ async function start() {
   await hub.prepareDatabase();
   await migrate();
   await connectDatabase();
+  const initialLocationCleanup = await LiveLocationModel.deleteExpiredHistory();
+  if (initialLocationCleanup.affectedRows) {
+    console.info(`Removed ${initialLocationCleanup.affectedRows} expired job location history records.`);
+  }
+  const locationCleanupTimer = setInterval(() => {
+    LiveLocationModel.deleteExpiredHistory().catch((error) => {
+      console.error('Expired job location history cleanup failed:', error.message);
+    });
+  }, 60 * 60 * 1000);
+  locationCleanupTimer.unref();
   await passwordService.warmUp();
 
   const app = express();
   app.disable('x-powered-by');
+  if (env.trustProxy) app.set('trust proxy', 1);
   app.use(requestId);
   app.use(cors({ origin: env.corsOrigin, credentials: true }));
   app.use('/uploads', express.static(env.uploadsDir));

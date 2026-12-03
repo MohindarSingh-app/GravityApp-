@@ -99,6 +99,54 @@ export interface Job {
   notes?: string;
   createdAt?: string;
   scheduledAt?: string;
+  scheduleStatus?: string;
+  scheduleRevision?: number;
+  workPausedAt?: string | null;
+  pauseReason?: string | null;
+  scheduleProposals?: Array<{
+    id: number;
+    revision: number;
+    status: string;
+    createdByType: string;
+    startDate: string;
+    estimatedHours: number;
+    dayPlan: Array<{ dayNumber: number; date: string; hours: number; plan: string }>;
+    milestones: Array<{ sequence: number; title: string; amount: number; dueDate: string }>;
+    decisionNote: string | null;
+    createdAt: string;
+    decidedAt: string | null;
+  }>;
+  scheduleDays?: Array<{
+    id: number;
+    proposalId: number;
+    dayNumber: number;
+    workDate: string;
+    hours: number;
+    plan: string;
+    status: string;
+    startedAt: string | null;
+    completedAt: string | null;
+  }>;
+  milestones?: Array<{
+    id: number;
+    proposalId: number;
+    sequence: number;
+    title: string;
+    amount: number;
+    dueDate: string;
+    status: string;
+    completedAt: string | null;
+    verifiedAt: string | null;
+    verifiedBy: string | null;
+  }>;
+  scheduleEvents?: Array<{
+    id: number;
+    actorType: string;
+    actorId: string;
+    eventType: string;
+    note: string;
+    createdAt: string;
+  }>;
   assignedAt?: string;
   slaDueAt?: string | null;
   completedAt?: string | null;
@@ -178,6 +226,8 @@ export interface Payout {
   jobs: number;
   amount: number;
   status: 'pending' | 'paid';
+  source?: string;
+  milestoneId?: string | null;
   jobId?: string | null;
   disputeHold?: boolean;
   disputeRef?: string | null;
@@ -626,6 +676,10 @@ export class OperationsService {
 
   refreshCompanies(): Promise<boolean> {
     return this.loadDomain('companies');
+  }
+
+  refreshFinance(): Promise<boolean> {
+    return this.loadDomain('finance');
   }
 
   async updateCompanyCreditHold(id: string, creditHold: boolean): Promise<boolean> {

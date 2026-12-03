@@ -101,6 +101,7 @@ export interface PlatformRegistration {
     rating: number | null;
     ratingCount: number | null;
     ratings: Array<{ rating: number; service: string; at: string | null }>;
+    avatarUrl?: string | null;
     latestService: {
       id: string;
       title: string;
@@ -239,7 +240,11 @@ export interface PlatformRegistrationDetails {
       createdAt: string | null;
     }>;
     documents: Array<{
+      id: string;
       type: string;
+      fileName: string;
+      mimeType: string;
+      canPreview: boolean;
       status: string;
       uploadedAt: string | null;
       rejectionReason: string | null;

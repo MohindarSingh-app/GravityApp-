@@ -34,7 +34,8 @@
   background: var(--surface);
   box-shadow: var(--shadow);
 }
-.kpi-symbol { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; background: rgba(var(--theme-1-rgb), .11); color: var(--theme-1); font-size: 8px; font-weight: 850; }
+.kpi-symbol { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; background: rgba(var(--theme-1-rgb), .11); color: var(--theme-1); }
+.kpi-symbol svg { display: block; width: 19px; height: 19px; }
 .kpi-symbol.red { background: rgba(220,38,38,.10); color: #dc2626; }
 .kpi-symbol.amber { background: rgba(217,119,6,.10); color: #b45309; }
 .kpi-symbol.green { background: rgba(22,163,74,.10); color: #15803d; }

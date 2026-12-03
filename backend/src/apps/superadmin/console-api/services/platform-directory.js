@@ -73,7 +73,26 @@ function providerSpecializations(application, user) {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
-function buildProviderRegistrations(users, applications, jobs, jobCounts, earnings) {
+function compareProviderRatings(left, right) {
+  const years = (value) => {
+    const match = String(value || '').match(/\d+(?:\.\d+)?/);
+    return match ? Number(match[0]) : 0;
+  };
+  return (right.profile.rating ?? -1) - (left.profile.rating ?? -1) ||
+    (right.profile.ratingCount ?? 0) - (left.profile.ratingCount ?? 0) ||
+    years(right.profile.experienceYears) - years(left.profile.experienceYears) ||
+    right.profile.completedServices - left.profile.completedServices;
+}
+
+function safeProfilePhoto(value) {
+  const photo = text(value);
+  if (!photo || photo.length > 2_800_000) return null;
+  return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)
+    ? photo
+    : null;
+}
+
+function buildProviderRegistrations(users, applications, jobs, jobCounts, earnings, ratingRows = [], photosByPartner = new Map()) {
   const latestApplication = new Map();
   for (const application of applications) {
     const key = `${application.user_id}:${application.partner_role}`;
@@ -100,12 +119,20 @@ function buildProviderRegistrations(users, applications, jobs, jobCounts, earnin
     serviceCountByPartner.set(String(row.assigned_partner_id), numeric(row.total_services));
   }
 
+  const ratingsByPartner = new Map();
+  for (const row of ratingRows) {
+    ratingsByPartner.set(String(row.partner_id), {
+      average: optionalNumber(row.average_rating),
+      count: numeric(row.rating_count),
+    });
+  }
+
   return users.map((user) => {
     const application = latestApplication.get(`${user.id}:${user.role}`);
     const job = activeJobByPartner.get(String(user.id));
     const earned = earningsByPartner.get(String(user.id)) || { total: 0, pending: 0 };
     const name = text(user.full_name) || text(user.business_name) || `Partner ${user.id}`;
-    const storedRating = optionalNumber(user.rating);
+    const customerRating = ratingsByPartner.get(String(user.id));
     const externalRegistrationId = text(application?.reference_id) || text(user.reference_id);
 
     return {
@@ -137,9 +164,10 @@ function buildProviderRegistrations(users, applications, jobs, jobCounts, earnin
         ),
         totalEarnings: earned.total,
         pendingEarnings: earned.pending,
-        rating: storedRating !== null && storedRating > 0 ? storedRating : null,
-        ratingCount: null,
+        rating: customerRating && customerRating.count > 0 ? customerRating.average : null,
+        ratingCount: customerRating ? customerRating.count : 0,
         ratings: [],
+        avatarUrl: photosByPartner.get(String(user.id)) || null,
         latestService: job
           ? {
               id: text(job.reference_id) || String(job.id),
@@ -339,10 +367,22 @@ async function getProviderDetails(connections, userId) {
       [userId],
     ),
     providerDb.query(
-      `SELECT doc_type, status, rejection_reason, created_at
-         FROM partner_documents
-        WHERE user_id = ?
-        ORDER BY created_at DESC, id DESC`,
+      `SELECT document.id, document.doc_type, document.file_name, document.mime_type,
+              document.status, document.rejection_reason, document.created_at,
+              CASE
+                WHEN document.file_ref LIKE 'data:%'
+                  AND document.mime_type IN ('application/pdf', 'image/jpeg', 'image/png', 'image/webp')
+                  AND EXISTS (
+                    SELECT 1
+                      FROM partner_applications application
+                     WHERE application.id = document.application_id
+                       AND application.status <> 'draft'
+                  )
+                THEN 1 ELSE 0
+              END AS can_preview
+         FROM partner_documents document
+        WHERE document.user_id = ?
+        ORDER BY document.created_at DESC, document.id DESC`,
       [userId],
     ),
     providerDb.query(
@@ -511,7 +551,11 @@ async function getProviderDetails(connections, userId) {
       sites: [],
       devices: [],
       documents: documents.map((document) => ({
+        id: String(document.id),
         type: text(document.doc_type) || 'Document',
+        fileName: text(document.file_name),
+        mimeType: text(document.mime_type),
+        canPreview: boolean(document.can_preview),
         status: text(document.status) || 'pending',
         uploadedAt: asIso(document.created_at),
         rejectionReason: text(document.rejection_reason),
@@ -973,7 +1017,7 @@ async function getServiceAdminDetails(connections, userId) {
 function createPlatformDirectory(connections = { providerDb, servicePool }) {
   return {
     async listRegistrations() {
-      const [providerUsers, applications, activeJobs, jobCounts, earnings, serviceUsers] = await Promise.all([
+      const [providerUsers, applications, activeJobs, jobCounts, earnings, customerRatingRows, serviceUsers] = await Promise.all([
         connections.providerDb.query(
           `SELECT id, mobile, email, role, status, full_name, business_name, address,
                   years_experience, qualification, qualification_details, specialization_details,
@@ -1003,6 +1047,11 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
         ),
         connections.providerDb.query(
           `SELECT partner_id, status, net_amount FROM earnings`,
+        ),
+        connections.providerDb.query(
+          `SELECT partner_id, AVG(rating)::numeric AS average_rating, COUNT(*)::int AS rating_count
+             FROM job_ratings
+            GROUP BY partner_id`,
         ),
         connections.servicePool.query(
           `WITH service_totals AS (
@@ -1050,7 +1099,30 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
         activeJobs,
         jobCounts,
         earnings,
+        customerRatingRows,
       );
+      const topRatedPartnerIds = partners
+        .filter((partner) => partner.profile.ratingCount > 0)
+        .sort(compareProviderRatings)
+        .slice(0, 3)
+        .map((partner) => Number(partner.id.slice('energy-hub:'.length)))
+        .filter((id) => Number.isSafeInteger(id) && id > 0);
+      if (topRatedPartnerIds.length) {
+        const photoPlaceholders = topRatedPartnerIds.map(() => '?').join(', ');
+        const photos = await connections.providerDb.query(
+          `SELECT id, profile_photo
+             FROM users
+            WHERE id IN (${photoPlaceholders})`,
+          topRatedPartnerIds,
+        );
+        const photosByPartner = new Map(
+          photos.map((photo) => [String(photo.id), safeProfilePhoto(photo.profile_photo)]),
+        );
+        for (const partner of partners) {
+          const userId = partner.id.slice('energy-hub:'.length);
+          if (photosByPartner.has(userId)) partner.profile.avatarUrl = photosByPartner.get(userId);
+        }
+      }
       return [...partners, ...buildServiceRegistrations(serviceUsers.rows)]
         .sort((left, right) => (Date.parse(right.registeredAt || '') || 0) -
           (Date.parse(left.registeredAt || '') || 0));

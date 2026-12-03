@@ -84,6 +84,21 @@ interface ApiDependencies {
       earningId: string,
       actor: StoredUser,
     ): Promise<Record<string, unknown>>;
+    getFinancialPolicy?(): Promise<Record<string, unknown>>;
+    updateFinancialPolicy?(
+      input: Record<string, unknown>,
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>>;
+    listMilestonePaymentVerificationQueue?(): Promise<Record<string, unknown>[]>;
+    verifyMilestonePayment?(
+      milestoneId: string,
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>>;
+    proposeServiceJobReschedule?(
+      reference: string,
+      input: Record<string, unknown>,
+      actor: StoredUser,
+    ): Promise<Record<string, unknown>>;
     processRazorpayWebhook?(input: {
       rawBody: Buffer;
       signature: string | undefined;
@@ -441,6 +456,91 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
         });
       } catch (error) {
         sendPayoutWorkflowError(response, error, 'The payout could not be initiated.');
+      }
+    },
+  );
+
+  router.get(
+    '/admin/operations/finance/milestone-policy',
+    authenticate,
+    requirePermission(access, 'finance', 'view'),
+    async (_request, response): Promise<void> => {
+      if (!operationsDirectory?.getFinancialPolicy) {
+        response.status(503).json({ message: 'Financial policy settings are unavailable.' });
+        return;
+      }
+      response.json({ policy: await operationsDirectory.getFinancialPolicy() });
+    },
+  );
+
+  router.patch(
+    '/admin/operations/finance/milestone-policy',
+    authenticate,
+    requirePermission(access, 'finance', 'edit'),
+    async (request, response): Promise<void> => {
+      const body = request.body;
+      if (!isRecord(body) || Object.keys(body).some((key) =>
+        !['platformFeeBps', 'partnerTaxBps', 'customerTaxBps'].includes(key)) ||
+          !['platformFeeBps', 'partnerTaxBps', 'customerTaxBps'].every((key) =>
+            Number.isInteger(body[key]))) {
+        response.status(400).json({ message: 'Enter explicit whole-percentage rates for platform fee, partner tax, and customer tax.' });
+        return;
+      }
+      if (!operationsDirectory?.updateFinancialPolicy) {
+        response.status(503).json({ message: 'Financial policy settings are unavailable.' });
+        return;
+      }
+      try {
+        const policy = await operationsDirectory.updateFinancialPolicy(body, request.authUser!);
+        await store.recordAudit(request.authUser!, 'finance.milestone_policy_updated',
+          'service_financial_policy', '1', {
+            platformFeeBps: Number(body.platformFeeBps),
+            partnerTaxBps: Number(body.partnerTaxBps),
+            customerTaxBps: Number(body.customerTaxBps),
+          });
+        response.json({ policy });
+      } catch (error) {
+        sendPayoutWorkflowError(response, error, 'Financial policy could not be saved.');
+      }
+    },
+  );
+
+  router.get(
+    '/admin/operations/milestones/payment-verification',
+    authenticate,
+    requirePermission(access, 'finance', 'view'),
+    async (_request, response): Promise<void> => {
+      if (!operationsDirectory?.listMilestonePaymentVerificationQueue) {
+        response.status(503).json({ message: 'Milestone payment verification is unavailable.' });
+        return;
+      }
+      response.json({ payments: await operationsDirectory.listMilestonePaymentVerificationQueue() });
+    },
+  );
+
+  router.post(
+    '/admin/operations/milestones/:milestoneId/verify-payment',
+    authenticate,
+    requireSuperadmin,
+    requirePermission(access, 'finance', 'edit'),
+    async (request, response): Promise<void> => {
+      const milestoneId = request.params['milestoneId'];
+      if (typeof milestoneId !== 'string' || !/^[1-9]\d{0,9}$/.test(milestoneId) ||
+          !isRecord(request.body) || Object.keys(request.body).length !== 0) {
+        response.status(400).json({ message: 'Provide a valid milestone ID and an empty confirmation body.' });
+        return;
+      }
+      if (!operationsDirectory?.verifyMilestonePayment) {
+        response.status(503).json({ message: 'Milestone payment verification is unavailable.' });
+        return;
+      }
+      try {
+        const verification = await operationsDirectory.verifyMilestonePayment(milestoneId, request.authUser!);
+        await store.recordAudit(request.authUser!, 'finance.milestone_payment_verified',
+          'service_milestone', milestoneId, verification);
+        response.json({ verification });
+      } catch (error) {
+        sendPayoutWorkflowError(response, error, 'Milestone payment could not be verified.');
       }
     },
   );
@@ -1181,6 +1281,40 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
             result.reference,
             { partnerId: result.partnerId, providerJobId: result.jobId },
           );
+
+          router.post(
+            '/admin/operations/jobs/:jobId/reschedule',
+            authenticate,
+            requireSuperadmin,
+            requirePermission(access, 'jobs', 'edit'),
+            async (request, response): Promise<void> => {
+              const reference = request.params['jobId'];
+              const body = request.body;
+              if (typeof reference !== 'string' || !isRecord(body) ||
+                  Object.keys(body).some((key) => !['days', 'milestones', 'reason'].includes(key)) ||
+                  !Array.isArray(body.days) || !Array.isArray(body.milestones) ||
+                  typeof body.reason !== 'string' || body.reason.trim().length < 3) {
+                response.status(400).json({ message: 'Provide a reason, work days, and milestone amounts for the reschedule proposal.' });
+                return;
+              }
+              if (!operationsDirectory?.proposeServiceJobReschedule) {
+                response.status(503).json({ message: 'Service job rescheduling is unavailable.' });
+                return;
+              }
+              try {
+                const proposal = await operationsDirectory.proposeServiceJobReschedule(reference, body, request.authUser!);
+                await store.recordAudit(request.authUser!, 'jobs.multi_day_reschedule_proposed',
+                  'service_job', reference, {
+                    proposalId: String(proposal.id),
+                    revision: Number(proposal.revision),
+                    reason: body.reason.trim(),
+                  });
+                response.status(201).json({ proposal });
+              } catch (error) {
+                sendPayoutWorkflowError(response, error, 'The service schedule could not be rescheduled.');
+              }
+            },
+          );
         }
         response.json({ assignment: result });
       } catch (error) {
@@ -1398,7 +1532,7 @@ export function createApiRouter(dependencies: ApiDependencies): Router {
       return;
     }
 
-    const session = await sessions.create(user.id);
+    const session = await sessions.create(user.id, request.ip ?? 'unknown');
     response.json({
       user: await access.sessionUser(user),
       expiresAt: session.expiresAt,

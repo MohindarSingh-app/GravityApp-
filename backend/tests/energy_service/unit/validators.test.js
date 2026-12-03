@@ -3,7 +3,11 @@ const assert = require('node:assert/strict');
 const { createCompanySchema } = require('../../../src/validators/energy_service/company.validator');
 const { createSiteSchema } = require('../../../src/validators/energy_service/site.validator');
 const { createSignalSchema } = require('../../../src/validators/energy_service/field.validator');
-const { contractListQuery, createRescheduleSchema } = require('../../../src/validators/energy_service/customer.validator');
+const {
+  contractListQuery,
+  createRescheduleSchema,
+  serviceRatingSchema,
+} = require('../../../src/validators/energy_service/customer.validator');
 const { validate } = require('../../../src/middleware/energy_service/validate.middleware');
 
 test('applies pagination defaults to customer list query params and rejects invalid values', () => {
@@ -71,6 +75,32 @@ test('accepts an AMC reschedule with a selected visit time and optional notes', 
     params: {},
   });
   assert.equal(invalidTime.success, false);
+});
+
+test('accepts only whole-number customer ratings from one to five stars', () => {
+  const params = { id: '11111111-1111-1111-1111-111111111111' };
+  const valid = serviceRatingSchema.safeParse({
+    body: { rating: 5, feedback: 'Excellent service' },
+    query: {},
+    params,
+  });
+  assert.equal(valid.success, true);
+
+  for (const rating of [0, 6, 2.5, '5']) {
+    const invalid = serviceRatingSchema.safeParse({
+      body: { rating },
+      query: {},
+      params,
+    });
+    assert.equal(invalid.success, false);
+  }
+
+  const excessiveFeedback = serviceRatingSchema.safeParse({
+    body: { rating: 4, feedback: 'x'.repeat(1001) },
+    query: {},
+    params,
+  });
+  assert.equal(excessiveFeedback.success, false);
 });
 
 test('rejects an invalid GSTIN on company create', () => {

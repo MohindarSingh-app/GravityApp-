@@ -237,6 +237,12 @@ class Database {
     }
     for (const [tableName, table] of Object.entries(tables)) {
       await this.run(renderTable(this.driver, tableName, table));
+      if (tableName === 'earnings' && !await this.hasColumn('earnings', 'milestone_id')) {
+        const spec = tables.earnings.columns.milestone_id;
+        await this.run(
+          `ALTER TABLE ${quote(this.driver, 'earnings')} ADD COLUMN ${quote(this.driver, 'milestone_id')} ${renderType(this.driver, spec)}`
+        );
+      }
       if (tableName === 'notifications' && !await this.hasColumn('notifications', 'idempotency_key')) {
         await this.run(
           `ALTER TABLE ${quote(this.driver, 'notifications')} ADD COLUMN ${quote(this.driver, 'idempotency_key')} ${renderType(this.driver, tables.notifications.columns.idempotency_key)}`
@@ -263,10 +269,36 @@ class Database {
         `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, 'assigned_at')} ${renderType(this.driver, assignedAtColumn)}`
       );
     }
+    for (const columnName of [
+      'estimated_duration_hours',
+      'schedule_revision',
+      'schedule_status',
+      'work_paused_at',
+      'pause_reason',
+    ]) {
+      if (await this.hasColumn('jobs', columnName)) continue;
+      const spec = tables.jobs.columns[columnName];
+      await this.run(
+        `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, columnName)} ${renderType(this.driver, spec)}`
+      );
+    }
+    for (const columnName of ['accuracy_m', 'heading_degrees', 'speed_mps']) {
+      if (await this.hasColumn('job_live_locations', columnName)) continue;
+      const spec = tables.job_live_locations.columns[columnName];
+      await this.run(
+        `ALTER TABLE ${quote(this.driver, 'job_live_locations')} ADD COLUMN ${quote(this.driver, columnName)} ${renderType(this.driver, spec)}`
+      );
+    }
     const customerEmailColumn = tables.jobs.columns.customer_email;
     if (!await this.hasColumn('jobs', 'customer_email')) {
       await this.run(
         `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, 'customer_email')} ${renderType(this.driver, customerEmailColumn)}`
+      );
+    }
+    if (!await this.hasColumn('jobs', 'customer_user_id')) {
+      const spec = tables.jobs.columns.customer_user_id;
+      await this.run(
+        `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, 'customer_user_id')} ${renderType(this.driver, spec)}`
       );
     }
     const specializationStatusColumn = tables.partner_applications.columns.specialization_status;

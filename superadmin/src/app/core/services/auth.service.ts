@@ -113,19 +113,17 @@ export class AuthService {
       const { user, expiresAt, impersonation } = await firstValueFrom(
         this.http.get<SessionResponse>(`${API_PREFIX}/auth/me`, { withCredentials: true }),
       );
+      if (!user) {
+        await this.logoutExpiredSession();
+        return;
+      }
       this.userSignal.set(user);
-      this.sessionExpiresAtSignal.set(user ? expiresAt : null);
-      this.impersonationSignal.set(user ? impersonation ?? null : null);
-      if (!user) sessionStorage.removeItem(TAB_SESSION_KEY);
+      this.sessionExpiresAtSignal.set(expiresAt);
+      this.impersonationSignal.set(impersonation ?? null);
       this.sessionErrorSignal.set(null);
     } catch (error) {
-      this.userSignal.set(null);
-      this.sessionExpiresAtSignal.set(null);
-      this.impersonationSignal.set(null);
       if (error instanceof HttpErrorResponse && error.status === 401) {
-        sessionStorage.removeItem(TAB_SESSION_KEY);
-        this.sessionErrorSignal.set(null);
-        void this.logoutExpiredSession();
+        await this.logoutExpiredSession();
         return;
       }
       this.sessionErrorSignal.set(
@@ -164,14 +162,14 @@ export class AuthService {
       await this.endImpersonation();
       return;
     }
-    await firstValueFrom(
-      this.http.post<void>(`${API_PREFIX}/auth/logout`, {}, { withCredentials: true }),
-    );
-    sessionStorage.removeItem(TAB_SESSION_KEY);
-    this.userSignal.set(null);
-    this.sessionExpiresAtSignal.set(null);
-    this.impersonationSignal.set(null);
-    this.readySignal.set(true);
+    try {
+      await firstValueFrom(
+        this.http.post<void>(`${API_PREFIX}/auth/logout`, {}, { withCredentials: true }),
+      );
+    } catch (error) {
+      if (!(error instanceof HttpErrorResponse) || error.status !== 401) throw error;
+    }
+    this.clearSessionState();
   }
 
   async exchangeImpersonationLaunch(token: string): Promise<void> {
@@ -256,12 +254,17 @@ export class AuthService {
   }
 
   private async logoutExpiredSession(): Promise<void> {
+    this.clearSessionState();
+    await this.router.navigate(['/auth/login']);
+  }
+
+  private clearSessionState(): void {
     sessionStorage.removeItem(TAB_SESSION_KEY);
     this.userSignal.set(null);
     this.sessionExpiresAtSignal.set(null);
     this.impersonationSignal.set(null);
+    this.sessionErrorSignal.set(null);
     this.readySignal.set(true);
-    await this.router.navigate(['/auth/login']);
   }
 
   canAccess(page: PageKey, action: PermissionAction = 'view'): boolean {
