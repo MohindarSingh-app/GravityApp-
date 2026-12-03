@@ -124,12 +124,12 @@ async function insertMarketplaceJob(record, client) {
     `INSERT INTO energy_provider.jobs (
        reference_id, job_type, target_role, title, description, category, equipment,
        equipment_model, brand, issue_tags, urgency, customer_name, customer_company,
-       customer_phone, customer_email, site_address, site_area, latitude, longitude,
+       customer_phone, customer_email, customer_user_id, site_address, site_area, latitude, longitude,
        base_pay, service_charge, status, scheduled_at, customer_otp, created_at, updated_at
      )
      VALUES (
        $1, 'service', 'service_partner', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-       $12, $13, $14, $15, $16, $17, 0, 0, 'open', $18, NULL, NOW(), NOW()
+       $12, $13, $14, $15, $16, $17, $18, 0, 0, 'open', $19, NULL, NOW(), NOW()
      )
      RETURNING id`,
     [
@@ -146,6 +146,7 @@ async function insertMarketplaceJob(record, client) {
       record.customerCompany || '',
       record.customerPhone || '',
       record.customerEmail || '',
+      record.customerUserId,
       record.siteAddress || '',
       record.siteArea || '',
       record.latitude,
@@ -185,6 +186,21 @@ async function findMarketplaceJobForUpdate(referenceId, client) {
      FROM energy_provider.jobs
      WHERE reference_id = $1
      FOR UPDATE`,
+    [referenceId],
+  );
+  return result.rows[0] || null;
+}
+
+async function findMarketplaceLiveLocation(referenceId, client) {
+  const result = await db(client).query(
+    `SELECT j.id, j.status AS job_status, j.stage AS job_stage,
+            j.assigned_partner_id,
+            j.latitude AS site_latitude, j.longitude AS site_longitude,
+            live.latitude, live.longitude, live.accuracy_m,
+            live.heading_degrees, live.speed_mps, live.updated_at
+     FROM energy_provider.jobs j
+     LEFT JOIN energy_provider.job_live_locations live ON live.job_id = j.id
+     WHERE j.reference_id = $1`,
     [referenceId],
   );
   return result.rows[0] || null;
@@ -409,6 +425,7 @@ module.exports = {
   insertMarketplaceJob,
   findMarketplaceJob,
   findMarketplaceJobForUpdate,
+  findMarketplaceLiveLocation,
   findPendingMarketplaceQuote,
   decideMarketplaceQuote,
   cancelMarketplaceJob,

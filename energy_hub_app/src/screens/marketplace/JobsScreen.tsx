@@ -72,7 +72,6 @@ interface Job {
   siteAddress?: string;
   customerName?: string;
   customerCompany?: string;
-  customerPhoneMasked?: string;
   startedAt?: string;
   scheduledAt?: string;
   estimatedDurationHours?: number;
@@ -239,12 +238,6 @@ const RequestCard: React.FC<{
               <View style={styles.detailRowInline}>
                 <Text style={styles.detailKey}>Address</Text>
                 <Text style={styles.detailValue}>{job.siteAddress}</Text>
-              </View>
-            ) : null}
-            {job.customerPhoneMasked ? (
-              <View style={styles.detailRowInline}>
-                <Text style={styles.detailKey}>Contact</Text>
-                <Text style={styles.detailValue}>{job.customerPhoneMasked}</Text>
               </View>
             ) : null}
           </View>

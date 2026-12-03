@@ -10,6 +10,8 @@ const historyModel = require('../../../models/energy_service/customer/history.mo
 const presenters = require('./presenters');
 const support = require('./support');
 const JobService = require('../../energy_provider/jobService');
+const JobCommunicationService = require('../../energy_provider/jobCommunicationService');
+const serviceRatings = require('./service-rating.service');
 
 const MANAGE = 'customer.services.manage';
 const MARKETPLACE_CATEGORIES = {
@@ -83,6 +85,7 @@ function marketplaceJobRecord({ row, site, user, flow, resolved, details }) {
     customerCompany: row.company_name,
     customerPhone: phone,
     customerEmail: email,
+    customerUserId: user.id,
     siteAddress: site.address,
     siteArea: site.city,
     latitude: site.latitude,
@@ -280,6 +283,7 @@ async function presentRequest(companyId, row, client, withHistory) {
     ...shaped,
     answers,
     marketplaceJobStatus: marketplaceJob ? marketplaceJob.job_status : null,
+    marketplacePartnerAssigned: !!(marketplaceJob && marketplaceJob.assigned_partner_id),
     quote: marketplaceQuote(marketplaceJob),
     attachments,
     history: withHistory ? history : null,
@@ -557,6 +561,98 @@ async function requestHistory(user, id) {
   };
 }
 
+async function getLiveLocation(user, id) {
+  const companyId = support.companyIdOf(user);
+  const request = await serviceModel.findRequest(id, companyId);
+  if (!request) support.notFound('Service request');
+  if (support.actorKind(user, MANAGE) !== 'manage') {
+    const customer = await customerModel.findByUserAndCompany(user.id, companyId);
+    if (!customer || customer.id !== request.customer_id) {
+      throw new AppError('Only the requester or a company manager can view live location.', 403, 'FORBIDDEN');
+    }
+  }
+  const job = await serviceModel.findMarketplaceLiveLocation(request.request_number);
+  const active = job && ['accepted', 'in_progress'].includes(job.job_status) &&
+    job.assigned_partner_id != null;
+  if (!active || job.latitude == null || job.longitude == null) {
+    return { available: false, status: active ? 'waiting_for_partner_location' : 'not_active' };
+  }
+  const updatedAt = new Date(job.updated_at);
+  const stale = Number.isNaN(updatedAt.getTime()) || Date.now() - updatedAt.getTime() > 120000;
+  return {
+    available: true,
+    stale,
+    location: {
+      latitude: Number(job.latitude),
+      longitude: Number(job.longitude),
+      accuracyM: job.accuracy_m == null ? null : Number(job.accuracy_m),
+      headingDegrees: job.heading_degrees == null ? null : Number(job.heading_degrees),
+      speedMps: job.speed_mps == null ? null : Number(job.speed_mps),
+      updatedAt: job.updated_at,
+    },
+    site: {
+      latitude: job.site_latitude == null ? null : Number(job.site_latitude),
+      longitude: job.site_longitude == null ? null : Number(job.site_longitude),
+    },
+  };
+}
+
+async function customerConversationJob(user, requestId) {
+  const companyId = support.companyIdOf(user);
+  const request = await serviceModel.findRequest(requestId, companyId);
+  if (!request) support.notFound('Service request');
+  const customer = await customerModel.findByUserAndCompany(user.id, companyId);
+  if (!customer || customer.id !== request.customer_id) {
+    throw new AppError('Only the requester can use this conversation.', 403, 'FORBIDDEN');
+  }
+  const job = await serviceModel.findMarketplaceJob(request.request_number);
+  if (!job || !job.assigned_partner_id) {
+    throw new AppError('The conversation opens after a partner is assigned.', 409, 'JOB_CONVERSATION_NOT_READY');
+  }
+  return job.id;
+}
+
+async function customerCommunication(user, requestId, action) {
+  try {
+    const jobId = await customerConversationJob(user, requestId);
+    return await action({ type: 'customer', id: user.id }, jobId);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    if (Number.isInteger(error.status)) {
+      throw new AppError(error.message, error.status, 'JOB_COMMUNICATION_ERROR', error.details);
+    }
+    throw error;
+  }
+}
+
+function listJobMessages(user, id) {
+  return customerCommunication(user, id, (actor, jobId) =>
+    JobCommunicationService.listMessages(actor, jobId));
+}
+
+function sendJobMessage(user, id, body) {
+  return customerCommunication(user, id, (actor, jobId) =>
+    JobCommunicationService.sendMessage(actor, jobId, body));
+}
+
+function setJobConversationBlock(user, id, blocked) {
+  return customerCommunication(user, id, (actor, jobId) =>
+    JobCommunicationService.setBlocked(actor, jobId, blocked));
+}
+
+function reportJobConversation(user, id, reason) {
+  return customerCommunication(user, id, (actor, jobId) =>
+    JobCommunicationService.reportMessage(actor, jobId, reason));
+}
+
+function getServiceRating(user, id) {
+  return serviceRatings.getRating(user, id);
+}
+
+function submitServiceRating(user, id, body, req) {
+  return serviceRatings.submitRating(user, id, body, req);
+}
+
 module.exports = {
   listCategories,
   categoryServices,
@@ -567,4 +663,11 @@ module.exports = {
   changeStatus,
   decideQuote,
   requestHistory,
+  getLiveLocation,
+  listJobMessages,
+  sendJobMessage,
+  setJobConversationBlock,
+  reportJobConversation,
+  getServiceRating,
+  submitServiceRating,
 };

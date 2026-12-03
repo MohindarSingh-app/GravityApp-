@@ -9,6 +9,10 @@ describe('JobsPage', () => {
   let page: JobsPage;
   let operations: OperationsService;
   const canAccess = vi.fn(() => true);
+  const currentUser = vi.fn(() => ({
+    id: 'test-superadmin',
+    role: 'superadmin',
+  }));
   const api = {
     getOperations: vi.fn(),
     assignOperationJob: vi.fn(),
@@ -30,7 +34,7 @@ describe('JobsPage', () => {
       imports: [JobsPage],
       providers: [
         { provide: AdminApiService, useValue: api },
-        { provide: AuthService, useValue: { canAccess } },
+        { provide: AuthService, useValue: { canAccess, currentUser } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(JobsPage);
@@ -89,7 +93,8 @@ describe('JobsPage', () => {
     expect(element.querySelectorAll('.job-card-body')).toHaveLength(1);
     expect(element.querySelector('.job-metrics')?.textContent).toContain('Open jobs');
     expect(element.querySelector('.job-metrics')?.textContent).toContain('Needs attention');
-    expect(element.textContent).toContain('Dispatch assignments save to the database');
+    expect(element.textContent).toContain('Live database records');
+    expect(element.textContent).not.toContain('Dispatch assignments save to the database');
   });
 
   it('opens job details from the card surface', () => {

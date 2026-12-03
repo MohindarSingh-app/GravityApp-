@@ -178,17 +178,38 @@ export class DashboardPage {
           registration.profile.companyName ||
           registration.name,
         experienceValue: this.experienceValue(registration.profile.experienceYears),
+        barHeight: Math.round(((registration.profile.rating ?? 0) / 5) * 90),
         stars: Array.from(
           { length: 5 },
           (_, index) => index < Math.round(registration.profile.rating ?? 0),
         ),
       }))
       .sort((a, b) =>
-        (b.profile.rating ?? 0) - (a.profile.rating ?? 0) ||
+        (b.profile.rating ?? -1) - (a.profile.rating ?? -1) ||
+        (b.profile.ratingCount ?? 0) - (a.profile.ratingCount ?? 0) ||
         b.experienceValue - a.experienceValue ||
-        b.profile.completedServices - a.profile.completedServices,
+        b.profile.completedServices - a.profile.completedServices ||
+        a.displayName.localeCompare(b.displayName) ||
+        a.registrationId.localeCompare(b.registrationId),
       ),
   );
+
+  readonly topRatedProviders = computed(() =>
+    this.providerPerformance()
+      .filter((provider) => provider.profile.rating !== null && (provider.profile.ratingCount ?? 0) > 0)
+      .slice(0, 3),
+  );
+
+  providerInitials(name: string): string {
+    const initials = String(name || '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join('');
+    return initials || '?';
+  }
 
   readonly portfolioCompanies = computed(() =>
     this.ops.companies.filter((company) =>

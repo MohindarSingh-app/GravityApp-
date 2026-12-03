@@ -29,6 +29,13 @@ export function googleMapsEmbedUrl({ coords, label, zoom = 15 }) {
   return `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=${zoom}&output=embed`;
 }
 
+export function googleMapsDirectionsEmbedUrl({ origin, destination, zoom = 15 }) {
+  if (!origin || !destination) return '';
+  const start = `${origin.latitude},${origin.longitude}`;
+  const end = `${destination.latitude},${destination.longitude}`;
+  return `https://maps.google.com/maps?saddr=${encodeURIComponent(start)}&daddr=${encodeURIComponent(end)}&z=${zoom}&output=embed`;
+}
+
 export async function openLiveMap({ coords, label }) {
   const url = googleMapsUrl({ coords, label });
   if (!url) throw new Error('Location is not available for live tracking.');

@@ -104,10 +104,9 @@
   border-radius: 9px;
   background: rgba(var(--theme-1-rgb), .09);
   color: var(--theme-1);
-  font-size: 8px;
-  font-weight: 900;
 }
 
+.kpi-symbol svg { display: block; width: 19px; height: 19px; }
 .kpi-red { background: rgba(217, 74, 97, .1); color: #b52e47; }
 .kpi-amber { background: rgba(217, 119, 6, .11); color: #a45b00; }
 .kpi-violet { background: rgba(134, 83, 201, .11); color: #7744b5; }

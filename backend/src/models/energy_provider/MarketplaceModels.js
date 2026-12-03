@@ -70,34 +70,73 @@ const WorkflowStepModel = makeCrud('job_workflow_steps', {
 });
 
 const LiveLocationModel = {
-  upsert: async (jobId, latitude, longitude, handle = db) => {
+  upsert: async (jobId, location, handle = db) => {
     const timestamp = nowIso();
+    const values = [
+      jobId,
+      location.latitude,
+      location.longitude,
+      location.accuracyM ?? null,
+      location.headingDegrees ?? null,
+      location.speedMps ?? null,
+      timestamp,
+      timestamp,
+    ];
     const sql = db.driver === 'postgres'
-      ? `INSERT INTO job_live_locations (job_id, latitude, longitude, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+      ? `INSERT INTO job_live_locations
+           (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (job_id) DO UPDATE
            SET latitude = EXCLUDED.latitude,
                longitude = EXCLUDED.longitude,
+               accuracy_m = EXCLUDED.accuracy_m,
+               heading_degrees = EXCLUDED.heading_degrees,
+               speed_mps = EXCLUDED.speed_mps,
                updated_at = EXCLUDED.updated_at`
       : db.driver === 'mysql'
-        ? `INSERT INTO job_live_locations (job_id, latitude, longitude, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+        ? `INSERT INTO job_live_locations
+             (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE
              latitude = VALUES(latitude),
              longitude = VALUES(longitude),
+             accuracy_m = VALUES(accuracy_m),
+             heading_degrees = VALUES(heading_degrees),
+             speed_mps = VALUES(speed_mps),
              updated_at = VALUES(updated_at)`
-        : `INSERT INTO job_live_locations (job_id, latitude, longitude, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+        : `INSERT INTO job_live_locations
+             (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(job_id) DO UPDATE SET
              latitude = excluded.latitude,
              longitude = excluded.longitude,
+             accuracy_m = excluded.accuracy_m,
+             heading_degrees = excluded.heading_degrees,
+             speed_mps = excluded.speed_mps,
              updated_at = excluded.updated_at`;
-    await handle.run(sql, [jobId, latitude, longitude, timestamp, timestamp]);
+    await handle.run(sql, values);
+    await handle.run(
+      `INSERT INTO job_live_location_history
+         (job_id, latitude, longitude, accuracy_m, heading_degrees, speed_mps, recorded_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        ...values.slice(0, 6),
+        timestamp,
+        new Date(Date.now() + (7 * 24 * 60 * 60 * 1000)).toISOString(),
+      ],
+    );
+    await handle.run(
+      'DELETE FROM job_live_location_history WHERE expires_at <= ?',
+      [timestamp],
+    );
     return handle.get('SELECT * FROM job_live_locations WHERE job_id = ?', [jobId]);
   },
 
   deleteForJob: async (jobId, handle = db) =>
     handle.run('DELETE FROM job_live_locations WHERE job_id = ?', [jobId]),
+
+  deleteExpiredHistory: async (handle = db, now = nowIso()) =>
+    handle.run('DELETE FROM job_live_location_history WHERE expires_at <= ?', [now]),
 };
 
 const PartModel = makeCrud('job_parts', {

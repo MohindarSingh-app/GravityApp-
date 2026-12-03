@@ -247,6 +247,108 @@
           <section class="drawer-section">
             <div class="drawer-section-heading">
               <div>
+                <span class="section-kicker">MULTI-DAY DELIVERY</span>
+                <h3>Schedule, progress &amp; milestones</h3>
+              </div>
+              <span class="job-status" [attr.data-tone]="job.scheduleStatus === 'approved' ? 'progress' : 'unassigned'">
+                {{ (job.scheduleStatus || 'unplanned').replaceAll('_', ' ') }}
+              </span>
+            </div>
+            @if (job.workPausedAt) {
+              <p class="monitor-error">Work paused · {{ job.pauseReason || 'Reason not recorded' }}</p>
+            }
+            @for (proposal of job.scheduleProposals ?? []; track proposal.id) {
+              <article class="schedule-audit-card">
+                <strong>Proposal #{{ proposal.revision }} · {{ proposal.status.replaceAll('_', ' ') }}</strong>
+                <span>{{ proposal.createdByType }} · {{ formatDate(proposal.createdAt) }}{{ proposal.decidedAt ? ' · decided ' + formatDate(proposal.decidedAt) : '' }}</span>
+                @if (proposal.decisionNote) { <p>Decision note: {{ proposal.decisionNote }}</p> }
+                @for (day of proposal.dayPlan; track day.dayNumber) {
+                  <p>Day {{ day.dayNumber }} · {{ day.date }} · {{ day.hours }}h · {{ day.plan }}</p>
+                }
+                @for (milestone of proposal.milestones; track milestone.sequence) {
+                  <p>Milestone {{ milestone.sequence }} · {{ milestone.title }} · {{ formatCurrency(milestone.amount) }} · due {{ milestone.dueDate }}</p>
+                }
+              </article>
+            } @empty {
+              <p class="timeline-empty">No multi-day schedule has been proposed.</p>
+            }
+            @if (job.scheduleDays?.length) {
+              <div class="detail-block">
+                <span>Persisted work-day progress</span>
+                @for (day of job.scheduleDays; track day.id) {
+                  @if (day.status !== 'superseded') {
+                    <p>{{ day.workDate }} · {{ day.status.replaceAll('_', ' ') }} · {{ day.hours }}h · {{ day.plan }}</p>
+                  }
+                }
+              </div>
+            }
+            @if (job.milestones?.length) {
+              <div class="detail-block">
+                <span>Milestone payment and verification</span>
+                @for (milestone of job.milestones; track milestone.id) {
+                  @if (milestone.status !== 'superseded') {
+                    <p>{{ milestone.title }} · {{ formatCurrency(milestone.amount) }} · due {{ milestone.dueDate }} · {{ milestone.status.replaceAll('_', ' ') }}
+                      @if (milestone.verifiedAt) { · verified {{ formatDate(milestone.verifiedAt) }} by {{ milestone.verifiedBy || 'Superadmin' }} }
+                    </p>
+                  }
+                }
+                <p class="workflow-hint">Captured-payment verification and payout submission are managed in Finance &amp; Payouts.</p>
+              </div>
+            }
+            @if (job.scheduleEvents?.length) {
+              <div class="work-notes">
+                <strong>Schedule and progress audit</strong>
+                @for (event of job.scheduleEvents; track event.id) {
+                  <article>
+                    <time>{{ formatDate(event.createdAt) }}</time>
+                    <p>{{ event.actorType }} · {{ event.eventType.replaceAll('_', ' ') }}{{ event.note ? ' · ' + event.note : '' }}</p>
+                  </article>
+                }
+              </div>
+            }
+            @if (auth.currentUser()?.role === 'superadmin' && auth.canAccess('jobs', 'edit') &&
+                 job.jobType === 'service' && job.partnerId && job.status !== 'completed') {
+              @if (!rescheduleOpen()) {
+                <button type="button" class="secondary-button" (click)="rescheduleOpen.set(true)">
+                  Propose admin reschedule
+                </button>
+              } @else {
+                <div class="admin-reschedule-form">
+                  <strong>Propose revised schedule (customer approval required)</strong>
+                  <label>Reason
+                    <textarea [value]="rescheduleReason()" (input)="rescheduleReason.set($any($event.target).value)"
+                      placeholder="Record why this schedule change is needed"></textarea>
+                  </label>
+                  @for (day of rescheduleDays(); track $index) {
+                    <div class="reschedule-fields">
+                      <input type="date" [value]="day.date" (input)="rescheduleDays.update((items) => items.map((item, index) => index === $index ? { ...item, date: $any($event.target).value } : item))" />
+                      <input type="number" min="0.25" max="24" step="0.25" [value]="day.hours" (input)="rescheduleDays.update((items) => items.map((item, index) => index === $index ? { ...item, hours: $any($event.target).value } : item))" aria-label="Estimated hours" />
+                      <input type="text" [value]="day.plan" (input)="rescheduleDays.update((items) => items.map((item, index) => index === $index ? { ...item, plan: $any($event.target).value } : item))" placeholder="Planned work" />
+                    </div>
+                  }
+                  <button type="button" class="secondary-button" (click)="addRescheduleDay()">Add work day</button>
+                  @for (milestone of rescheduleMilestones(); track $index) {
+                    <div class="reschedule-fields">
+                      <input type="text" [value]="milestone.title" (input)="rescheduleMilestones.update((items) => items.map((item, index) => index === $index ? { ...item, title: $any($event.target).value } : item))" placeholder="Milestone title" />
+                      <input type="number" min="0.01" step="0.01" [value]="milestone.amount" (input)="rescheduleMilestones.update((items) => items.map((item, index) => index === $index ? { ...item, amount: $any($event.target).value } : item))" placeholder="Amount ₹" />
+                      <input type="date" [value]="milestone.dueDate" (input)="rescheduleMilestones.update((items) => items.map((item, index) => index === $index ? { ...item, dueDate: $any($event.target).value } : item))" aria-label="Milestone payment due date" />
+                    </div>
+                  }
+                  <button type="button" class="secondary-button" (click)="addRescheduleMilestone()">Add milestone</button>
+                  <div class="reschedule-actions">
+                    <button type="button" class="secondary-button" [disabled]="rescheduleBusy()" (click)="submitReschedule(job)">
+                      {{ rescheduleBusy() ? 'Submitting…' : 'Submit proposal' }}
+                    </button>
+                    <button type="button" class="secondary-button" [disabled]="rescheduleBusy()" (click)="rescheduleOpen.set(false)">Cancel</button>
+                  </div>
+                </div>
+              }
+            }
+          </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-heading">
+              <div>
                 <span class="section-kicker">SERVICE RECORD</span>
                 <h3>Work scope</h3>
               </div>

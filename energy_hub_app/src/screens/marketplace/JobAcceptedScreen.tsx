@@ -16,8 +16,6 @@ type AcceptedJob = {
   jobType?: string;
   urgency?: string;
   customerName?: string;
-  customerPhone?: string;
-  customerPhoneMasked?: string;
   siteArea?: string;
   siteAddress?: string;
   brand?: string;
@@ -36,10 +34,6 @@ export const JobAcceptedScreen: React.FC<{
   const jobId = route.params.jobId || job?.id;
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
-
-  const callCustomer = () => {
-    navigation.navigate('MaskedCall', { jobId, job });
-  };
 
   const navigateToSite = async () => {
     const address = [job?.siteAddress, job?.siteArea].filter(Boolean).join(', ');
@@ -82,7 +76,6 @@ export const JobAcceptedScreen: React.FC<{
     ['Service', job?.title || job?.equipment || 'Service request'],
     ['Type', job?.urgency || job?.jobType || 'Standard'],
     ['Customer', job?.customerName || 'Not provided'],
-    ['Contact', job?.customerPhone || job?.customerPhoneMasked || 'Not provided'],
     ['Estimated pay', pay ? `₹${pay.toLocaleString('en-IN')}` : 'Not provided'],
   ];
 
@@ -119,13 +112,17 @@ export const JobAcceptedScreen: React.FC<{
           <TouchableOpacity style={styles.navigateButton} onPress={navigateToSite} accessibilityRole="button">
             <Text style={styles.navigateText}>Navigate</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.callButton} onPress={callCustomer} accessibilityRole="button">
-            <Text style={styles.callText}>Call customer</Text>
+          <TouchableOpacity
+            style={styles.callButton}
+            onPress={() => navigation.navigate('JobMessages', { jobId, job })}
+            accessibilityRole="button"
+          >
+            <Text style={styles.callText}>Messages</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.privacyCard}>
           <Text style={styles.privacyIcon}>i</Text>
-          <Text style={styles.privacyText}>Use the contact information available for this job. Customer details may be masked for some partner roles.</Text>
+          <Text style={styles.privacyText}>Use in-app messages for this job. Personal phone numbers are not shared.</Text>
         </View>
 
         <View style={styles.equipmentCard}>
@@ -139,7 +136,7 @@ export const JobAcceptedScreen: React.FC<{
         <View style={styles.checkinCard}>
           <Text style={styles.checkinTitle}>Check in when you arrive</Text>
           <Text style={styles.checkinCopy}>Only check in after reaching the job site. The workflow opens after check-in.</Text>
-          <Text style={styles.checkinCopy}>If allowed, location is shared with Superadmin only during this active job while the app stays open. It stops when the job is completed.</Text>
+          <Text style={styles.checkinCopy}>If permitted, location is shared with the customer and Superadmin while this active job is checked in and the app stays open.</Text>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <AppButton title="I am at the site — Check in" onPress={checkIn} loading={working} disabled={!jobId} />
         </View>

@@ -3,8 +3,18 @@ const test = require('node:test');
 const { createPlatformDirectory } = require('./platform-directory');
 
 test('platform directory returns private-safe profiles with stable app registration IDs', async () => {
+  let requestedProfilePhotoIds = [];
   const providerDb = {
-    async query(sql) {
+    async query(sql, values = []) {
+      if (sql.includes('FROM job_ratings')) {
+        return [
+          { partner_id: 12, average_rating: '4.75', rating_count: 4 },
+        ];
+      }
+      if (sql.includes('profile_photo')) {
+        requestedProfilePhotoIds = values;
+        return [{ id: 12, profile_photo: 'data:image/png;base64,abc' }];
+      }
       if (sql.includes('FROM users')) {
         return [
           {
@@ -34,6 +44,18 @@ test('platform directory returns private-safe profiles with stable app registrat
             jobs_completed: 0,
           },
         ];
+      }
+      if (sql.includes('FROM partner_documents')) {
+        return [{
+          id: 33,
+          doc_type: 'business_registration',
+          file_name: 'registration.pdf',
+          mimeType: 'application/pdf',
+          status: 'verified',
+          created_at: '2026-01-03T00:00:00.000Z',
+          can_preview: 1,
+          file_ref: 'private-file-ref',
+        }];
       }
       if (sql.includes('FROM partner_applications')) {
         return [{
@@ -97,9 +119,14 @@ test('platform directory returns private-safe profiles with stable app registrat
   assert.equal(partner.registrationId, 'EN-PARTNER-10003-U12');
   assert.equal(partner.profile.latestService.location, 'Plant 4, Jaipur');
   assert.equal(partner.profile.pendingEarnings, 3200);
-  assert.equal(partner.profile.rating, 4.8);
+  assert.equal(partner.profile.rating, 4.75);
+  assert.equal(partner.profile.ratingCount, 4);
+  assert.equal(partner.profile.avatarUrl, 'data:image/png;base64,abc');
   assert.equal(partner.profile.totalServices, 6);
-  assert.equal(partner.profile.ratingCount, null);
+  assert.equal(registrations.find((entry) => entry.id === 'energy-hub:13').profile.rating, null);
+  assert.equal(registrations.find((entry) => entry.id === 'energy-hub:13').profile.ratingCount, 0);
+  assert.equal(registrations.find((entry) => entry.id === 'energy-hub:13').profile.avatarUrl, null);
+  assert.deepEqual(requestedProfilePhotoIds, [12]);
   assert.equal(customer.registrationId, 'SA-CUSTOMER-user-abc');
   assert.equal(customer.profile.totalServices, 2);
   assert.equal(customer.profile.latestService.title, 'Motor repair');
@@ -248,6 +275,18 @@ test('partner profile includes job stages, documents and payout breakdown withou
           created_at: '2026-01-01T00:00:00.000Z',
         }];
       }
+      if (sql.includes('FROM partner_documents')) {
+        return [{
+          id: 33,
+          doc_type: 'business_registration',
+          file_name: 'registration.pdf',
+          mime_type: 'application/pdf',
+          status: 'verified',
+          created_at: '2026-01-03T00:00:00.000Z',
+          can_preview: 1,
+          file_ref: 'private-file-ref',
+        }];
+      }
       if (sql.includes('FROM partner_applications')) {
         return [{
           user_id: 21,
@@ -299,9 +338,6 @@ test('partner profile includes job stages, documents and payout breakdown withou
           created_at: '2026-02-02T00:00:00.000Z',
         }];
       }
-      if (sql.includes('FROM partner_documents')) {
-        return [{ doc_type: 'business_registration', status: 'verified', created_at: '2026-01-03T00:00:00.000Z', file_ref: 'private-file-ref' }];
-      }
       if (sql.includes('FROM delivery_verifications')) return [];
       if (sql.includes('FROM job_stage_history')) {
         return [{ job_id: 101, from_stage: 'accepted', to_stage: 'completed', at: '2026-02-02T00:00:00.000Z' }];
@@ -338,6 +374,10 @@ test('partner profile includes job stages, documents and payout breakdown withou
   assert.equal(details.activity.find((item) => item.reference === 'JOB-101').timeline.length, 3);
   assert.equal(details.account.onboarding.currentStep, 5);
   assert.equal(details.account.documents[0].status, 'verified');
+  assert.equal(details.account.documents[0].id, '33');
+  assert.equal(details.account.documents[0].fileName, 'registration.pdf');
+  assert.equal(details.account.documents[0].mimeType, 'application/pdf');
+  assert.equal(details.account.documents[0].canPreview, true);
   assert.equal(details.account.currentWork.reference, 'JOB-101');
   assert.equal(details.account.currentWork.startedAt, '2026-02-01T00:00:00.000Z');
   assert.equal(details.account.currentWork.checkedInAt, '2026-02-01T01:00:00.000Z');

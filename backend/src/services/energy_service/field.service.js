@@ -60,7 +60,10 @@ function toServiceRequestJob(request) {
     statusLabel: request.statusLabel,
     requestStatus: request.status,
     marketplaceJobStatus: request.marketplaceJobStatus,
-    trackingAvailable: false,
+    trackingAvailable: Boolean(request.marketplacePartnerAssigned &&
+      ['accepted', 'in_progress'].includes(request.marketplaceJobStatus)),
+    latitude: request.siteLatitude,
+    longitude: request.siteLongitude,
     location: [request.siteAddress, request.siteCity].filter(Boolean).join(', '),
     engineerName: request.assignedEngineerName || '',
     engineerTrade: request.assignedEngineerName ? 'Service partner' : '',

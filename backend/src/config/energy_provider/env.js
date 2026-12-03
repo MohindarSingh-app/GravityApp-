@@ -47,4 +47,5 @@ module.exports = {
   DB_NAME: database ? database.database : '',
   DB_SSL: database ? !!database.ssl : false,
   DB_SSL_OPTIONS: database ? database.ssl : undefined,
+  //DB_SSL_OPTIONS: (database && database.ssl) || (process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined),
 };

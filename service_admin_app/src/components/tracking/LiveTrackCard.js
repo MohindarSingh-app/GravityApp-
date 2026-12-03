@@ -6,7 +6,7 @@ import { Glyph } from '../Glyph';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { StatusBadge } from '../ui/StatusBadge';
-import { googleMapsEmbedUrl } from '../../utils/liveMap';
+import { googleMapsDirectionsEmbedUrl, googleMapsEmbedUrl } from '../../utils/liveMap';
 
 export function LiveTrackCard({
   liveLabel = 'JOB LOCATION',
@@ -18,7 +18,10 @@ export function LiveTrackCard({
   mapUrl,
   onOpenMap,
   mapCoords,
+  mapDestinationCoords,
   mapLabel,
+  liveLocationUpdatedAt,
+  liveLocationStale = false,
   steps = [],
   notice,
   onCall,
@@ -29,7 +32,9 @@ export function LiveTrackCard({
 }) {
   const { colors, radius, type } = useTheme();
   const [mapLoading, setMapLoading] = useState(true);
-  const embedUrl = googleMapsEmbedUrl({ coords: mapCoords, label: mapLabel });
+  const embedUrl = mapDestinationCoords
+    ? googleMapsDirectionsEmbedUrl({ origin: mapCoords, destination: mapDestinationCoords })
+    : googleMapsEmbedUrl({ coords: mapCoords, label: mapLabel });
 
   return (
     <View style={styles.stack}>
@@ -56,7 +61,9 @@ export function LiveTrackCard({
             onPress={onOpenMap}
             style={[styles.mapTag, styles.openMapTag, { backgroundColor: colors.primary, borderRadius: radius.sm }]}
           >
-            <Text style={[type.small, { color: colors.textOnPrimary, fontWeight: '800' }]}>Open job location</Text>
+            <Text style={[type.small, { color: colors.textOnPrimary, fontWeight: '800' }]}>
+              {mapDestinationCoords ? 'Open live partner location' : 'Open job location'}
+            </Text>
           </Pressable>
           {etaLabel ? (
             <View style={[styles.mapTag, styles.etaTag, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.sm }]} pointerEvents="none">
@@ -106,6 +113,18 @@ export function LiveTrackCard({
           <View style={styles.locationCopy}>
             <Text style={[type.small, { color: colors.textTertiary }]}>Job location</Text>
             <Text style={[type.heading, { color: colors.text }]} numberOfLines={2}>{locationLabel}</Text>
+          </View>
+        </View>
+      ) : null}
+      {liveLocationUpdatedAt ? (
+        <View style={[styles.location, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.card }]}>
+          <View style={styles.locationCopy}>
+            <Text style={[type.small, { color: colors.textTertiary }]}>
+              {liveLocationStale ? 'Last partner location (stale)' : 'Partner live location'}
+            </Text>
+            <Text style={[type.small, { color: colors.textSecondary }]}>
+              Updated {new Date(liveLocationUpdatedAt).toLocaleTimeString()}
+            </Text>
           </View>
         </View>
       ) : null}

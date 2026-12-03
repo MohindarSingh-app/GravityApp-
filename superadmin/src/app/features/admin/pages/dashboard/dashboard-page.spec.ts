@@ -11,6 +11,8 @@ function registration(
   app: PlatformRegistration['app'],
   rating: number | null,
   experienceYears: string | null,
+  ratingCount = rating === null ? 0 : 1,
+  avatarUrl: string | null = null,
 ): PlatformRegistration {
   return {
     id,
@@ -37,8 +39,9 @@ function registration(
       totalEarnings: null,
       pendingEarnings: null,
       rating,
-      ratingCount: null,
+      ratingCount,
       ratings: [],
+      avatarUrl,
       latestService: null,
     },
   };
@@ -52,11 +55,13 @@ describe('DashboardPage', () => {
     getRegistrations: vi.fn(),
     getUsers: vi.fn(),
     getOperations: vi.fn(),
+    getCompanyPortfolio: vi.fn(),
   };
 
   beforeEach(async () => {
     auth.canAccess.mockReset().mockReturnValue(false);
     api.getOperations.mockReset();
+    api.getCompanyPortfolio.mockReset();
     await TestBed.configureTestingModule({
       imports: [DashboardPage],
       providers: [
@@ -90,6 +95,47 @@ describe('DashboardPage', () => {
     ]);
   });
 
+  it('uses review count to break rating ties and selects only rated providers for the podium', () => {
+    page.registrations.set([
+      registration('high-volume', 'energy-hub', 4.8, '1 year', 8),
+      registration('low-volume', 'energy-hub', 4.8, '10 years', 2, 'data:image/png;base64,abc'),
+      registration('third', 'energy-hub', 4.7, '5 years', 1),
+      registration('unrated', 'energy-hub', null, '20 years'),
+    ]);
+
+    expect(page.providerPerformance().map((provider) => provider.id)).toEqual([
+      'high-volume',
+      'low-volume',
+      'third',
+      'unrated',
+    ]);
+    expect(page.topRatedProviders().map((provider) => provider.id)).toEqual([
+      'high-volume',
+      'low-volume',
+      'third',
+    ]);
+    expect(page.topRatedProviders()[1].profile.avatarUrl).toBe('data:image/png;base64,abc');
+    expect(page.topRatedProviders()[0].barHeight).toBe(86);
+  });
+
+  it('uses provider name and registration ID as deterministic final rating tie-breakers', () => {
+    page.registrations.set([
+      registration('Beta', 'energy-hub', 4.5, '2 years', 3),
+      registration('Alpha', 'energy-hub', 4.5, '2 years', 3),
+    ]);
+
+    expect(page.providerPerformance().map((provider) => provider.id)).toEqual([
+      'Alpha',
+      'Beta',
+    ]);
+  });
+
+  it('uses initials when a podium provider has no profile photo', () => {
+    expect(page.providerInitials('Ravi Kumar')).toBe('RK');
+    expect(page.providerInitials('Ravi')).toBe('R');
+    expect(page.providerInitials('  ')).toBe('?');
+  });
+
   it('hides test accounts by default and flags 60-day inactivity and over-50% concentration', async () => {
     const oldActivity = new Date(Date.now() - 61 * 24 * 60 * 60_000).toISOString();
     const recentActivity = new Date(Date.now() - 5 * 24 * 60 * 60_000).toISOString();
@@ -103,6 +149,10 @@ describe('DashboardPage', () => {
       items: domain === 'companies' ? companies : [],
       sourceStatus: 'connected',
     }));
+    api.getCompanyPortfolio.mockResolvedValue({
+      items: companies,
+      sourceStatus: 'connected',
+    });
 
     TestBed.inject(OperationsService).loadAuthorizedData();
     await vi.waitFor(() => expect(page.portfolioCompanies().length).toBe(2));

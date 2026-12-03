@@ -35,6 +35,15 @@ export class JobsPage {
   readonly assignmentNotice = signal<string | null>(null);
   readonly assignmentError = signal<string | null>(null);
   readonly refreshingJobs = signal(false);
+  readonly rescheduleOpen = signal(false);
+  readonly rescheduleBusy = signal(false);
+  readonly rescheduleReason = signal('');
+  readonly rescheduleDays = signal<Array<{ date: string; hours: string; plan: string }>>([
+    { date: '', hours: '8', plan: '' },
+  ]);
+  readonly rescheduleMilestones = signal<Array<{ title: string; amount: string; dueDate: string }>>([
+    { title: '', amount: '', dueDate: '' },
+  ]);
 
   readonly filters: { value: JobFilter; label: string }[] = [
     { value: 'all', label: 'All jobs' },
@@ -191,6 +200,50 @@ export class JobsPage {
 
   closeDetails(): void {
     this.selectedJobId.set(null);
+    this.rescheduleOpen.set(false);
+  }
+
+  addRescheduleDay(): void {
+    this.rescheduleDays.update((days) => [...days, { date: '', hours: '8', plan: '' }]);
+  }
+
+  addRescheduleMilestone(): void {
+    this.rescheduleMilestones.update((milestones) => [...milestones, { title: '', amount: '', dueDate: '' }]);
+  }
+
+  async submitReschedule(job: Job): Promise<void> {
+    const reason = this.rescheduleReason().trim();
+    if (reason.length < 3) {
+      this.assignmentError.set('A clear reason is required before proposing a reschedule.');
+      return;
+    }
+    if (!window.confirm('Submit this reschedule proposal? The customer must approve it before the revised schedule becomes active.')) return;
+    this.assignmentError.set(null);
+    this.assignmentNotice.set(null);
+    this.rescheduleBusy.set(true);
+    try {
+      const proposal = await this.api.proposeServiceJobReschedule(job.id, {
+        reason,
+        days: this.rescheduleDays().map((day) => ({
+          date: day.date.trim(),
+          hours: Number(day.hours),
+          plan: day.plan.trim(),
+        })),
+        milestones: this.rescheduleMilestones().map((milestone) => ({
+          title: milestone.title.trim(),
+          amount: Number(milestone.amount),
+          dueDate: milestone.dueDate.trim(),
+        })),
+      });
+      this.assignmentNotice.set(`Reschedule proposal #${proposal.revision} is awaiting customer approval.`);
+      this.rescheduleOpen.set(false);
+      this.rescheduleReason.set('');
+      await this.refreshJobs();
+    } catch (error) {
+      this.assignmentError.set(this.api.errorMessage(error, 'The reschedule proposal could not be submitted.'));
+    } finally {
+      this.rescheduleBusy.set(false);
+    }
   }
 
   activity(job: Job): JobActivity[] {

@@ -19,6 +19,14 @@ const {
   advanceStage,
   completeWorkshopJob,
   maskedCall,
+  listMessages,
+  sendMessage,
+  blockConversation,
+  reportConversation,
+  getJobSchedule,
+  proposeJobSchedule,
+  updateScheduleDayProgress,
+  requestMilestonePayment,
 } = require('../../controllers/energy_provider/jobController');
 router.use(authenticate);
 router.use(requireApprovedPartner);
@@ -41,6 +49,14 @@ router.post('/:id/workflow/request-signoff-otp', requestCompletionOtp);
 router.post('/:id/workflow/complete', completeJob);
 // Masked calling (GAP-01) - must come before generic /:id routes matter less for POST, keep grouped here
 router.post('/:id/masked-call', maskedCall);
+router.get('/:id/messages', listMessages);
+router.post('/:id/messages', sendMessage);
+router.post('/:id/messages/block', blockConversation);
+router.post('/:id/messages/report', reportConversation);
+router.get('/:id/schedule', getJobSchedule);
+router.post('/:id/schedule/proposals', proposeJobSchedule);
+router.post('/:id/schedule/days/:dayId/progress', updateScheduleDayProgress);
+router.post('/:id/schedule/milestones/:milestoneId/payment-due', requestMilestonePayment);
 // Workshop / panel stage machine
 router.post('/:id/stage', advanceStage);
 router.post('/:id/workshop/complete', completeWorkshopJob);

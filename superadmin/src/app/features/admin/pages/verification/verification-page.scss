@@ -457,6 +457,16 @@
   &:disabled { cursor: not-allowed; opacity: .72; }
 }
 
+.verification-document-action,
+.verification-document-unavailable {
+  color: var(--t-3);
+  font-size: 8px;
+  font-weight: 750;
+}
+
+.verification-document-action { white-space: nowrap; }
+.verification-document-unavailable { display: block; margin: 5px 0 0 37px; }
+
 .verification-file-mark {
   display: grid;
   width: 30px;
@@ -555,7 +565,8 @@
     cursor: pointer;
   }
 
-  span { color: var(--t-2); font-size: 8px; }
+  span { min-width: 0; overflow: hidden; color: var(--t-2); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+  a { color: var(--theme-1); font-size: 8px; font-weight: 750; text-decoration: none; white-space: nowrap; }
 }
 
 .verification-image-stage {

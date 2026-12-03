@@ -7,8 +7,11 @@ const { createAdminPartnerVerification } = require('./admin-partner-verification
 const { createAdminDisputesWorkflow } = require('./admin-disputes-workflow');
 const { createAdminCompanyAccounts } = require('./admin-company-accounts');
 const { createAdminRazorpayXPayouts } = require('./admin-razorpayx-payouts');
+const { createAdminServiceMilestones } = require('./admin-service-milestones');
+const JobMilestoneService = require('../../../../services/energy_provider/jobMilestoneService');
 const RegistrationService = require('../../../../services/energy_provider/registrationService');
 const companyAccounts = createAdminCompanyAccounts(servicePool);
+const serviceMilestones = createAdminServiceMilestones(servicePool);
 
 const numeric = (value) => {
   const parsed = Number(value);
@@ -279,6 +282,15 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
     issue: cleanFaultDescription(row.description) || undefined,
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined,
     scheduledAt: row.scheduled_at ? new Date(row.scheduled_at).toISOString() : undefined,
+    estimatedHours: optionalNumeric(row.estimated_duration_hours) ?? undefined,
+    scheduleStatus: text(row.schedule_status) || 'unplanned',
+    scheduleRevision: optionalNumeric(row.schedule_revision) ?? 0,
+    workPausedAt: isoDate(row.work_paused_at),
+    pauseReason: text(row.pause_reason) || null,
+    scheduleProposals: jsonArray(row.schedule_proposals),
+    scheduleDays: jsonArray(row.schedule_days),
+    milestones: jsonArray(row.service_milestones),
+    scheduleEvents: jsonArray(row.schedule_events),
     assignedAt: row.assigned_at ? new Date(row.assigned_at).toISOString() : undefined,
     slaDueAt: row.sla_due_at ? new Date(row.sla_due_at).toISOString() : null,
     completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
@@ -314,7 +326,51 @@ async function getJobs() {
               customer_payment.status AS customer_payment_status,
               customer_payment.amount_paise AS customer_payment_amount_paise,
               job.status, job.stage, job.assigned_partner_id, job.assigned_at,
-              job.scheduled_at, job.sla_due_at, job.checklist, job.created_at, job.updated_at,
+              job.scheduled_at, job.estimated_duration_hours, job.schedule_revision,
+              job.schedule_status, job.work_paused_at, job.pause_reason,
+              job.sla_due_at, job.checklist, job.created_at, job.updated_at,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'id', proposal.id, 'revision', proposal.revision, 'status', proposal.status,
+                  'createdByType', proposal.created_by_type, 'startDate', proposal.start_date,
+                  'estimatedHours', proposal.estimated_hours, 'dayPlan', proposal.day_plan::json,
+                  'milestones', proposal.milestones::json, 'decisionNote', proposal.decision_note,
+                  'createdAt', proposal.created_at, 'decidedAt', proposal.decided_at
+                ) ORDER BY proposal.revision DESC)
+                  FROM energy_provider.job_schedule_proposals proposal
+                 WHERE proposal.job_id = job.id
+              ), '[]'::json) AS schedule_proposals,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'id', work_day.id, 'proposalId', work_day.proposal_id,
+                  'dayNumber', work_day.day_number, 'workDate', work_day.work_date,
+                  'hours', work_day.expected_hours, 'plan', work_day.plan,
+                  'status', work_day.status, 'startedAt', work_day.started_at,
+                  'completedAt', work_day.completed_at
+                ) ORDER BY work_day.proposal_id DESC, work_day.day_number)
+                  FROM energy_provider.job_schedule_days work_day
+                 WHERE work_day.job_id = job.id
+              ), '[]'::json) AS schedule_days,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'id', milestone.id, 'proposalId', milestone.proposal_id,
+                  'sequence', milestone.sequence, 'title', milestone.title,
+                  'amount', milestone.amount, 'dueDate', milestone.due_date,
+                  'status', milestone.status, 'completedAt', milestone.completed_at,
+                  'verifiedAt', milestone.verified_at, 'verifiedBy', milestone.verified_by
+                ) ORDER BY milestone.proposal_id DESC, milestone.sequence)
+                  FROM energy_provider.job_milestones milestone
+                 WHERE milestone.job_id = job.id
+              ), '[]'::json) AS service_milestones,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'id', event.id, 'dayId', event.day_id, 'actorType', event.actor_type,
+                  'actorId', event.actor_id, 'eventType', event.event_type,
+                  'note', event.note, 'createdAt', event.created_at
+                ) ORDER BY event.id DESC)
+                  FROM energy_provider.job_schedule_events event
+                 WHERE event.job_id = job.id
+              ), '[]'::json) AS schedule_events,
               live.latitude AS live_latitude, live.longitude AS live_longitude,
               live.updated_at AS live_location_updated_at,
               (SELECT COUNT(*)::int FROM energy_provider.job_photos photo
@@ -507,8 +563,9 @@ function classifyPayoutRole(partnerRole, jobTargetRole) {
 
 async function getPayouts() {
   const rows = await providerQuery(
-    `SELECT earning.id, earning.partner_id, earning.job_id, earning.net_amount,
-            earning.status, earning.created_at, partner.full_name, partner.business_name,
+    `SELECT earning.id, earning.partner_id, earning.job_id, earning.milestone_id,
+            earning.source, earning.net_amount, earning.status, earning.created_at,
+            partner.full_name, partner.business_name,
             partner.role AS partner_role,
             job.target_role AS job_target_role,
             dispute.reference AS dispute_reference
@@ -533,6 +590,8 @@ async function getPayouts() {
     period: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : '',
     jobs: row.job_id ? 1 : 0,
     jobId: row.job_id ? String(row.job_id) : null,
+    source: text(row.source),
+    milestoneId: row.milestone_id ? String(row.milestone_id) : null,
     amount: numeric(row.net_amount),
     status: row.status === 'paid' ? 'paid' : 'pending',
     disputeHold: !!row.dispute_reference,
@@ -1266,6 +1325,11 @@ function createOperationsDirectory() {
     updateDisputeStatus: disputesWorkflow.updateStatus,
     resolveDisputeCase: disputesWorkflow.resolveCase,
     initiatePartnerPayout: razorpayxPayouts.initiate,
+    getFinancialPolicy: serviceMilestones.getFinancialPolicy,
+    updateFinancialPolicy: serviceMilestones.updateFinancialPolicy,
+    listMilestonePaymentVerificationQueue: serviceMilestones.listPaymentVerificationQueue,
+    verifyMilestonePayment: serviceMilestones.verifyMilestonePayment,
+    proposeServiceJobReschedule: JobMilestoneService.proposeAdminReschedule,
     processRazorpayWebhook: razorpayxPayouts.processWebhook,
     getInventory: inventoryWorkflow.getInventory,
     createInventoryItem: inventoryWorkflow.createItem,

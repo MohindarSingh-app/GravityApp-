@@ -256,6 +256,7 @@
             <div><span>Created / submitted</span><strong>{{ formatDate(item.createdAt) }}</strong></div>
             @if (item.scheduledAt) { <div><span>Appointment / target</span><strong>{{ item.scheduledAt }}</strong></div> }
             @if (item.completedAt) { <div><span>Completed</span><strong>{{ formatDate(item.completedAt) }}</strong></div> }
+            @if (activityDuration(item.createdAt, item.completedAt); as duration) { <div><span>Time to complete</span><strong>{{ duration }}</strong></div> }
             @if (item.dueAt) { <div><span>{{ item.kind === 'job' ? 'SLA due' : 'Due / expires' }}</span><strong>{{ formatDate(item.dueAt) }}</strong></div> }
             @if (item.assignedTo) { <div><span>Assigned engineer</span><strong>{{ item.assignedTo }}</strong></div> }
             @if (item.location) { <div><span>Service site</span><strong>{{ item.location }}</strong></div> }
@@ -390,10 +391,10 @@
           }
         </article>
         <article class="content-card full-span">
-          <div class="section-heading"><div><h2>Verification documents</h2><p>Document status only; private file contents are not displayed here.</p></div><span class="record-count">{{ data.account.documents.length }} documents</span></div>
+          <div class="section-heading"><div><h2>Verification documents</h2><p>Metadata is shown here; open the verification queue to securely review supported file previews.</p></div><span class="record-count">{{ data.account.documents.length }} documents</span></div>
           <div class="document-grid">
-            @for (document of data.account.documents; track document.type + document.uploadedAt) {
-              <div class="document-card"><strong>{{ statusLabel(document.type) }}</strong><span class="status-pill compact" [attr.data-status]="document.status">{{ statusLabel(document.status) }}</span><small>{{ formatDate(document.uploadedAt) }}</small>@if (document.rejectionReason) { <p>{{ document.rejectionReason }}</p> }</div>
+            @for (document of data.account.documents; track document.id) {
+              <div class="document-card"><strong>{{ statusLabel(document.type) }}</strong><span class="status-pill compact" [attr.data-status]="document.status">{{ statusLabel(document.status) }}</span><small>{{ document.fileName || 'File name not recorded' }} · {{ document.mimeType || 'File type not recorded' }}</small><small>{{ formatDate(document.uploadedAt) }}</small>@if (document.rejectionReason) { <p>{{ document.rejectionReason }}</p> }</div>
             } @empty {
               <p class="empty-state">No verification documents are stored for this partner.</p>
             }

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
@@ -34,7 +34,7 @@ function acceptedRequest(request, confirmation) {
 export function ServiceDoneScreen() {
   const navigation = useNavigation();
   const route = useRoute();
-  const { type } = useTheme();
+  const { type, colors } = useTheme();
   const initial = route.params && route.params.serviceRequest;
   const confirmation = route.params && route.params.confirmation;
   const [request, setRequest] = useState(initial);
@@ -42,10 +42,30 @@ export function ServiceDoneScreen() {
   const [error, setError] = useState('');
   const [quoteWorking, setQuoteWorking] = useState(false);
   const [paymentWorking, setPaymentWorking] = useState(false);
+  const [ratingInfo, setRatingInfo] = useState(null);
+  const [selectedRating, setSelectedRating] = useState(0);
+  const [ratingFeedback, setRatingFeedback] = useState('');
+  const [ratingWorking, setRatingWorking] = useState(false);
+  const [ratingError, setRatingError] = useState('');
   const requestId = request && request.id;
   const requestStatus = request && request.status;
   const paymentStatus = payment && payment.status;
   const ok = acceptedRequest(request, confirmation);
+
+  const loadRating = useCallback(async () => {
+    if (!ok || !requestId) return;
+    try {
+      const data = await customerApi.serviceRating(requestId);
+      setRatingInfo(data);
+      if (data && data.rating) {
+        setSelectedRating(data.rating.stars);
+        setRatingFeedback(data.rating.feedback || '');
+      }
+      setRatingError('');
+    } catch (err) {
+      setRatingError(getErrorMessage(err));
+    }
+  }, [ok, requestId]);
 
   const refresh = useCallback(async () => {
     if (!ok || !requestId) return;
@@ -75,6 +95,12 @@ export function ServiceDoneScreen() {
     const timer = setInterval(refresh, 12000);
     return () => clearInterval(timer);
   }, [ok, refresh, requestId, requestStatus, paymentStatus]));
+
+  useFocusEffect(useCallback(() => {
+    if (requestStatus !== 'completed') return undefined;
+    loadRating();
+    return undefined;
+  }, [loadRating, requestStatus]));
 
   async function payOnline() {
     setPaymentWorking(true);
@@ -107,6 +133,28 @@ export function ServiceDoneScreen() {
       setError(getErrorMessage(err));
     } finally {
       setQuoteWorking(false);
+    }
+  }
+
+  async function submitRating() {
+    if (!selectedRating) {
+      setRatingError('Select a star rating before submitting.');
+      return;
+    }
+    setRatingWorking(true);
+    setRatingError('');
+    try {
+      const data = await customerApi.submitServiceRating(requestId, {
+        rating: selectedRating,
+        feedback: ratingFeedback.trim(),
+      });
+      setRatingInfo(data);
+      setSelectedRating(data.rating.stars);
+      setRatingFeedback(data.rating.feedback || '');
+    } catch (err) {
+      setRatingError(getErrorMessage(err));
+    } finally {
+      setRatingWorking(false);
     }
   }
 
@@ -228,6 +276,65 @@ export function ServiceDoneScreen() {
           ) : null}
         </View>
       ) : null}
+      {request.status === 'completed' && ratingInfo && ratingInfo.eligible ? (
+        <View style={styles.ratingCard}>
+          <Text style={[type.display, { fontSize: 18 }]}>Rate your service partner</Text>
+          {ratingInfo.rating ? (
+            <>
+              <View style={styles.stars} accessibilityLabel={`${ratingInfo.rating.stars} out of 5 stars`}>
+                {Array.from({ length: 5 }, (_, index) => (
+                  <Text key={index} style={[styles.star, index < ratingInfo.rating.stars && styles.starSelected]}>★</Text>
+                ))}
+              </View>
+              <Text style={type.muted}>Thanks for your feedback. You have already rated this completed job.</Text>
+              {ratingInfo.rating.feedback ? <Text style={type.body}>{ratingInfo.rating.feedback}</Text> : null}
+            </>
+          ) : (
+            <>
+              <Text style={type.muted}>How was the work? Your rating helps customers find reliable partners.</Text>
+              <View style={styles.stars}>
+                {Array.from({ length: 5 }, (_, index) => {
+                  const value = index + 1;
+                  return (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${value} star${value === 1 ? '' : 's'}`}
+                      accessibilityState={{ checked: selectedRating === value }}
+                      disabled={ratingWorking}
+                      onPress={() => setSelectedRating(value)}
+                      hitSlop={8}
+                    >
+                      <Text style={[styles.star, value <= selectedRating && styles.starSelected]}>★</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <TextInput
+                accessibilityLabel="Optional feedback"
+                placeholder="Add a comment (optional)"
+                value={ratingFeedback}
+                onChangeText={setRatingFeedback}
+                maxLength={1000}
+                multiline
+                editable={!ratingWorking}
+                style={[
+                  styles.feedbackInput,
+                  { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              />
+              {ratingError ? <Text style={styles.ratingError}>{ratingError}</Text> : null}
+              <Button title="Submit rating" loading={ratingWorking} onPress={submitRating} />
+            </>
+          )}
+        </View>
+      ) : null}
+      {request.status === 'completed' && ratingError && !ratingInfo ? (
+        <View style={styles.ratingCard}>
+          <Text style={styles.ratingError}>{ratingError}</Text>
+          <Button title="Retry loading rating" variant="secondary" onPress={loadRating} />
+        </View>
+      ) : null}
       <Facts
         rows={[
           { label: 'Request number', value: request.requestNumber },
@@ -253,3 +360,35 @@ export function ServiceDoneScreen() {
     </FlowScreen>
   );
 }
+
+const styles = {
+  ratingCard: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  stars: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  star: {
+    color: '#a0a7b2',
+    fontSize: 34,
+    lineHeight: 40,
+  },
+  starSelected: {
+    color: '#e5a317',
+  },
+  feedbackInput: {
+    minHeight: 86,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#cbd2dc',
+    borderRadius: 10,
+    textAlignVertical: 'top',
+  },
+  ratingError: {
+    color: '#b42318',
+  },
+};

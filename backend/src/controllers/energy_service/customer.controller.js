@@ -3,6 +3,7 @@ const repair = require('../../services/energy_service/customer/repair.service');
 const project = require('../../services/energy_service/customer/project.service');
 const services = require('../../services/energy_service/customer/service.service');
 const servicePayments = require('../../services/energy_service/customer/service-payment.service');
+const JobMilestoneService = require('../../services/energy_provider/jobMilestoneService');
 const attachments = require('../../services/energy_service/customer/attachment.service');
 const disputes = require('../../services/energy_provider/disputesService');
 const { sendSuccess } = require('../../utils/energy_service/response');
@@ -182,6 +183,35 @@ async function getServiceRequest(req, res) {
   sendSuccess(res, await services.getRequest(req.user, req.params.id));
 }
 
+async function getServiceRating(req, res) {
+  sendSuccess(res, await services.getServiceRating(req.user, req.params.id));
+}
+
+async function submitServiceRating(req, res) {
+  const result = await services.submitServiceRating(req.user, req.params.id, req.body, req);
+  sendSuccess(res, result, result.alreadySubmitted ? 200 : 201);
+}
+
+async function getServiceLiveLocation(req, res) {
+  sendSuccess(res, await services.getLiveLocation(req.user, req.params.id));
+}
+
+async function listServiceMessages(req, res) {
+  sendSuccess(res, await services.listJobMessages(req.user, req.params.id));
+}
+
+async function sendServiceMessage(req, res) {
+  sendSuccess(res, await services.sendJobMessage(req.user, req.params.id, req.body.body), 201);
+}
+
+async function blockServiceConversation(req, res) {
+  sendSuccess(res, await services.setJobConversationBlock(req.user, req.params.id, req.body.blocked));
+}
+
+async function reportServiceConversation(req, res) {
+  sendSuccess(res, await services.reportJobConversation(req.user, req.params.id, req.body.reason), 201);
+}
+
 async function createServiceRequest(req, res) {
   const result = await services.createRequest(req.user, req.body, req);
   sendSuccess(res, result, 201, 'Service request submitted.');
@@ -197,6 +227,36 @@ async function getServicePayment(req, res) {
 
 async function createServicePaymentLink(req, res) {
   sendSuccess(res, await servicePayments.createPaymentLink(req.user, req.params.id), 201, 'Payment link is ready.');
+}
+
+async function getServiceSchedule(req, res) {
+  sendSuccess(res, await JobMilestoneService.customerTimeline(req.user, req.params.id));
+}
+
+async function decideServiceSchedule(req, res) {
+  sendSuccess(res, await JobMilestoneService.respondToProposal(
+    req.user,
+    req.params.id,
+    req.params.proposalId,
+    req.body.decision,
+    req.body.reason,
+  ));
+}
+
+async function getServiceMilestonePayment(req, res) {
+  sendSuccess(res, await servicePayments.getMilestonePaymentState(
+    req.user,
+    req.params.id,
+    req.params.milestoneId,
+  ));
+}
+
+async function createServiceMilestonePaymentLink(req, res) {
+  sendSuccess(res, await servicePayments.createMilestonePaymentLink(
+    req.user,
+    req.params.id,
+    req.params.milestoneId,
+  ), 201, 'Milestone payment link is ready.');
 }
 
 async function cancelServiceRequest(req, res) {
@@ -284,10 +344,21 @@ module.exports = {
   categoryServices,
   listServiceRequests,
   getServiceRequest,
+  getServiceRating,
+  submitServiceRating,
+  getServiceLiveLocation,
+  listServiceMessages,
+  sendServiceMessage,
+  blockServiceConversation,
+  reportServiceConversation,
   createServiceRequest,
   decideServiceQuote,
   getServicePayment,
   createServicePaymentLink,
+  getServiceSchedule,
+  decideServiceSchedule,
+  getServiceMilestonePayment,
+  createServiceMilestonePaymentLink,
   cancelServiceRequest,
   setServiceStatus,
   serviceRequestHistory,
