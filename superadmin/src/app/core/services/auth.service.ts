@@ -2,10 +2,11 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { CONSOLE_API_PREFIX } from '../http/api-url';
 import type { PageKey, PermissionAction, User } from '../models/user.model';
 import { TAB_INSTANCE_KEY, TAB_SESSION_KEY } from '../http/tab-session.interceptor';
 
-const API_PREFIX = '/api/superadmin/console';
+const API_PREFIX = CONSOLE_API_PREFIX;
 
 interface AuthResponse {
   user: User;
