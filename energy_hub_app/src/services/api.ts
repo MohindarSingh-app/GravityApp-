@@ -1,13 +1,14 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import Config from 'react-native-config';
 import { NativeModules, Platform } from 'react-native';
+import { DEMO_MODE_ENABLED, resolveApiUrl } from '../../../shared/api-config';
 import { isAndroidEmulator, isMetroLoopback, resolveApiHost } from './apiHost';
 import { secureStorage } from './secureStorage';
 
-const CONFIGURED_API_HOST = Config.API_URL;
+const CONFIGURED_API_HOST = resolveApiUrl(Config.API_URL);
 
 if (!__DEV__ && (!CONFIGURED_API_HOST || !CONFIGURED_API_HOST.startsWith('https://'))) {
-  throw new Error('Production builds require an HTTPS API_URL in the app .env file.');
+  throw new Error('Production builds require an HTTPS API URL in shared/api-config.js.');
 }
 
 const androidConstants = Platform.constants as { Fingerprint?: string; Model?: string; Brand?: string };
@@ -44,6 +45,7 @@ export class ApiService {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        ...(DEMO_MODE_ENABLED ? { 'X-Demo-Mode': 'true' } : {}),
       },
     });
 

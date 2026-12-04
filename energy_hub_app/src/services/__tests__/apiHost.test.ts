@@ -1,7 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
+import { resolveApiUrl } from '../../../../shared/api-config';
 import { resolveApiHost } from '../apiHost';
 
 describe('resolveApiHost', () => {
+  it('uses the shared live API setting for both apps', () => {
+    expect(resolveApiUrl('http://localhost:3000')).toBe('https://gravityapp.onrender.com');
+  });
+
   it('routes Android emulators to the host machine when Metro uses loopback', () => {
     expect(resolveApiHost('http://localhost:3000', 'android', 'http://127.0.0.1:8081/index.bundle'))
       .toBe('http://10.0.2.2:3000');

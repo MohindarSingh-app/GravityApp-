@@ -12,6 +12,7 @@ const support = require('./support');
 const JobService = require('../../energy_provider/jobService');
 const JobCommunicationService = require('../../energy_provider/jobCommunicationService');
 const serviceRatings = require('./service-rating.service');
+const { isDemoModeEnabled } = require('../../../utils/demo-mode');
 
 const MANAGE = 'customer.services.manage';
 const MARKETPLACE_CATEGORIES = {
@@ -575,13 +576,18 @@ async function getLiveLocation(user, id) {
   const active = job && ['accepted', 'in_progress'].includes(job.job_status) &&
     job.assigned_partner_id != null;
   if (!active || job.latitude == null || job.longitude == null) {
-    return { available: false, status: active ? 'waiting_for_partner_location' : 'not_active' };
+    return {
+      available: false,
+      status: active ? 'waiting_for_partner_location' : 'not_active',
+      demo: isDemoModeEnabled(),
+    };
   }
   const updatedAt = new Date(job.updated_at);
   const stale = Number.isNaN(updatedAt.getTime()) || Date.now() - updatedAt.getTime() > 120000;
   return {
     available: true,
     stale,
+    demo: isDemoModeEnabled(),
     location: {
       latitude: Number(job.latitude),
       longitude: Number(job.longitude),

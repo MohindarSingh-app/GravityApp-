@@ -120,7 +120,11 @@ export function LiveTrackCard({
         <View style={[styles.location, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.card }]}>
           <View style={styles.locationCopy}>
             <Text style={[type.small, { color: colors.textTertiary }]}>
-              {liveLocationStale ? 'Last partner location (stale)' : 'Partner live location'}
+              {liveLocationStale
+                ? 'Last partner location (stale)'
+                : liveLabel === 'SIMULATED LOCATION'
+                  ? 'Partner location is simulated for demo'
+                  : 'Partner live location'}
             </Text>
             <Text style={[type.small, { color: colors.textSecondary }]}>
               Updated {new Date(liveLocationUpdatedAt).toLocaleTimeString()}

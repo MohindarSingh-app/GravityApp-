@@ -13,9 +13,6 @@
       },
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "http://YOUR-PC-LAN-IP:5000"
       }
     },
     "preview": {
@@ -26,19 +23,13 @@
       },
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://api-preview.example.com"
       }
     },
     "production": {
       "ios": {
         "bundleIdentifier": "com.gravityhub.serviceadmin"
       },
-      "android": {},
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.example.com"
-      }
+      "android": {}
     }
   },
   "submit": {
