@@ -1,10 +1,21 @@
 import { describe, expect, it } from '@jest/globals';
-import { resolveApiUrl } from '../../../../shared/api-config';
+import {
+  API_MODE,
+  DEMO_MODE_ENABLED,
+  LIVE_API_URL,
+  resolveApiUrl,
+} from '../../../../shared/api-config';
 import { resolveApiHost } from '../apiHost';
 
 describe('resolveApiHost', () => {
-  it('uses the shared live API setting for both apps', () => {
-    expect(resolveApiUrl('http://localhost:3000')).toBe('https://gravityapp.onrender.com');
+  it('uses local API and demo behavior only in development builds', () => {
+    const developmentBuild = typeof __DEV__ !== 'undefined' && __DEV__;
+
+    expect(API_MODE).toBe(developmentBuild ? 'local' : 'live');
+    expect(DEMO_MODE_ENABLED).toBe(developmentBuild);
+    expect(resolveApiUrl('http://localhost:3000', true)).toBe('http://localhost:3000');
+    expect(resolveApiUrl(undefined, true)).toBeUndefined();
+    expect(resolveApiUrl('http://localhost:3000', false)).toBe(LIVE_API_URL);
   });
 
   it('routes Android emulators to the host machine when Metro uses loopback', () => {
