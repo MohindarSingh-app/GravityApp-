@@ -315,6 +315,7 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
       `SELECT 1
          FROM service_job_payments
         WHERE job_id = $1 AND status = 'paid'
+          AND COALESCE(provider_status, '') <> 'demo_paid'
         LIMIT 1`,
       [context.job_id],
     );

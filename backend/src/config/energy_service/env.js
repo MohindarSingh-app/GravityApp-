@@ -71,6 +71,7 @@ if (nodeEnv === 'production'
 
 const env = {
   nodeEnv,
+  demoModeEnabled: boolEnv('DEMO_MODE_ENABLED', false),
   port: intEnv('PORT', Number(required('PORT')), 1, 65535),
   host: required('HOST'),
   corsOrigin: required('CORS_ORIGIN'),

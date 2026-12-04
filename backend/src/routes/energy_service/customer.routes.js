@@ -83,10 +83,12 @@ router.post('/service-requests/:id/messages/block', requireAccess('customer.serv
 router.post('/service-requests/:id/messages/report', requireAccess('customer.services.write'), validate(schemas.jobMessageReportSchema), asyncHandler(customer.reportServiceConversation));
 router.get('/service-requests/:id/payment', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServicePayment));
 router.post('/service-requests/:id/payment-link', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.createServicePaymentLink));
+router.post('/service-requests/:id/demo-payment', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.completeDemoServicePayment));
 router.get('/service-requests/:id/schedule', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceSchedule));
 router.post('/service-requests/:id/schedule/:proposalId/decision', requireAccess('customer.services.write'), validate(schemas.scheduleDecisionSchema), asyncHandler(customer.decideServiceSchedule));
 router.get('/service-requests/:id/milestones/:milestoneId/payment', requireAccess('customer.services.read'), validate(schemas.milestonePaymentParam), asyncHandler(customer.getServiceMilestonePayment));
 router.post('/service-requests/:id/milestones/:milestoneId/payment-link', requireAccess('customer.services.write'), validate(schemas.milestonePaymentParam), asyncHandler(customer.createServiceMilestonePaymentLink));
+router.post('/service-requests/:id/milestones/:milestoneId/demo-payment', requireAccess('customer.services.write'), validate(schemas.milestonePaymentParam), asyncHandler(customer.completeDemoServiceMilestonePayment));
 router.post('/service-requests/:id/quote-decision', requireAccess('customer.services.write'), validate(schemas.serviceQuoteDecisionSchema), asyncHandler(customer.decideServiceQuote));
 router.post('/service-requests/:id/cancel', requireAccess('customer.services.write'), validate(schemas.cancelSchema), asyncHandler(customer.cancelServiceRequest));
 router.post('/service-requests/:id/status', requireAccess('customer.services.write'), validate(schemas.serviceStatusSchema), asyncHandler(customer.setServiceStatus));

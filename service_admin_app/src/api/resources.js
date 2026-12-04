@@ -136,5 +136,10 @@ export const customerApi = {
   cancelServiceRequest: (id, body) => request(`/api/customer/service-requests/${id}/cancel`, { method: 'POST', body }),
   servicePayment: (id) => request(`/api/customer/service-requests/${id}/payment`),
   createServicePaymentLink: (id) => request(`/api/customer/service-requests/${id}/payment-link`, { method: 'POST' }),
+  completeDemoServicePayment: (id) => request(`/api/customer/service-requests/${id}/demo-payment`, { method: 'POST' }),
+  completeDemoServiceMilestonePayment: (id, milestoneId) => request(
+    `/api/customer/service-requests/${id}/milestones/${milestoneId}/demo-payment`,
+    { method: 'POST' },
+  ),
   decideServiceQuote: (id, body) => request(`/api/customer/service-requests/${id}/quote-decision`, { method: 'POST', body }),
 };

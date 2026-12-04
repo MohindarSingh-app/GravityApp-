@@ -4,6 +4,7 @@ import { secureStorage } from '../storage/secureStorage';
 import { ApiError } from '../utils/errors';
 import { getMockForPath } from './mockData';
 import Config from 'react-native-config';
+const { DEMO_MODE_ENABLED } = require('../../../shared/api-config');
 
 let accessToken = null;
 let refreshPromise = null;
@@ -49,6 +50,7 @@ function buildHeaders(auth) {
   const headers = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    ...(DEMO_MODE_ENABLED ? { 'X-Demo-Mode': 'true' } : {}),
   };
   if (auth && accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;

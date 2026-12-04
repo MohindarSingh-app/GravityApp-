@@ -9,6 +9,7 @@ import { SignaturePad } from '../../components/SignaturePad';
 import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { captureJobLocation, watchActiveJobLocation } from '../../services/jobLocation';
+import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 
@@ -155,13 +156,17 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
 
     let disposed = false;
     let stopWatching: (() => void) | null = null;
-    setTrackingNotice('Connecting to GPS for this active job…');
+    setTrackingNotice(DEMO_MODE_ENABLED
+      ? 'Connecting to simulated demo location; device GPS is not used.'
+      : 'Connecting to GPS for this active job…');
     void watchActiveJobLocation(
       async (location) => {
         if (disposed) return;
         try {
           await apiService.updateJobLocation(jobId, location);
-          setTrackingNotice('Live location is shared with Superadmin while this app is open.');
+          setTrackingNotice(DEMO_MODE_ENABLED
+            ? 'Simulated demo location is shared while this app is open.'
+            : 'Live location is shared with Superadmin while this app is open.');
         } catch (locationError: unknown) {
           if (isAxiosError(locationError) && locationError.response?.status === 409) {
             stopWatching?.();
@@ -190,7 +195,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       } else {
         stopWatching = watch.stop;
         setLocationTrackingAllowed(true);
-        setTrackingNotice('Live location is shared with Superadmin while this app is open.');
+        setTrackingNotice(DEMO_MODE_ENABLED
+          ? 'Simulated demo location is shared while this app is open.'
+          : 'Live location is shared with Superadmin while this app is open.');
       }
     }).catch(() => {
       if (!disposed) setTrackingNotice('GPS could not start. The job can continue without live location.');
@@ -234,7 +241,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const checkInAtSite = async () => {
     const location = await captureJobLocation();
     setLocationTrackingAllowed(location.status === 'granted' ? true : location.status === 'denied' ? false : null);
-    if (location.status === 'denied') {
+    if (DEMO_MODE_ENABLED && location.status === 'granted') {
+      setTrackingNotice('Demo location is simulated; device GPS is not used.');
+    } else if (location.status === 'denied') {
       setTrackingNotice('Location permission is off. You can continue, but live location will not be shared.');
     } else if (location.status === 'unavailable') {
       setTrackingNotice('GPS is unavailable right now. Live updates will start if GPS becomes available.');
@@ -251,7 +260,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     }
     setLocationTrackingAllowed(true);
     setTrackingNotice(location.status === 'granted'
-      ? 'Live location is sharing while this app is open.'
+      ? DEMO_MODE_ENABLED
+        ? 'Simulated demo location is sharing while this app is open.'
+        : 'Live location is sharing while this app is open.'
       : 'GPS is unavailable right now. The app will retry while this job stays active.');
     if (location.location) {
       try {

@@ -10,6 +10,8 @@ import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 
+const { DEMO_MODE_ENABLED } = require('../../../../../shared/api-config');
+
 const ACTION_ROUTES = {
   repair_center: 'RepairCenter',
 };
@@ -106,6 +108,11 @@ export function ServiceDoneScreen() {
     setPaymentWorking(true);
     setError('');
     try {
+      if (DEMO_MODE_ENABLED) {
+        const data = await customerApi.completeDemoServicePayment(requestId);
+        setPayment(data && data.payment ? data.payment : null);
+        return;
+      }
       const data = await customerApi.createServicePaymentLink(requestId);
       const nextPayment = data && data.payment;
       setPayment(nextPayment || null);
@@ -205,7 +212,11 @@ export function ServiceDoneScreen() {
           ) : null}
           {request.status === 'completed' && payment && payment.amount > 0 && payment.status !== 'paid' && payment.status !== 'not_due' ? (
             <Button
-              title={paymentWorking ? 'Preparing secure payment…' : `Pay ₹${Number(payment.amount || 0).toLocaleString('en-IN')} online`}
+              title={paymentWorking
+                ? (DEMO_MODE_ENABLED ? 'Completing demo payment…' : 'Preparing secure payment…')
+                : DEMO_MODE_ENABLED
+                  ? `Complete demo payment · ₹${Number(payment.amount || 0).toLocaleString('en-IN')}`
+                  : `Pay ₹${Number(payment.amount || 0).toLocaleString('en-IN')} online`}
               loading={paymentWorking}
               onPress={payOnline}
             />
@@ -233,11 +244,18 @@ export function ServiceDoneScreen() {
       {request.status === 'completed' && payment ? (
         <View style={{ gap: 8 }}>
           <Text style={[type.display, { fontSize: 18 }]}>Customer payment</Text>
+          {payment.demo ? (
+            <Text style={[type.muted, { color: colors.success }]}>
+              Demo payment completed. No real money was charged.
+            </Text>
+          ) : null}
           <Facts rows={[
             { label: 'Amount', value: `₹${Number(payment.amount || 0).toLocaleString('en-IN')}` },
             { label: 'Status', value: payment.status === 'paid' ? 'Payment confirmed' : payment.status === 'pending' ? 'Payment due' : payment.status === 'processing' ? 'Payment link is being prepared' : payment.status },
           ]} />
-          {payment.status === 'paid' ? (
+          {payment.status === 'paid' && payment.demo ? (
+            <Text style={type.muted}>Demo only — no real payment or partner payout was made.</Text>
+          ) : payment.status === 'paid' ? (
             <Text style={type.muted}>Payment received. The partner payout will be processed separately.</Text>
           ) : payment.amount <= 0 ? (
             <Text style={type.muted}>The final service amount is not available yet. Contact support before making a payment.</Text>

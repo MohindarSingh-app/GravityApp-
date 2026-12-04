@@ -229,6 +229,10 @@ async function createServicePaymentLink(req, res) {
   sendSuccess(res, await servicePayments.createPaymentLink(req.user, req.params.id), 201, 'Payment link is ready.');
 }
 
+async function completeDemoServicePayment(req, res) {
+  sendSuccess(res, await servicePayments.completeDemoPayment(req.user, req.params.id), 200, 'Demo payment completed without a charge.');
+}
+
 async function getServiceSchedule(req, res) {
   sendSuccess(res, await JobMilestoneService.customerTimeline(req.user, req.params.id));
 }
@@ -257,6 +261,14 @@ async function createServiceMilestonePaymentLink(req, res) {
     req.params.id,
     req.params.milestoneId,
   ), 201, 'Milestone payment link is ready.');
+}
+
+async function completeDemoServiceMilestonePayment(req, res) {
+  sendSuccess(res, await servicePayments.completeDemoMilestonePayment(
+    req.user,
+    req.params.id,
+    req.params.milestoneId,
+  ), 200, 'Demo milestone payment completed without a charge.');
 }
 
 async function cancelServiceRequest(req, res) {
@@ -355,10 +367,12 @@ module.exports = {
   decideServiceQuote,
   getServicePayment,
   createServicePaymentLink,
+  completeDemoServicePayment,
   getServiceSchedule,
   decideServiceSchedule,
   getServiceMilestonePayment,
   createServiceMilestonePaymentLink,
+  completeDemoServiceMilestonePayment,
   cancelServiceRequest,
   setServiceStatus,
   serviceRequestHistory,
