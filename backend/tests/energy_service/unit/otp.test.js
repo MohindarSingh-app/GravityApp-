@@ -6,10 +6,16 @@ const smsService = require('../../../src/services/energy_service/sms.service');
 const auditService = require('../../../src/services/energy_service/audit.service');
 const otpService = require('../../../src/services/energy_service/otp.service');
 
-test('only returns a development OTP when the development mailbox is enabled', async () => {
-  const originalEnv = { nodeEnv: env.nodeEnv, devMailbox: env.devMailbox };
+test('returns OTP only for development mailbox or allowlisted demo accounts', async () => {
+  const originalEnv = {
+    nodeEnv: env.nodeEnv,
+    devMailbox: env.devMailbox,
+    demoModeEnabled: env.demoModeEnabled,
+    demoOtpAllowlist: env.demoOtpAllowlist,
+  };
   const originalConsoleInfo = console.info;
   const otpLogs = [];
+  let smsDeliveries = 0;
   const originalMethods = {
     findLatest: otpModel.findLatest,
     countRecentSends: otpModel.countRecentSends,
@@ -23,7 +29,7 @@ test('only returns a development OTP when the development mailbox is enabled', a
   otpModel.countRecentSends = async () => 0;
   otpModel.invalidateActive = async () => {};
   otpModel.create = async () => {};
-  smsService.sendOtp = async () => {};
+  smsService.sendOtp = async () => { smsDeliveries += 1; };
   auditService.createAuditLog = async () => {};
   console.info = (...args) => otpLogs.push(args.join(' '));
 
@@ -55,6 +61,26 @@ test('only returns a development OTP when the development mailbox is enabled', a
     });
     assert.equal(testEnvironment.devOtp, undefined);
     assert.equal(otpLogs.length, 1);
+
+    env.nodeEnv = 'production';
+    env.demoModeEnabled = true;
+    env.demoOtpAllowlist = ['9000000001'];
+    const deliveriesBeforeDemo = smsDeliveries;
+    const allowlistedDemo = await otpService.sendOtp({
+      identifier: '9000000001',
+      channel: 'sms',
+      purpose: 'login',
+    });
+    assert.match(allowlistedDemo.devOtp, /^\d{6}$/);
+    assert.equal(smsDeliveries, deliveriesBeforeDemo);
+
+    const nonAllowlistedDemo = await otpService.sendOtp({
+      identifier: '9000000002',
+      channel: 'sms',
+      purpose: 'login',
+    });
+    assert.equal(nonAllowlistedDemo.devOtp, undefined);
+    assert.equal(smsDeliveries, deliveriesBeforeDemo + 1);
   } finally {
     Object.assign(env, originalEnv);
     console.info = originalConsoleInfo;

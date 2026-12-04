@@ -2,6 +2,7 @@ const {
   getDatabaseConfig,
   getPublicUploadsDir,
 } = require('../shared');
+const { parseDemoOtpAllowlist } = require('../../utils/demo-otp');
 
 function required(name) {
   const value = process.env[name];
@@ -72,6 +73,7 @@ if (nodeEnv === 'production'
 const env = {
   nodeEnv,
   demoModeEnabled: boolEnv('DEMO_MODE_ENABLED', false),
+  demoOtpAllowlist: parseDemoOtpAllowlist(process.env.DEMO_OTP_ALLOWLIST),
   port: intEnv('PORT', Number(required('PORT')), 1, 65535),
   host: required('HOST'),
   corsOrigin: required('CORS_ORIGIN'),
