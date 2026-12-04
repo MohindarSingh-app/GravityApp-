@@ -13,7 +13,7 @@ jest.mock('@react-native-community/geolocation', () => ({
 
 jest.mock('react-native-config', () => ({
   __esModule: true,
-  default: { API_URL: 'http://127.0.0.1:3000' },
+  default: { API_URL: 'http://127.0.0.1:3000', DEMO_BUILD: 'false' },
 }));
 
 jest.mock('@react-native-documents/picker', () => ({

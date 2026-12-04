@@ -10,6 +10,7 @@ import { AppButton } from '../../components/AppButton';
 import { OtpInput } from '../../components/OtpInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
+import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
 
 interface OtpScreenProps {
   route: { params: { mobile: string; purpose: 'login' | 'registration'; devOtp?: string } };
@@ -210,7 +211,7 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
               We've sent a code to {mobile}
             </Text>
             <Text style={styles.mobileText}>{mobile}</Text>
-            {__DEV__ && route.params.devOtp ? (
+            {DEMO_MODE_ENABLED && route.params.devOtp ? (
               <Text style={styles.developmentOtp}>Development OTP: {route.params.devOtp}</Text>
             ) : null}
             <OtpInput

@@ -9,6 +9,7 @@ android/app/build/
 .gradle-user-home/
 android/.energyhub-gradle-home
 .env
+!.env.demo
 .DS_Store
 dist/
 export-test/
