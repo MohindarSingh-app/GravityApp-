@@ -12,6 +12,7 @@ const cors = require('cors');
 const { getBaseUrl } = require('./config/shared');
 const { ensureUnifiedDatabase } = require('./config/database');
 const { createSuperadminConsole } = require('./apps/superadmin/console');
+const { isDemoModeEnabled } = require('./utils/demo-mode');
 
 function safeStartMessage(err) {
   const message = err && err.message ? err.message : 'Failed to start server';
@@ -37,14 +38,8 @@ async function start() {
   await ensureUnifiedDatabase();
   process.env.UNIFIED_SERVER = '1';
 
-  const superadminConsole = createSuperadminConsole();
-  await superadminConsole.initialize({
-    email: process.env.SUPERADMIN_EMAIL?.trim() || '',
-    name: process.env.SUPERADMIN_NAME?.trim() || 'Super Admin',
-    password: process.env.SUPERADMIN_PASSWORD || '',
-  });
-
   const hub = require('./apps/energy_provider/index');
+  const { LiveLocationModel } = require('./models/energy_provider/MarketplaceModels');
   const { env } = require('./config/energy_service/env');
   const { connectDatabase } = require('./config/energy_service/db');
   const serviceRoutes = require('./routes/energy_service');
@@ -58,12 +53,38 @@ async function start() {
   const { migrate } = require('../database/energy_service/migrate');
 
   await hub.prepareDatabase();
-  await migrate();
+  await migrate({ closeProviderDb: false });
+
+  const superadminConsole = createSuperadminConsole();
+  await superadminConsole.initialize({
+    email: process.env.SUPERADMIN_EMAIL?.trim() || '',
+    name: process.env.SUPERADMIN_NAME?.trim() || 'Super Admin',
+    password: process.env.SUPERADMIN_PASSWORD || '',
+  });
+
   await connectDatabase();
+  const initialLocationCleanup = await LiveLocationModel.deleteExpiredHistory();
+  if (initialLocationCleanup.affectedRows) {
+    console.info(`Removed ${initialLocationCleanup.affectedRows} expired job location history records.`);
+  }
+  const locationCleanupTimer = setInterval(() => {
+    LiveLocationModel.deleteExpiredHistory().catch((error) => {
+      console.error('Expired job location history cleanup failed:', error.message);
+    });
+  }, 60 * 60 * 1000);
+  locationCleanupTimer.unref();
   await passwordService.warmUp();
 
   const app = express();
   app.disable('x-powered-by');
+  app.use('/api', (req, res, next) => {
+    if (req.get('x-demo-mode') === 'true' && !isDemoModeEnabled()) {
+      res.status(409).json({ message: 'This demo build requires DEMO_MODE_ENABLED=true on the backend.' });
+      return;
+    }
+    next();
+  });
+  if (env.trustProxy) app.set('trust proxy', 1);
   app.use(requestId);
   app.use(cors({ origin: env.corsOrigin, credentials: true }));
   app.use('/uploads', express.static(env.uploadsDir));

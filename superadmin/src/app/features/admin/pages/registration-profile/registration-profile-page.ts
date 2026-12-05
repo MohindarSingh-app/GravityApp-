@@ -119,6 +119,22 @@ export class RegistrationProfilePage {
     return currency === 'INR' ? `₹${amount}` : `${currency} ${amount}`;
   }
 
+  activityDuration(startedAt: string | null, completedAt: string | null): string | null {
+    if (!startedAt || !completedAt) return null;
+    const elapsed = Date.parse(completedAt) - Date.parse(startedAt);
+    if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+    const totalMinutes = Math.floor(elapsed / 60_000);
+    if (totalMinutes < 1) return 'Under 1 min';
+    const days = Math.floor(totalMinutes / 1_440);
+    const hours = Math.floor((totalMinutes % 1_440) / 60);
+    const minutes = totalMinutes % 60;
+    return [
+      days ? `${days}d` : null,
+      hours ? `${hours}h` : null,
+      minutes ? `${minutes}m` : null,
+    ].filter(Boolean).join(' ');
+  }
+
   formatExperience(value: string | null): string {
     if (!value) return 'Not recorded';
     return /\b(?:years?|yrs?)\b/i.test(value) ? value : `${value} years`;

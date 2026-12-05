@@ -1,7 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnDestroy, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
+import { AdminApiService } from '../../../../core/services/admin-api.service';
 import { OperationsService } from '../../../../core/services/operations.service';
-import type { ExpertiseReviewDecision, VerificationRequest } from '../../../../core/models/verification.model';
+import type {
+  ExpertiseReviewDecision,
+  VerificationDocument,
+  VerificationRequest,
+} from '../../../../core/models/verification.model';
 
 @Component({
   selector: 'app-verification-page',
@@ -10,8 +16,10 @@ import type { ExpertiseReviewDecision, VerificationRequest } from '../../../../c
   styleUrl: './verification-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class VerificationPage {
+export class VerificationPage implements OnDestroy {
   readonly ops = inject(OperationsService);
+  private readonly api = inject(AdminApiService);
+  private readonly sanitizer = inject(DomSanitizer);
   readonly selectedId = signal<string | null>(null);
   readonly selected = computed(() =>
     this.ops.verifications().find((item) => item.id === this.selectedId()) ?? null,
@@ -22,10 +30,57 @@ export class VerificationPage {
   readonly busy = signal(false);
   readonly expertiseBusyId = signal<string | null>(null);
   readonly error = signal<string | null>(null);
+  readonly documentPreview = signal<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    url: string;
+    safeUrl: SafeResourceUrl;
+  } | null>(null);
+  readonly documentLoadingId = signal<string | null>(null);
+  readonly documentPreviewError = signal<string | null>(null);
+  private previewRequestVersion = 0;
 
   select(id: string): void {
+    this.clearDocumentPreview();
     this.selectedId.set(id);
     this.error.set(null);
+  }
+
+  async previewDocument(document: VerificationDocument): Promise<void> {
+    if (!document.canPreview) return;
+    if (this.documentPreview()?.id === document.id) {
+      this.clearDocumentPreview();
+      return;
+    }
+
+    const requestVersion = ++this.previewRequestVersion;
+    this.releaseDocumentPreview();
+    this.documentPreviewError.set(null);
+    this.documentLoadingId.set(document.id);
+    try {
+      const blob = await this.api.getVerificationDocumentContent(document.id);
+      if (requestVersion !== this.previewRequestVersion) return;
+      const url = URL.createObjectURL(blob);
+      const mimeType = blob.type || document.mimeType;
+      this.documentPreview.set({
+        id: document.id,
+        fileName: document.fileName,
+        mimeType,
+        url,
+        safeUrl: this.sanitizer.bypassSecurityTrustResourceUrl(url),
+      });
+    } catch (error) {
+      if (requestVersion === this.previewRequestVersion) {
+        this.documentPreviewError.set(this.errorMessage(error, 'The partner document could not be opened.'));
+      }
+    } finally {
+      if (requestVersion === this.previewRequestVersion) this.documentLoadingId.set(null);
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.clearDocumentPreview();
   }
 
   async approve(id: string): Promise<void> {
@@ -89,5 +144,18 @@ export class VerificationPage {
     if (['approved', 'verified'].includes(status)) return 'ok';
     if (['rejected', 'expired', 'suspended'].includes(status)) return 'bad';
     return 'warn';
+  }
+
+  private clearDocumentPreview(): void {
+    this.previewRequestVersion++;
+    this.releaseDocumentPreview();
+    this.documentLoadingId.set(null);
+    this.documentPreviewError.set(null);
+  }
+
+  private releaseDocumentPreview(): void {
+    const preview = this.documentPreview();
+    if (preview) URL.revokeObjectURL(preview.url);
+    this.documentPreview.set(null);
   }
 }

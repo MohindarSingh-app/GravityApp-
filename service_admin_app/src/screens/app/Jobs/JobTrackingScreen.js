@@ -1,14 +1,15 @@
 import { useCallback, useState } from 'react';
-import { Alert, Linking, Share } from 'react-native';
+import { Alert, Share } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
-import { fieldApi } from '../../../api/resources';
-import { supportPhoneFromEnv } from '../../../constants/supportContact';
+import { customerApi, fieldApi } from '../../../api/resources';
 import { googleMapsUrl, openLiveMap, siteCoords } from '../../../utils/liveMap';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
 import { Screen } from '../../../components/Screen';
 import { SkeletonStack } from '../../../components/Skeleton';
 import { LiveTrackCard, personFrom } from '../../../components/tracking/LiveTrackCard';
+import { JobMessagesPanel } from '../../../components/tracking/JobMessagesPanel';
+import { CustomerSchedulePanel } from '../../../components/tracking/CustomerSchedulePanel';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
@@ -21,8 +22,6 @@ import {
   minutesLeft,
   specialistLine,
 } from './jobsView';
-
-const SUPPORT_PHONE = supportPhoneFromEnv();
 
 export function JobTrackingScreen() {
   const navigation = useNavigation();
@@ -41,6 +40,11 @@ export function JobTrackingScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [partnerLocation, setPartnerLocation] = useState(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const requestId = typeof jobId === 'string' && jobId.startsWith('qs:')
+    ? jobId.slice(3)
+    : null;
 
   const load = useCallback(async () => {
     if (!jobId) {
@@ -59,9 +63,27 @@ export function JobTrackingScreen() {
     }
   }, [fallback, jobId]);
 
+  const loadPartnerLocation = useCallback(async () => {
+    if (!requestId) return;
+    try {
+      const response = await customerApi.serviceLiveLocation(requestId);
+      setPartnerLocation(response && response.available ? response : null);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  }, [requestId]);
+
   useFocusEffect(useCallback(() => {
     load();
+    return undefined;
   }, [load]));
+
+  useFocusEffect(useCallback(() => {
+    if (!requestId || !job || !job.trackingAvailable) return undefined;
+    loadPartnerLocation();
+    const timer = setInterval(loadPartnerLocation, 5000);
+    return () => clearInterval(timer);
+  }, [job, loadPartnerLocation, requestId]));
 
   async function shareTracking() {
     if (!job) return;
@@ -86,7 +108,11 @@ export function JobTrackingScreen() {
           setBusy(true);
           setError('');
           try {
-            await fieldApi.setJobStatus(job.id, { status: 'cancelled' });
+            if (requestId) {
+              await customerApi.cancelServiceRequest(requestId, { note: 'Cancelled by customer from job tracking.' });
+            } else {
+              await fieldApi.setJobStatus(job.id, { status: 'cancelled' });
+            }
             setNotice('Request cancelled.');
             await load();
           } catch (err) {
@@ -99,33 +125,15 @@ export function JobTrackingScreen() {
     ]);
   }
 
-  function callSpecialist() {
-    const phone = (job && (job.engineerPhone || job.phone)) || SUPPORT_PHONE;
-    if (!phone) {
-      setError('A call number is not available yet.');
-      return;
-    }
-    Linking.openURL(`tel:${phone}`).catch(() => setError('Unable to start the call.'));
-  }
-
   async function openJobMap() {
     setError('');
     try {
-      const coords = siteCoords(job) || siteCoords(job && job.site);
+      const coords = partnerLocation?.location || siteCoords(job) || siteCoords(job && job.site);
       const label = (job && (job.location || job.address || job.siteName)) || '';
       await openLiveMap({ coords, label });
     } catch (err) {
       setError(getErrorMessage(err));
     }
-  }
-
-  function messageSpecialist() {
-    const phone = String((job && (job.engineerPhone || job.phone)) || SUPPORT_PHONE).replace(/[^\d]/g, '');
-    if (!phone) {
-      setError('A chat number is not available yet.');
-      return;
-    }
-    Linking.openURL(`https://wa.me/${phone}`).catch(() => setError('Unable to open chat.'));
   }
 
   if (loading && !job) {
@@ -137,9 +145,10 @@ export function JobTrackingScreen() {
   }
 
   const meta = job ? jobTrackMeta(job) : {};
-  const assigned = Boolean(job && job.engineerName);
   const left = minutesLeft(job);
-  const jobCoords = siteCoords(job) || siteCoords(job && job.site);
+  const jobCoords = siteCoords(partnerLocation?.site) || siteCoords(job) || siteCoords(job && job.site);
+  const mapOrigin = partnerLocation?.location || jobCoords;
+  const mapDestination = partnerLocation?.location ? jobCoords : null;
   const jobLabel = (job && (job.location || job.address || job.siteName)) || '';
   const jobMapUrl = (jobCoords || jobLabel) ? googleMapsUrl({ coords: jobCoords, label: jobLabel }) : '';
 
@@ -164,23 +173,33 @@ export function JobTrackingScreen() {
       <Banner message={error} />
       <Banner message={notice} tone="success" />
       {job ? (
-        <LiveTrackCard
-          etaLabel={meta.etaLabel}
-          distanceLabel={meta.distanceLabel}
-          person={personFrom(job.engineerName, specialistLine(job) || 'Specialist assignment pending')}
-          title={job.title}
-          locationLabel={jobLabel || undefined}
-          liveLabel={jobCoords ? 'JOB LOCATION' : 'LOCATION UNAVAILABLE'}
-          mapCoords={jobCoords || undefined}
-          mapLabel={jobLabel || undefined}
-          mapUrl={jobMapUrl || undefined}
-          onOpenMap={openJobMap}
-          steps={jobTimeline(job)}
-          onCall={assigned || SUPPORT_PHONE ? callSpecialist : undefined}
-          onChat={assigned || SUPPORT_PHONE ? messageSpecialist : undefined}
-          onShare={shareTracking}
-          onCancel={isActiveJob(job) && !busy ? cancelRequest : undefined}
-        />
+        <>
+          <LiveTrackCard
+            liveLabel={partnerLocation?.demo
+              ? 'SIMULATED LOCATION'
+              : partnerLocation
+                ? 'PARTNER LIVE LOCATION'
+                : jobCoords ? 'JOB LOCATION' : 'LOCATION UNAVAILABLE'}
+            etaLabel={meta.etaLabel}
+            distanceLabel={meta.distanceLabel}
+            person={personFrom(job.engineerName, specialistLine(job) || 'Specialist assignment pending')}
+            title={job.title}
+            locationLabel={jobLabel || undefined}
+            mapCoords={mapOrigin || undefined}
+            mapDestinationCoords={mapDestination || undefined}
+            mapLabel={jobLabel || undefined}
+            liveLocationUpdatedAt={partnerLocation?.location?.updatedAt}
+            liveLocationStale={partnerLocation?.stale}
+            mapUrl={jobMapUrl || undefined}
+            onOpenMap={openJobMap}
+            steps={jobTimeline(job)}
+            onChat={requestId && job.trackingAvailable ? () => setChatOpen(!chatOpen) : undefined}
+            onShare={shareTracking}
+            onCancel={isActiveJob(job) && !busy ? cancelRequest : undefined}
+          />
+          {chatOpen && requestId ? <JobMessagesPanel requestId={requestId} /> : null}
+          {requestId ? <CustomerSchedulePanel requestId={requestId} /> : null}
+        </>
       ) : null}
     </Screen>
   );

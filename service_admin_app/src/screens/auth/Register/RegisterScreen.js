@@ -12,6 +12,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 import { parseAuthIdentifier } from '../../../utils/authIdentifier';
+import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
 
 export function RegisterScreen() {
   const navigation = useNavigation();
@@ -48,7 +49,7 @@ export function RegisterScreen() {
         purpose: 'signup',
         expiresIn: result.expiresIn || 300,
         cooldownSeconds: result.cooldownSeconds || 30,
-        ...(__DEV__ && result.devOtp ? { devOtp: result.devOtp } : {}),
+        ...(DEMO_MODE_ENABLED && result.devOtp ? { devOtp: result.devOtp } : {}),
       });
     } catch (err) {
       if (err && err.code === 'ACCOUNT_EXISTS') {
@@ -60,7 +61,7 @@ export function RegisterScreen() {
             newCompanyRegistration: true,
             expiresIn: result.expiresIn || 300,
             cooldownSeconds: result.cooldownSeconds || 30,
-            ...(__DEV__ && result.devOtp ? { devOtp: result.devOtp } : {}),
+            ...(DEMO_MODE_ENABLED && result.devOtp ? { devOtp: result.devOtp } : {}),
           });
           return;
         } catch (loginErr) {

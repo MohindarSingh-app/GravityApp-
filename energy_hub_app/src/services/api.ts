@@ -1,13 +1,14 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import Config from 'react-native-config';
 import { NativeModules, Platform } from 'react-native';
+import { DEMO_MODE_ENABLED, resolveApiUrl } from '../../../shared/api-config';
 import { isAndroidEmulator, isMetroLoopback, resolveApiHost } from './apiHost';
 import { secureStorage } from './secureStorage';
 
-const CONFIGURED_API_HOST = Config.API_URL;
+const CONFIGURED_API_HOST = resolveApiUrl(Config.API_URL);
 
 if (!__DEV__ && (!CONFIGURED_API_HOST || !CONFIGURED_API_HOST.startsWith('https://'))) {
-  throw new Error('Production builds require an HTTPS API_URL in the app .env file.');
+  throw new Error('Production builds require an HTTPS API URL in shared/api-config.js.');
 }
 
 const androidConstants = Platform.constants as { Fingerprint?: string; Model?: string; Brand?: string };
@@ -44,6 +45,7 @@ export class ApiService {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        ...(DEMO_MODE_ENABLED ? { 'X-Demo-Mode': 'true' } : {}),
       },
     });
 
@@ -348,6 +350,57 @@ export class ApiService {
 
   async requestMaskedCall(jobId: number | string) {
     const response = await this.client.post(`/jobs/${jobId}/masked-call`);
+    return response.data;
+  }
+
+  async listJobMessages(jobId: number | string) {
+    const response = await this.client.get(`/jobs/${jobId}/messages`);
+    return response.data;
+  }
+
+  async getJobSchedule(jobId: number | string) {
+    const response = await this.client.get(`/jobs/${jobId}/schedule`);
+    return response.data;
+  }
+
+  async proposeJobSchedule(
+    jobId: number | string,
+    input: {
+      days: Array<{ date: string; hours: number; plan: string }>;
+      milestones: Array<{ title: string; amount: number; dueDate: string }>;
+      reason?: string;
+    },
+  ) {
+    const response = await this.client.post(`/jobs/${jobId}/schedule/proposals`, input);
+    return response.data;
+  }
+
+  async updateScheduleDayProgress(
+    jobId: number | string,
+    dayId: string,
+    input: { status: 'in_progress' | 'completed' | 'blocked'; note: string },
+  ) {
+    const response = await this.client.post(`/jobs/${jobId}/schedule/days/${dayId}/progress`, input);
+    return response.data;
+  }
+
+  async requestMilestonePayment(jobId: number | string, milestoneId: string, note: string) {
+    const response = await this.client.post(`/jobs/${jobId}/schedule/milestones/${milestoneId}/payment-due`, { note });
+    return response.data;
+  }
+
+  async sendJobMessage(jobId: number | string, body: string) {
+    const response = await this.client.post(`/jobs/${jobId}/messages`, { body });
+    return response.data;
+  }
+
+  async setJobConversationBlocked(jobId: number | string, blocked: boolean) {
+    const response = await this.client.post(`/jobs/${jobId}/messages/block`, { blocked });
+    return response.data;
+  }
+
+  async reportJobConversation(jobId: number | string, reason: string) {
+    const response = await this.client.post(`/jobs/${jobId}/messages/report`, { reason });
     return response.data;
   }
 

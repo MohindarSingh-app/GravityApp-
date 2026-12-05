@@ -131,9 +131,9 @@
   border-radius: 10px;
   background: rgba(var(--theme-1-rgb), .09);
   color: var(--theme-1);
-  font-size: 9px;
-  font-weight: 850;
 }
+
+.inventory-kpi-icon svg { display: block; width: 19px; height: 19px; }
 
 .inventory-kpi-warning .inventory-kpi-icon {
   background: rgba(217, 119, 6, .11);

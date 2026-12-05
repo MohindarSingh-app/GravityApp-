@@ -13,6 +13,7 @@ const { AuditLogModel } = require('../../models/energy_provider/MarketplaceModel
 const { generateOtp } = require('../../utils/energy_provider/otp');
 const { signAccessToken, signRefreshToken } = require('../../utils/energy_provider/jwt');
 const { ApiError, isValidMobile } = require('../../utils/energy_provider/apiError');
+const { isDemoOtpAllowed } = require('../../utils/demo-otp');
 const { db } = require('../../db/energy_provider/index');
 
 const resolveRoleAccount = async (roleUser) => {
@@ -77,7 +78,13 @@ const AuthService = {
     }
 
     const otp = generateOtp();
-    await deliverOtp(mobile, otp);
+    const demoOtpAllowed = isDemoOtpAllowed({
+      enabled: config.DEMO_MODE_ENABLED,
+      allowlist: config.DEMO_OTP_ALLOWLIST,
+      identifier: mobile,
+      purpose,
+    });
+    if (!demoOtpAllowed) await deliverOtp(mobile, otp);
     const record = await OtpModel.create(mobile, {
       otp,
       ttlMs: config.OTP_TTL_MS,
@@ -90,8 +97,7 @@ const AuthService = {
       purpose,
       otpSent: true,
       expiresAt: record.expires_at,
-      // Returned only outside production so the flow can be tested.
-      devOtp: config.NODE_ENV === 'production' ? undefined : otp,
+      devOtp: config.NODE_ENV === 'production' && !demoOtpAllowed ? undefined : otp,
     };
   },
 

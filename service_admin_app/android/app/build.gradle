@@ -1,6 +1,11 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
+project.ext.envConfigFiles = [
+    debug: ".env",
+    release: ".env",
+    demo: ".env.demo",
+]
 apply from: project(':react-native-config').projectDir.getPath() + "/dotenv.gradle"
 project.ext.vectoricons = [iconFontNames: ['Ionicons.ttf']]
 apply from: "../../node_modules/react-native-vector-icons/fonts.gradle"
@@ -83,6 +88,12 @@ android {
         buildConfig = true
     }
 
+    externalNativeBuild {
+        cmake {
+            buildStagingDirectory "${rootProject.projectDir}/../../.cxx-serviceadmin"
+        }
+    }
+
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
@@ -118,6 +129,11 @@ android {
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
             crunchPngs enablePngCrunchInRelease.toBoolean()
+        }
+        demo {
+            initWith release
+            versionNameSuffix '-demo'
+            matchingFallbacks = ['release']
         }
     }
     packagingOptions {

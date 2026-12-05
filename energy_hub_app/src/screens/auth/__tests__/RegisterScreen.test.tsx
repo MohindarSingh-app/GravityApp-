@@ -20,6 +20,8 @@ jest.mock('../../../services/api', () => ({
   },
 }));
 
+jest.mock('../../../../../shared/api-config', () => ({ DEMO_MODE_ENABLED: false }));
+
 describe('RegisterScreen', () => {
   it('accepts valid 10-digit Indian mobile numbers and normalizes common prefixes', () => {
     expect(isValidIndianMobile('6377595936')).toBe(true);
@@ -68,9 +70,10 @@ describe('RegisterScreen', () => {
     fireEvent.changeText(screen.getByLabelText('Email Address'), 'partner@example.com');
     fireEvent.press(screen.getByText('Verify mobile & continue'));
 
-    await waitFor(() => expect(screen.getByLabelText('One-time password')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Fill development OTP')).toBeTruthy());
     expect(mockRegisterStart).toHaveBeenCalledWith('6377595936', 'partner@example.com', 'service_partner');
-    fireEvent.changeText(screen.getByLabelText('One-time password'), '123456');
+    fireEvent.press(screen.getByLabelText('Fill development OTP'));
+    expect(screen.getByLabelText('One-time password').props.value).toBe('123456');
     fireEvent.press(screen.getByText('Verify & Continue'));
 
     await waitFor(() => expect(mockLogin).toHaveBeenCalledWith(

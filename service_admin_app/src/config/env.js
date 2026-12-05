@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import Config from 'react-native-config';
 
+const { resolveApiUrl } = require('../../../shared/api-config');
+
 function androidEmulator() {
   if (Platform.OS !== 'android') return false;
   const details = Platform.constants || {};
@@ -9,7 +11,7 @@ function androidEmulator() {
 }
 
 function devApiBaseUrl() {
-  const configured = Config.EXPO_PUBLIC_API_URL;
+  const configured = resolveApiUrl(Config.EXPO_PUBLIC_API_URL);
   if (Platform.OS === 'web') {
     return (configured || 'http://192.168.1.2:3000').replace(/\/$/, '');
   }
@@ -57,8 +59,8 @@ function devApiBaseUrl() {
   return 'http://192.168.1.2:3000';
 }
 
-const DEV_API_BASE_URL = devApiBaseUrl();
-const PROD_API_BASE_URL = Config.EXPO_PUBLIC_API_URL || '';
+const DEV_API_BASE_URL = __DEV__ ? devApiBaseUrl() : '';
+const PROD_API_BASE_URL = resolveApiUrl(Config.EXPO_PUBLIC_API_URL) || '';
 
 function resolveApiBaseUrl() {
   const url = __DEV__ ? DEV_API_BASE_URL : PROD_API_BASE_URL;

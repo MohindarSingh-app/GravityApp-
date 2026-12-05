@@ -19,7 +19,13 @@ import {
 } from '../services/sessions.js';
 
 class SharedTestSessionRepository implements SessionRepository {
-  private readonly sessions = new Map<string, { userId: string; session: Session }>();
+  private readonly sessions = new Map<string, {
+    userId: string;
+    clientIp: string;
+    createdAt: number;
+    session: Session;
+  }>();
+  private nextCreatedAt = 0;
   private readonly launches = new Map<string, {
     actorId: string;
     targetId: string;
@@ -28,9 +34,25 @@ class SharedTestSessionRepository implements SessionRepository {
     expiresAt: number;
   }>();
 
-  async createSession(tokenHash: string, userId: string, expiresAt: number): Promise<boolean> {
-    this.revokeUserSessionsSync(userId);
-    this.sessions.set(tokenHash, { userId, session: { userId, expiresAt } });
+  async createSession(
+    tokenHash: string,
+    userId: string,
+    expiresAt: number,
+    clientIp: string,
+  ): Promise<boolean> {
+    const activeForIp = [...this.sessions.entries()]
+      .filter(([, entry]) => entry.userId === userId && entry.clientIp === clientIp &&
+        entry.session.expiresAt > Date.now())
+      .sort(([, left], [, right]) => left.createdAt - right.createdAt);
+    for (const [hash] of activeForIp.slice(0, Math.max(0, activeForIp.length - 3))) {
+      this.sessions.delete(hash);
+    }
+    this.sessions.set(tokenHash, {
+      userId,
+      clientIp,
+      createdAt: ++this.nextCreatedAt,
+      session: { userId, expiresAt },
+    });
     return true;
   }
 
@@ -46,6 +68,8 @@ class SharedTestSessionRepository implements SessionRepository {
         actor.session.expiresAt <= Date.now() || actor.session.impersonatedBy) return false;
     this.sessions.set(tokenHash, {
       userId,
+      clientIp: actor.clientIp,
+      createdAt: ++this.nextCreatedAt,
       session: { userId, expiresAt, impersonatedBy, actorSessionHash },
     });
     return true;
@@ -545,9 +569,13 @@ test('API protects user administration and audits denied access', async () => {
     });
     assert.equal(deniedAssignment.status, 403);
 
-    const revokedRootCookie = rootCookie;
+    const previousRootCookie = rootCookie;
     const rootOtherSessionCookie = await login('root@example.com', superadminPassword);
     rootCookie = rootOtherSessionCookie;
+    const previousSession = await fetch(`${baseUrl}/auth/me`, {
+      headers: { cookie: previousRootCookie },
+    });
+    assert.equal((await previousSession.json() as { user: unknown }).user !== null, true);
     const invalidProfileUpdate = await fetch(`${baseUrl}/auth/profile`, {
       method: 'PATCH',
       headers: { cookie: rootCookie, 'content-type': 'application/json' },
@@ -1130,7 +1158,7 @@ test('API protects user administration and audits denied access', async () => {
     });
     assert.notEqual((await currentSessionAfterPasswordChange.json() as { user: unknown }).user, null);
     const revokedSessionAfterPasswordChange = await fetch(`${baseUrl}/auth/me`, {
-      headers: { cookie: revokedRootCookie },
+      headers: { cookie: previousRootCookie },
     });
     assert.equal((await revokedSessionAfterPasswordChange.json() as { user: unknown }).user, null);
     const oldPasswordLogin = await fetch(`${baseUrl}/auth/login`, {
@@ -1197,7 +1225,7 @@ test('session validation, revocation, and one-time launch consumption are shared
   const repository = new SharedTestSessionRepository();
   const firstInstance = createTestSessionManager(repository);
   const secondInstance = createTestSessionManager(repository);
-  const actor = await firstInstance.create('shared-superadmin');
+  const actor = await firstInstance.create('shared-superadmin', '192.0.2.10');
 
   assert.equal((await secondInstance.get(actor.id))?.userId, 'shared-superadmin');
   const launch = await firstInstance.createImpersonationLaunch(
@@ -1238,4 +1266,19 @@ test('session validation, revocation, and one-time launch consumption are shared
   assert.equal((await firstInstance.get(impersonation.id))?.userId, 'target-user');
   await firstInstance.revoke(actor.id);
   assert.equal(await secondInstance.get(impersonation.id), undefined);
+});
+
+test('Superadmin keeps only the newest four active sessions per user and client IP', async () => {
+  const sessions = createTestSessionManager();
+  const sameIpSessions: Array<{ id: string; expiresAt: number }> = [];
+  for (let index = 0; index < 5; index += 1) {
+    sameIpSessions.push(await sessions.create('shared-superadmin', '192.0.2.10'));
+  }
+  const otherIpSession = await sessions.create('shared-superadmin', '198.51.100.20');
+
+  assert.equal(await sessions.get(sameIpSessions[0].id), undefined);
+  for (const session of sameIpSessions.slice(1)) {
+    assert.ok(await sessions.get(session.id));
+  }
+  assert.ok(await sessions.get(otherIpSession.id));
 });

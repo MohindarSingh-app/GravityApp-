@@ -9,6 +9,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { otpFailureMessage, retryAfterSeconds } from '../../../utils/errors';
 import { validateOtp } from '../../../utils/validators';
+import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
 
 export function OTPVerificationScreen() {
   const navigation = useNavigation();
@@ -24,7 +25,7 @@ export function OTPVerificationScreen() {
   const [loading, setLoading] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(route.params && route.params.expiresIn ? route.params.expiresIn : 300);
   const [cooldown, setCooldown] = useState(route.params && route.params.cooldownSeconds ? route.params.cooldownSeconds : 0);
-  const [devOtp, setDevOtp] = useState(__DEV__ ? String(params.devOtp || '') : '');
+  const [devOtp, setDevOtp] = useState(DEMO_MODE_ENABLED ? String(params.devOtp || '') : '');
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -75,7 +76,7 @@ export function OTPVerificationScreen() {
       });
       setSecondsLeft(result.expiresIn || 300);
       setCooldown(result.cooldownSeconds || 30);
-      setDevOtp(__DEV__ ? String(result.devOtp || '') : '');
+      setDevOtp(DEMO_MODE_ENABLED ? String(result.devOtp || '') : '');
       setCode('');
     } catch (err) {
       const wait = retryAfterSeconds(err);
@@ -142,7 +143,7 @@ export function OTPVerificationScreen() {
       <Text style={[type.muted, styles.center, { color: expired ? colors.danger : colors.muted }]}>
         {expired ? 'This code has expired.' : cooldown > 0 ? `Resend in ${cooldown}s` : 'You can resend now'}
       </Text>
-      {__DEV__ && devOtp ? (
+      {DEMO_MODE_ENABLED && devOtp ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Fill development OTP"
@@ -152,9 +153,9 @@ export function OTPVerificationScreen() {
             Local test OTP: <Text style={styles.devOtp}>{devOtp}</Text> · Tap to fill
           </Text>
         </Pressable>
-      ) : __DEV__ ? (
+      ) : DEMO_MODE_ENABLED ? (
         <Text style={[type.small, styles.center, { color: colors.muted }]}>
-          Local OTP unavailable. Set ENABLE_DEV_MAILBOX=true on the backend, then resend.
+          Demo OTP unavailable. Check that this test account is allowlisted on the backend, then resend.
         </Text>
       ) : null}
       <Banner message={error} />

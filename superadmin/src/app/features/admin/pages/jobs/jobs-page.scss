@@ -373,6 +373,16 @@
 .work-notes article { padding-top: 6px; border-top: 1px solid var(--border); }
 .work-notes time { color: var(--t-3); font-size: 9px; }
 .work-notes p { margin: 3px 0 0; color: var(--t-2); font-size: 10px; line-height: 1.45; }
+.schedule-audit-card { display: grid; gap: 5px; margin: 8px 0; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.schedule-audit-card strong { color: var(--t); font-size: 11px; }
+.schedule-audit-card > span, .schedule-audit-card p { margin: 0; color: var(--t-2); font-size: 9px; line-height: 1.5; }
+.admin-reschedule-form { display: grid; gap: 8px; margin-top: 9px; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.admin-reschedule-form > strong { color: var(--t); font-size: 10px; }
+.admin-reschedule-form label { display: grid; gap: 5px; color: var(--t-2); font-size: 9px; }
+.admin-reschedule-form textarea, .reschedule-fields input { min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--t); font: inherit; font-size: 10px; }
+.admin-reschedule-form textarea { min-height: 58px; resize: vertical; }
+.reschedule-fields { display: grid; grid-template-columns: minmax(110px, 1fr) 90px minmax(150px, 2fr); gap: 6px; }
+.reschedule-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .job-timeline { display: grid; margin: 0; padding: 0; list-style: none; }
 .job-timeline li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 9px; padding-bottom: 13px; }
 .timeline-dot { width: 9px; height: 9px; margin-top: 3px; border: 2px solid var(--theme-1); border-radius: 50%; background: var(--surface); }

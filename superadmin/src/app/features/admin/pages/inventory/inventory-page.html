@@ -39,22 +39,22 @@
 
   <section class="inventory-kpis" aria-label="Inventory summary">
     <article class="inventory-kpi">
-      <span class="inventory-kpi-icon">SKU</span>
+      <span class="inventory-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7m-9 4v10"/></svg></span>
       <div><strong>{{ ops.inventory.length }}</strong><span>Active SKUs</span></div>
       <small>{{ ops.inventoryDashboard()?.sourceStatus === 'connected' ? 'Database connected' : 'Waiting for data' }}</small>
     </article>
     <article class="inventory-kpi inventory-kpi-warning">
-      <span class="inventory-kpi-icon">!</span>
+      <span class="inventory-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg></span>
       <div><strong>{{ reorderItems().length }}</strong><span>At / below reorder level</span></div>
       <small>{{ criticalItems().length }} currently unavailable</small>
     </article>
     <article class="inventory-kpi">
-      <span class="inventory-kpi-icon">Σ</span>
+      <span class="inventory-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5m-18 5 9 5 9-5"/></svg></span>
       <div><strong>{{ totalUnits() | number }}</strong><span>Physical units</span></div>
       <small>{{ reservedUnits() | number }} reserved across jobs and projects</small>
     </article>
     <article class="inventory-kpi">
-      <span class="inventory-kpi-icon">₹</span>
+      <span class="inventory-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6m-16 6c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
       <div><strong>{{ formatCurrency(inventoryValue()) }}</strong><span>Warehouse valuation</span></div>
       <small>{{ ops.inventoryDashboard()?.canViewCosts ? 'Based on purchase cost × units on hand' : 'Cost visibility is restricted for this role' }}</small>
     </article>

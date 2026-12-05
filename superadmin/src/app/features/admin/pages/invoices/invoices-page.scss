@@ -12,7 +12,8 @@
 .invoice-alert { margin: 0; padding: 10px; border: 1px solid var(--theme-accent-1); border-radius: 10px; color: var(--theme-accent-1); }
 .invoice-kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
 .invoice-kpi { display: grid; grid-template-columns: 48px minmax(0,1fr); align-items: center; gap: 9px; min-height: 82px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
-.kpi-symbol { display: grid; min-height: 42px; place-items: center; border-radius: 9px; background: rgba(var(--theme-1-rgb),.11); color: var(--theme-1); font-size: 8px; font-weight: 850; }
+.kpi-symbol { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 9px; background: rgba(var(--theme-1-rgb),.11); color: var(--theme-1); }
+.kpi-symbol svg { display: block; width: 22px; height: 22px; }
 .kpi-symbol.paid { background: rgba(22,163,74,.10); color: #15803d; }
 .kpi-symbol.pending { background: rgba(217,119,6,.10); color: #b45309; }
 .kpi-symbol.overdue { background: rgba(220,38,38,.10); color: #dc2626; }

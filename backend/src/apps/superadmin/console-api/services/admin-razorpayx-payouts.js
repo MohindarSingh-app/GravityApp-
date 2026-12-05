@@ -221,7 +221,8 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
   async function loadContext(queryable, earningId) {
     const result = await queryable.query(
       `SELECT earning.id AS earning_id, earning.partner_id, earning.job_id,
-              earning.net_amount, earning.status AS earning_status, job.job_type,
+              earning.milestone_id, earning.source, earning.net_amount,
+              earning.status AS earning_status, job.job_type,
               partner.status AS partner_status, partner.role AS partner_role,
               partner.full_name, partner.email, partner.mobile,
               partner.bank_account_holder, partner.bank_account_number,
@@ -290,6 +291,22 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
   }
 
   async function assertCustomerPaymentCaptured(queryable, context) {
+    if (context.source === 'service_milestone') {
+      if (context.milestone_id === null || context.milestone_id === undefined) {
+        throw payoutError('Partner payout is held because the milestone earning has no linked milestone.', 409, 'CUSTOMER_PAYMENT_REQUIRED');
+      }
+      const verified = await queryable.query(
+        `SELECT 1 FROM public.service_milestone_payments
+          WHERE earning_id = $1 AND milestone_id = $2
+            AND status = 'paid' AND admin_verified_at IS NOT NULL
+          LIMIT 1`,
+        [context.earning_id, context.milestone_id],
+      );
+      if (!verified.rows.length) {
+        throw payoutError('Partner payout is held until the exact milestone payment is captured and verified by Superadmin.', 409, 'MILESTONE_VERIFICATION_REQUIRED');
+      }
+      return;
+    }
     if (context.job_type !== 'service') return;
     if (context.job_id === null || context.job_id === undefined) {
       throw payoutError('Partner payout is held because the completed service has no linked customer payment.', 409, 'CUSTOMER_PAYMENT_REQUIRED');
@@ -298,6 +315,7 @@ function createAdminRazorpayXPayouts(pool = servicePool, options = {}) {
       `SELECT 1
          FROM service_job_payments
         WHERE job_id = $1 AND status = 'paid'
+          AND COALESCE(provider_status, '') <> 'demo_paid'
         LIMIT 1`,
       [context.job_id],
     );

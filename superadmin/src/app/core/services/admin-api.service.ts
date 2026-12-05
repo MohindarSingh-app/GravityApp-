@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { CONSOLE_API_PREFIX } from '../http/api-url';
 import {
   AdminUser,
   AuditEntry,
@@ -22,7 +23,7 @@ import type { ExpertiseReviewDecision, VerificationReviewInput } from '../models
 import type { DisputeStatus, DisputeVerdict } from '../models/dispute.model';
 import type { CompanyAccountDetail, CompanyPortfolio } from '../models/company.model';
 
-const API_PREFIX = '/api/superadmin/console';
+const API_PREFIX = CONSOLE_API_PREFIX;
 
 export const ROLE_LABELS: Record<Role, string> = {
   superadmin: 'Superadmin',
@@ -71,6 +72,32 @@ export interface ProjectMilestoneInput {
   materialCost?: number | null;
   partnerPayout?: number | null;
   billedAmount?: number | null;
+}
+
+export interface ServiceFinancialPolicy {
+  configured: boolean;
+  platformFeeBps: number | null;
+  partnerTaxBps: number | null;
+  customerTaxBps: number | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface MilestonePaymentVerification {
+  paymentId: string;
+  requestId: string;
+  jobId: string;
+  reference: string;
+  milestoneId: string;
+  milestone: string;
+  sequence: number;
+  customer: string;
+  partner: string;
+  milestoneAmount: number;
+  capturedAmount: number;
+  currency: string;
+  paymentReference: string | null;
+  paidAt: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -287,6 +314,24 @@ export class AdminApiService {
     return response.assignment;
   }
 
+  async proposeServiceJobReschedule(
+    reference: string,
+    input: {
+      reason: string;
+      days: Array<{ date: string; hours: number; plan: string }>;
+      milestones: Array<{ title: string; amount: number; dueDate: string }>;
+    },
+  ): Promise<{ id: string; revision: number; status: string }> {
+    const response = await firstValueFrom(
+      this.http.post<{ proposal: { id: string; revision: number; status: string } }>(
+        `${API_PREFIX}/admin/operations/jobs/${encodeURIComponent(reference)}/reschedule`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+    return response.proposal;
+  }
+
   async transitionRepairStage(
     reference: string,
     stage: string,
@@ -349,6 +394,63 @@ export class AdminApiService {
         { withCredentials: true },
       ),
     );
+  }
+
+  async getServiceFinancialPolicy(): Promise<ServiceFinancialPolicy> {
+    const response = await firstValueFrom(
+      this.http.get<{ policy: ServiceFinancialPolicy }>(
+        `${API_PREFIX}/admin/operations/finance/milestone-policy`,
+        { withCredentials: true },
+      ),
+    );
+    return response.policy;
+  }
+
+  async updateServiceFinancialPolicy(input: {
+    platformFeeBps: number;
+    partnerTaxBps: number;
+    customerTaxBps: number;
+  }): Promise<ServiceFinancialPolicy> {
+    const response = await firstValueFrom(
+      this.http.patch<{ policy: ServiceFinancialPolicy }>(
+        `${API_PREFIX}/admin/operations/finance/milestone-policy`,
+        input,
+        { withCredentials: true },
+      ),
+    );
+    return response.policy;
+  }
+
+  async getMilestonePaymentVerificationQueue(): Promise<MilestonePaymentVerification[]> {
+    const response = await firstValueFrom(
+      this.http.get<{ payments: MilestonePaymentVerification[] }>(
+        `${API_PREFIX}/admin/operations/milestones/payment-verification`,
+        { withCredentials: true },
+      ),
+    );
+    return response.payments;
+  }
+
+  async verifyMilestonePayment(milestoneId: string): Promise<{ milestoneId: string; earningId: string; amount: number; alreadyVerified: boolean }> {
+    const response = await firstValueFrom(
+      this.http.post<{ verification: { milestoneId: string; earningId: string; amount: number; alreadyVerified: boolean } }>(
+        `${API_PREFIX}/admin/operations/milestones/${encodeURIComponent(milestoneId)}/verify-payment`,
+        {},
+        { withCredentials: true },
+      ),
+    );
+    return response.verification;
+  }
+
+  async initiatePartnerPayout(earningId: string): Promise<{ transferId: string; earningId: string; status: string; amount: number }> {
+    const response = await firstValueFrom(
+      this.http.post<{ transfer: { transferId: string; earningId: string; status: string; amount: number } }>(
+        `${API_PREFIX}/admin/operations/payouts/${encodeURIComponent(earningId)}/transfer`,
+        { confirm: true },
+        { withCredentials: true },
+      ),
+    );
+    return response.transfer;
   }
 
   async getUsers(): Promise<AdminUser[]> {

@@ -31,7 +31,12 @@ export interface ImpersonationLaunch {
 
 export interface SessionRepository {
   initialize?(): Promise<void>;
-  createSession(tokenHash: string, userId: string, expiresAt: number): Promise<boolean>;
+  createSession(
+    tokenHash: string,
+    userId: string,
+    expiresAt: number,
+    clientIp: string,
+  ): Promise<boolean>;
   createImpersonationSession(
     tokenHash: string, userId: string, impersonatedBy: SessionImpersonation,
     actorSessionHash: string, expiresAt: number,
@@ -66,7 +71,7 @@ function hashCredential(value: string): string {
 }
 
 export class PostgresSessionRepository implements SessionRepository {
-  constructor(private readonly database: Pick<Pool, 'query'> = pool) {}
+  constructor(private readonly database: Pick<Pool, 'query' | 'connect'> = pool) {}
 
   async initialize(): Promise<void> {
     await this.database.query('CREATE SCHEMA IF NOT EXISTS superadmin');
@@ -79,10 +84,15 @@ export class PostgresSessionRepository implements SessionRepository {
         actor_email TEXT,
         actor_session_hash CHAR(64)
           REFERENCES superadmin.console_sessions (token_hash) ON DELETE CASCADE,
+        client_ip TEXT,
         expires_at TIMESTAMPTZ NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         CHECK ((actor_id IS NULL) = (actor_session_hash IS NULL))
       )
+    `);
+    await this.database.query(`
+      ALTER TABLE superadmin.console_sessions
+      ADD COLUMN IF NOT EXISTS client_ip TEXT
     `);
     await this.database.query(`
       DO $$
@@ -116,6 +126,9 @@ export class PostgresSessionRepository implements SessionRepository {
       CREATE INDEX IF NOT EXISTS console_sessions_user_id_idx
       ON superadmin.console_sessions (user_id)
     `);
+    await this.database.query(
+      'DROP INDEX IF EXISTS superadmin.console_sessions_user_client_ip_idx',
+    );
     await this.database.query(`
       CREATE INDEX IF NOT EXISTS console_sessions_expires_at_idx
       ON superadmin.console_sessions (expires_at)
@@ -147,17 +160,67 @@ export class PostgresSessionRepository implements SessionRepository {
     `);
   }
 
-  async createSession(tokenHash: string, userId: string, expiresAt: number): Promise<boolean> {
+  async createSession(
+    tokenHash: string,
+    userId: string,
+    expiresAt: number,
+    clientIp: string,
+  ): Promise<boolean> {
     await this.database.query(
       'DELETE FROM superadmin.console_sessions WHERE expires_at <= NOW()',
     );
-    const result = await this.database.query(
-      `INSERT INTO superadmin.console_sessions (token_hash, user_id, expires_at)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (token_hash) DO NOTHING`,
-      [tokenHash, userId, new Date(expiresAt)],
-    );
-    return result.rowCount === 1;
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtext(($1::uuid)::text), hashtext($2))',
+        [userId, clientIp],
+      );
+      await client.query(
+        `DELETE FROM superadmin.console_sessions AS session
+         WHERE session.user_id = $1
+           AND session.actor_id IS NULL
+           AND (session.client_ip = $2 OR session.client_ip IS NULL)
+           AND (
+             session.client_ip IS NULL
+             OR
+             session.expires_at <= NOW()
+             OR session.token_hash IN (
+               SELECT existing.token_hash
+               FROM superadmin.console_sessions AS existing
+               WHERE existing.user_id = $1
+                 AND existing.client_ip = $2
+                 AND existing.actor_id IS NULL
+                 AND existing.expires_at > NOW()
+               ORDER BY existing.created_at DESC, existing.token_hash DESC
+               OFFSET 3
+             )
+           )`,
+        [userId, clientIp],
+      );
+      const result = await client.query(
+        `INSERT INTO superadmin.console_sessions
+           (token_hash, user_id, expires_at, client_ip, created_at)
+         VALUES ($1, $2, $3, $4, clock_timestamp())
+         ON CONFLICT (token_hash) DO NOTHING`,
+        [tokenHash, userId, new Date(expiresAt), clientIp],
+      );
+      if (result.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Preserve the original session creation error.
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async createImpersonationSession(
@@ -331,11 +394,10 @@ export class SessionManager {
     await this.repository.initialize?.();
   }
 
-  async create(userId: string): Promise<{ id: string; expiresAt: number }> {
-    await this.repository.revokeUserSessions(userId);
+  async create(userId: string, clientIp: string): Promise<{ id: string; expiresAt: number }> {
     const id = randomBytes(32).toString('base64url');
     const expiresAt = Date.now() + SESSION_TTL_MS;
-    if (!(await this.repository.createSession(hashCredential(id), userId, expiresAt))) {
+    if (!(await this.repository.createSession(hashCredential(id), userId, expiresAt, clientIp))) {
       throw new Error('Unable to create the authenticated session.');
     }
     return { id, expiresAt };

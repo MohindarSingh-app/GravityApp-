@@ -138,6 +138,7 @@ Partner side par application/KYC approval bhi backend routes aur status fields s
 - Acceptance transactional hai: ek partner job claim karta hai; concurrent second acceptance reject hoti hai. Partner decline us partner ke liye job hide karta hai; job doosre eligible partners ke marketplace mein available rehti hai.
 - Acceptance, field check-in, completion, aur customer cancellation partner job se customer request status/history sync karte hain. Customer cancellation assigned partner ko notification bhi banati hai.
 - Customer cancellation fee/partner compensation policy configured nahi hai; accepted-job reassignment on partner cancellation bhi abhi defined nahi hai.
+- Completed Quick Service jobs support one 1–5-star review from the requester or a company manager, with an optional comment capped at 1000 characters. Reviews are immutable, update the partner's average, and power the Superadmin ranked list/podium; migration 043 and the mobile flow have not yet been exercised against a configured staging database/device.
 
 ### 4.6 Job status lifecycle — actual fields and known limits
 - Customer table `public.service_requests.status`: `draft → submitted → searching → assigned → scheduled → in_progress → completed`; `cancelled` aur `failed` bhi maujood hain.
@@ -273,14 +274,17 @@ Set-Location D:\App\GravityApp-\energy_hub_app; npm ci; npm run android
 
 | Check | Result |
 |---|---|
-| Energy Hub typecheck | Pass |
-| Energy Hub tests (`--runInBand`) | 6/8 suites pass (18 tests); 2 fail: geolocation module Jest mein mock/link nahi |
-| Service Admin typecheck / tests | Pass / Pass (3 suites, 12 tests) |
-| Backend `test:service` | 36/38; fail: `OTP_PENDING` undefined, rate-limit test ko `HOST` env nahi |
-| Backend `npm test` | 279/279 checks pass (2026-11-30): Superadmin 69, provider unit 6, workflow smoke 112, HTTP smoke 51, Service Admin backend 41 |
-| Backend `test:superadmin` | 69/69 pass (2026-11-30, including mocked RazorpayX payout, webhook, and API authorization tests) |
-| Backend `test:provider` | 6/6 unit tests, 112/112 isolated workflow smoke checks, and 51/51 HTTP smoke checks pass (2026-11-30) |
-| Backend `test:service` | 41/41 pass (2026-11-30, including phone, OTP, lifecycle, rate-limit, and earnings checks) |
+| Energy Hub typecheck / tests | Pass / pass (2026-12-02): 11 suites, 42 tests |
+| Service Admin typecheck / tests / lint | Pass / pass / pass (2026-12-02): 8 suites, 23 tests |
+| Backend `test:superadmin` | 73/73 pass (2026-12-02); platform-directory fixture and remaining UI/backend mismatches resolved |
+| Backend `test:provider` | Pass (2026-12-02): 17 unit tests, 121 isolated workflow checks, 51 HTTP smoke checks |
+| Backend `test:service` | 53/53 pass (2026-12-02), including rating authorization, duplicate protection, Razorpay Payment Link and webhook checks |
+| Payment/milestone tests | Focused payment/webhook and admin verification tests pass (7 tests) |
+| Backend component suites | Pass (2026-12-02): Superadmin 73/73, provider 17 unit + 121 workflow + 51 HTTP, service 53/53 |
+| Superadmin Angular tests | 79/79 pass (2026-12-02); deterministic rating tie-breaks and initials fallback covered |
+| Superadmin build | Pass (2026-12-02), with initial bundle and component-style budget warnings |
+| Local API / Superadmin web | `/api/health` returned HTTP 200; local UI on port 4200 did not accept a connection |
+| Customer rating flow on Android emulator / multi-device E2E / six-user concurrency | Not run; no attached emulator and no verified disposable staging configuration |
 
 ---
 
@@ -313,6 +317,7 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] Emergency request — `L1?`
 - [ ] Quick Services (panel/PLC/cabling) — `L2`; request payload/backend route integrated
 - [ ] Customer request → Energy Hub marketplace → customer status/history — `L3`; PostgreSQL transaction integration verified, mobile E2E pending
+- [ ] Completed-job customer star rating — `L3`: authenticated rating API, requester/manager authorization, one review per completed assigned job, aggregate refresh, and Service Done UI are implemented; service tests pass. Emulator/staging journey remains unverified.
 - [ ] Partner estimate review/approve/reject — `L3`; approved parts/price persist only after customer approval; mobile E2E pending
 - [ ] Job completion sign-off OTP — `L3`; hashed, rate-limited OTP and job-scoped purpose are implemented; customer screen explains the code is requested after partner photos and entered in Energy Hub. Configured SMS/email delivery and device receipt remain unverified; local `SMS_PROVIDER=dev` requires `ENABLE_DEV_MAILBOX=true` to inspect test messages.
 - [ ] Service Admin login/registration OTP — `L2`: local development returns the code only when `ENABLE_DEV_MAILBOX=true`; the dev app displays it with a tap-to-fill action. Offline mock OTP success responses were removed, and malformed raw 10-digit Indian numbers are no longer misread as country codes. Production responses never include the OTP.
@@ -376,6 +381,7 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] Complaints/disputes — `L3`: case creation, status, verdict, escrow instructions, audit timeline, and suspension rule have backend tests.
 - [ ] Jobs report export — `L2`: authenticated `GET /api/superadmin/console/admin/operations/jobs/report.pdf` currently returns print-ready HTML, not a PDF binary.
 - [ ] Superadmin API auth, RBAC, session revocation, and audit — `L3` (backend auth/access/session tests pass).
+- [ ] Customer-review partner leaderboard — `L3`: Superadmin aggregates actual customer reviews, ranks by average then count, and shows a top-three rating podium with photos/initials; Angular tests/build pass. Live data and emulator/browser visual E2E remain unverified.
 
 ---
 
@@ -409,6 +415,7 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 
 | Date | Kya kiya | Files | Evidence / test result |
 |---|---|---|---|
+| 2026-12-02 | Re-ran the automated QA suites for both mobile apps, backend, and Superadmin; updated the multi-user audit to keep real-device/provider journeys and simultaneous PostgreSQL acceptance explicitly unverified. | `QA_MULTIUSER_AUDIT_2026-12-02.md`, `PROJECT_CONTEXT.md` | Backend `npm test` passed (73 Superadmin, 8 provider unit, 117 workflow smoke, 51 HTTP smoke, 43 service); provider suite rerun passed. Energy Hub 41 tests + typecheck; Service Admin 22 tests + typecheck + lint; Superadmin 76 tests + build (bundle/style budget warnings). `/api/health` returned 200. No Android device or Superadmin UI available. SQLite single-connection smoke cannot test overlapping transactions; PostgreSQL staging race test remains required. |
 | 2026-11-29 | File banayi (project guide + Zypli prototypes) | `PROJECT_CONTEXT.md` | — |
 | 2026-11-29 | v2: golden rule, status levels L0–L5 (saare items unaudited), customer approval / job assignment / lifecycle / superadmin sections (PROPOSED), prototype references, task order audit-first | `PROJECT_CONTEXT.md` | — |
 | 2026-11-29 | Section 5.4 added: prototype-only audit (HTML files padh kar verify kiya; apps/backend audit abhi baaki, Task 1 chalu) | `PROJECT_CONTEXT.md` | HTML grep/read evidence; no app/backend code seen |
@@ -426,6 +433,9 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 | 2026-11-29 | Added development-only Service Admin OTP display and tap-to-fill after login/registration; enabled the local dev mailbox, removed fake offline OTP success responses, corrected raw Indian mobile validation, and added gated backend console logging for local OTPs. OTPs are logged/returned only in development when the dev mailbox opt-in is enabled. | `backend/src/services/energy_service/otp.service.js`, `backend/.env.example`, `backend/tests/energy_service/unit/otp.test.js`, `service_admin_app/src/api/mockData.js`, `service_admin_app/src/utils/phone.js`, Service Admin auth screens and OTP flow tests, `PROJECT_CONTEXT.md` | Service Admin Jest 6 suites/17 tests, typecheck and focused ESLint pass; backend `npm run test:service` 41/41 pass. Device delivery remains unverified. |
 | 2026-11-29 | Added company-industry fallback options to Service Admin registration so the Industry dropdown remains usable if the backend catalog is empty; backend-provided options still take precedence. | `service_admin_app/src/utils/companyIndustries.js`, `service_admin_app/src/components/forms/CompanyForm.js`, `service_admin_app/src/flows/companyIndustries.test.js`, `PROJECT_CONTEXT.md` | Service Admin Jest 7 suites/19 tests, typecheck and focused ESLint pass. |
 | 2026-11-30 | Removed only explicitly `is_demo = TRUE` company/account/site/device/AMC/invoice rows with forward migration 040; made job-offer notifications idempotent under concurrent dispatch with a unique database key; added targeted availability, marketplace, response, and notification indexes; documented LAN-device setup and honest scale limits; cleared the Superadmin example email to prevent accidental demo bootstrap. Updated provider smoke fixtures to satisfy current contact and service-area validation. | `backend/database/energy_service/migrations/040_remove_demo_company_data.sql`, `backend/src/db/energy_provider/schema.js`, `backend/src/db/energy_provider/index.js`, `backend/src/models/energy_provider/MarketplaceModels.js`, `backend/src/services/energy_provider/serviceOfferDispatch.js`, provider tests/smoke fixtures, `backend/.env.example`, `backend/README.md`, `PROJECT_CONTEXT.md` | `npm test`: 279/279 checks pass. Migration 040 is applied; all flagged demo counts are zero and unflagged counts are unchanged. SQLite parallel-offer smoke passes. Live payment/SMS integration and 20M-user capacity remain unverified. |
+| 2026-12-02 | Stabilized customer/partner/Superadmin workflows; fixed Superadmin backend and UI test failures, UUID customer chat identity, migration 041’s BIGINT/UUID mismatch, and the tracking-availability fixture. Applied migrations 041/042 to the candidate local database and reran the complete suites. | `QA_MULTIUSER_AUDIT_2026-12-02.md`, `backend/README.md`, migrations `041`/`042`, customer and partner apps, Superadmin console | Complete backend passes: Superadmin 73/73, provider 8 unit + 117 workflow + 51 HTTP, service 43/43. Superadmin UI 76/76, Energy Hub 41/41, Service Admin 22/22. Razorpay, Twilio, push, real devices, and six-user concurrency remain unverified. |
+| 2026-12-02 | Added one-time completed Quick Service customer reviews, partner aggregate ratings, and a Superadmin top-three photo/initials podium with a full ranked list. | Migration `043_customer_job_ratings.sql`, customer rating service/API and Service Done screen, platform directory, Superadmin dashboard, focused tests, `backend/README.md` | Backend service 49/49, backend Superadmin 73/73, provider 8 unit + 117 workflow + 51 HTTP, Service Admin 23/23 + typecheck/lint, Superadmin 77/77 + build. Migration 043 is not applied here; emulator, staging integrations, and authenticated UI journey remain unverified. |
+| 2026-12-02 | Fixed UUID-safe chat block lookups, removed the post-rollback busy-flag race, added GPS-history expiry cleanup, made podium tie-break/photo initials deterministic, and clarified masked calling as coming soon with no number exposure. Added regression tests and an implementation/release QA guide; added Payment Link/webhook tests to the main service test command. | `jobCommunicationService.js` and tests, `jobAcceptService.js` and tests, migration `044_uuid_safe_job_communication.sql`, location model/server/smoke, Superadmin dashboard/component tests, Energy Hub masked-call screen/test, `backend/package.json`, `backend/README.md`, `QA_MULTIUSER_AUDIT_2026-12-02.md`, `PRODUCTION_READINESS_REPORT_2026-12-02.html`, `GRAVITYHUB_RELEASE_QA_GUIDE_2026-12-02.md` | Backend Superadmin 73, provider 17 unit + 121 workflow + 51 HTTP, service 53; Energy Hub 42 + typecheck; Service Admin 23 + typecheck/lint; Superadmin 79 + build. All pass. Migrations 043/044, emulator, actual providers, PostgreSQL 6×6 and backup restore remain unverified. |
 
 ---
 

@@ -16,6 +16,7 @@ import { JobsScreen } from '../screens/marketplace/JobsScreen';
 import { HelpSupportScreen } from '../screens/marketplace/HelpSupportScreen';
 import { JobDetailScreen } from '../screens/marketplace/JobDetailScreen';
 import { MaskedCallScreen } from '../screens/marketplace/MaskedCallScreen';
+import { JobMessagesScreen } from '../screens/marketplace/JobMessagesScreen';
 import { DeliveryScreen } from '../screens/marketplace/DeliveryScreen';
 import { IncomingHardwareScreen } from '../screens/marketplace/IncomingHardwareScreen';
 import { WorkshopJobDetailScreen } from '../screens/marketplace/WorkshopJobDetailScreen';
@@ -47,6 +48,7 @@ export type RootStackParamList = {
   Jobs: { mode?: 'open' | 'mine' | 'delivery' } | undefined;
   JobDetail: { jobId: number; job?: any };
   MaskedCall: { jobId: number; job?: any };
+  JobMessages: { jobId: number; job?: any };
   Delivery: { jobId: number; job?: any };
   SupplierCatalog: undefined;
   SupplierProductForm: { product?: SupplierProduct } | undefined;
@@ -100,6 +102,7 @@ const AuthenticatedScreens = (
     <Stack.Screen name="Jobs" component={JobsScreen} />
     <Stack.Screen name="JobDetail" component={JobDetailScreen} />
     <Stack.Screen name="MaskedCall" component={MaskedCallScreen} />
+    <Stack.Screen name="JobMessages" component={JobMessagesScreen} />
     <Stack.Screen name="Delivery" component={DeliveryScreen} />
     <Stack.Screen name="IncomingHardware" component={IncomingHardwareScreen} />
     <Stack.Screen name="WorkshopJobDetail" component={WorkshopJobDetailScreen} />
@@ -127,6 +130,7 @@ const TAB_BAR_HIDDEN_ROUTES = new Set([
   'Status',
   'JobDetail',
   'MaskedCall',
+  'JobMessages',
   'Delivery',
   'WorkshopJobDetail',
   'JobCompleted',

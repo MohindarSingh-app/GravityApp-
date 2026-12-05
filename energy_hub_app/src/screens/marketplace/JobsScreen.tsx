@@ -1,5 +1,5 @@
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import {
   AppState,
@@ -18,6 +18,8 @@ import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
 import { ScheduleBody } from './ScheduleScreen';
+import { firstNewOpenJob } from './jobFeed';
+import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
 
 /* Semantic aliases keep urgency-specific styling readable while sourcing every
    value from the shared EnergyHub design system. */
@@ -72,7 +74,6 @@ interface Job {
   siteAddress?: string;
   customerName?: string;
   customerCompany?: string;
-  customerPhoneMasked?: string;
   startedAt?: string;
   scheduledAt?: string;
   estimatedDurationHours?: number;
@@ -241,12 +242,6 @@ const RequestCard: React.FC<{
                 <Text style={styles.detailValue}>{job.siteAddress}</Text>
               </View>
             ) : null}
-            {job.customerPhoneMasked ? (
-              <View style={styles.detailRowInline}>
-                <Text style={styles.detailKey}>Contact</Text>
-                <Text style={styles.detailValue}>{job.customerPhoneMasked}</Text>
-              </View>
-            ) : null}
           </View>
         ) : null}
 
@@ -302,8 +297,18 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
   const [busyId, setBusyId] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [activeSection, setActiveSection] = useState<'active' | 'schedule'>('active');
+  const [incomingJob, setIncomingJob] = useState<Job | null>(null);
+  const previousOpenIds = useRef(new Set<string>());
+  const feedInitialized = useRef(false);
+  const previousFeedMode = useRef<FeedMode | null>(null);
+  const incomingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadJobs = async (refresh = false, silent = false) => {
+    if (previousFeedMode.current !== mode) {
+      previousOpenIds.current = new Set();
+      feedInitialized.current = false;
+      previousFeedMode.current = mode;
+    }
     if (!silent) {
       if (refresh) setRefreshing(true);
       else setLoading(true);
@@ -317,7 +322,23 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
         : mode === 'mine'
             ? await apiService.listMyJobs()
             : await apiService.listOpenJobs();
-      setJobs(response.data || []);
+      const nextJobs = response.data || [];
+      if (mode === 'open' && DEMO_MODE_ENABLED && feedInitialized.current) {
+        const nextArrival = firstNewOpenJob<Job>(nextJobs, previousOpenIds.current);
+        if (nextArrival) {
+          setIncomingJob(nextArrival);
+          if (incomingTimer.current) clearTimeout(incomingTimer.current);
+          incomingTimer.current = setTimeout(() => {
+            setIncomingJob(null);
+            incomingTimer.current = null;
+          }, 4500);
+        }
+      }
+      previousOpenIds.current = new Set(
+        nextJobs.filter((job) => job.status === 'open').map((job) => String(job.id)),
+      );
+      feedInitialized.current = true;
+      setJobs(nextJobs);
       if (mode === 'mine') {
         const earningsResult = await Promise.allSettled([apiService.listEarnings()]);
         const errors: string[] = [];
@@ -358,6 +379,9 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
     return () => {
       subscription.remove();
       clearInterval(timer);
+      if (incomingTimer.current) clearTimeout(incomingTimer.current);
+      incomingTimer.current = null;
+      setIncomingJob(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, screenFocused]);
@@ -459,9 +483,22 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
     <View style={styles.screen}>
       <AppHeader
         title={title}
-        subtitle={mode === 'mine' ? 'Your current work, progress and activity' : `${openJobs.length} requests matched to your skills`}
+        subtitle={mode === 'mine'
+          ? 'Your current work, progress and activity'
+          : DEMO_MODE_ENABLED && mode === 'open'
+            ? `${openJobs.length} open requests · demo matching`
+            : `${openJobs.length} requests matched to your skills`}
         onBack={() => goBackOrHome(navigation)}
       />
+      {incomingJob ? (
+        <View accessibilityLiveRegion="polite" style={styles.incomingToast}>
+          <Text style={styles.incomingToastTitle}>New booking received</Text>
+          <Text style={styles.incomingToastCopy} numberOfLines={1}>
+            {incomingJob.title || incomingJob.equipment || incomingJob.referenceId || 'A new service request is ready'}
+          </Text>
+          <Text style={styles.incomingToastCopy}>Added to the New Jobs list</Text>
+        </View>
+      ) : null}
       {isActiveView ? (
         <View style={styles.activeTabs}>
           <Pressable
@@ -604,7 +641,11 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
           ListHeaderComponent={openJobs.length ? (
             <View style={styles.matchBanner}>
               <Ionicons name="locate" size={16} color={UI.blueText} />
-              <Text style={styles.matchBannerText}>{openJobs.length} nearby request{openJobs.length === 1 ? '' : 's'} matched to your skills</Text>
+              <Text style={styles.matchBannerText}>
+                {DEMO_MODE_ENABLED
+                  ? `${openJobs.length} nearby demo request${openJobs.length === 1 ? '' : 's'} · expertise matching is off`
+                  : `${openJobs.length} nearby request${openJobs.length === 1 ? '' : 's'} matched to your skills`}
+              </Text>
             </View>
           ) : null}
           ListEmptyComponent={(
@@ -702,6 +743,20 @@ const build_styles = () => StyleSheet.create({
   /* Match banner — blue info strip like the mockup */
   matchBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: UI.blueLight, borderColor: UI.blueLine, borderWidth: 1, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, marginBottom: 12 },
   matchBannerText: { flex: 1, color: UI.blueText, fontSize: 12.5, lineHeight: 18, fontWeight: '700' },
+  incomingToast: {
+    position: 'absolute',
+    top: 72,
+    left: 18,
+    right: 18,
+    zIndex: 20,
+    elevation: 8,
+    backgroundColor: UI.blueText,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  incomingToastTitle: { color: theme.colors.white, fontSize: 13, fontWeight: '800' },
+  incomingToastCopy: { color: theme.colors.white, fontSize: 11, marginTop: 3 },
 
   /* Request card — white card with colored top bar */
   reqCard: { backgroundColor: UI.surface, borderWidth: 1, borderRadius: 14, marginBottom: 14, overflow: 'hidden' },
