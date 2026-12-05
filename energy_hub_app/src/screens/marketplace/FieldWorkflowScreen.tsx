@@ -61,6 +61,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const [afterPhoto, setAfterPhoto] = useState<PhotoDraft | null>(null);
   const [customerOtp, setCustomerOtp] = useState('');
   const [otpDeliveryMessage, setOtpDeliveryMessage] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState('');
   const [customerSigned, setCustomerSigned] = useState(false);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(!route.params.job);
@@ -292,6 +293,10 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       setError('Ask the customer to sign in the signature box to confirm the completed work.');
       return;
     }
+    if (!/^\d{6}$/.test(customerOtp)) {
+      setError('Enter the 6-digit customer sign-off OTP.');
+      return;
+    }
     const response = await runAction(() => apiService.completeJob(jobId, {
       customerOtp,
       checklist: CHECKLIST.map((item) => ({ id: item.id, checked: !!checklist[item.id] })),
@@ -338,10 +343,14 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
 
   const requestCustomerOtp = async () => {
     setOtpDeliveryMessage('');
+    setDevelopmentOtp('');
     const response = await runAction(() => apiService.requestCompletionOtp(jobId));
     if (response?.success) {
       const channel = response.data?.deliveryChannel;
       setOtpDeliveryMessage(`Customer sign-off code sent${channel ? ` by ${channel}` : ''}.`);
+      if (DEMO_MODE_ENABLED && response.data?.devOtp) {
+        setDevelopmentOtp(String(response.data.devOtp));
+      }
     }
   };
 
@@ -535,6 +544,11 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                           disabled={!active}
                         />
                         {otpDeliveryMessage ? <Text style={styles.notice}>{otpDeliveryMessage}</Text> : null}
+                        {developmentOtp ? (
+                          <Text style={styles.notice}>
+                            Development OTP: {developmentOtp}
+                          </Text>
+                        ) : null}
                       </>
                     ) : null}
                     {CHECKLIST.map((item) => (
@@ -543,7 +557,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                         <Text style={styles.checkLabel}>{item.label}</Text>
                       </Pressable>
                     ))}
-                    <AppTextInput label="Customer OTP" value={customerOtp} onChangeText={setCustomerOtp} placeholder="4-digit OTP" keyboardType="number-pad" maxLength={6} />
+                    <AppTextInput label="Customer OTP" value={customerOtp} onChangeText={(value) => setCustomerOtp(value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit OTP" keyboardType="number-pad" maxLength={6} />
                     <Text style={styles.sigLabel}>Customer signature</Text>
                     <SignaturePad onChange={setCustomerSigned} />
                     <AppButton title="Complete job" onPress={complete} loading={working} disabled={!active || !customerOtp || !customerSigned || CHECKLIST.some((item) => !checklist[item.id])} />
