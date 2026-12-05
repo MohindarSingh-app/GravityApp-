@@ -38,13 +38,6 @@ async function start() {
   await ensureUnifiedDatabase();
   process.env.UNIFIED_SERVER = '1';
 
-  const superadminConsole = createSuperadminConsole();
-  await superadminConsole.initialize({
-    email: process.env.SUPERADMIN_EMAIL?.trim() || '',
-    name: process.env.SUPERADMIN_NAME?.trim() || 'Super Admin',
-    password: process.env.SUPERADMIN_PASSWORD || '',
-  });
-
   const hub = require('./apps/energy_provider/index');
   const { LiveLocationModel } = require('./models/energy_provider/MarketplaceModels');
   const { env } = require('./config/energy_service/env');
@@ -60,7 +53,15 @@ async function start() {
   const { migrate } = require('../database/energy_service/migrate');
 
   await hub.prepareDatabase();
-  await migrate();
+  await migrate({ closeProviderDb: false });
+
+  const superadminConsole = createSuperadminConsole();
+  await superadminConsole.initialize({
+    email: process.env.SUPERADMIN_EMAIL?.trim() || '',
+    name: process.env.SUPERADMIN_NAME?.trim() || 'Super Admin',
+    password: process.env.SUPERADMIN_PASSWORD || '',
+  });
+
   await connectDatabase();
   const initialLocationCleanup = await LiveLocationModel.deleteExpiredHistory();
   if (initialLocationCleanup.affectedRows) {

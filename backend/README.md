@@ -17,9 +17,12 @@ Copy `.env.example` to `.env`, set the PostgreSQL `DB_*` fields, `BASE_URL`, a r
 ```powershell
 Copy-Item .env.example .env
 npm ci
+npm run migrate
 ```
 
-Set `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD` before the first start. If migrating an existing JSON state file, set `SUPERADMIN_DATA_FILE` to its path relative to the backend folder; unset it after the first import. Superadmin console state is stored in the PostgreSQL `superadmin.console_state` table as one JSONB record; session and impersonation tables are created idempotently at startup. The legacy `/api/superadmin/auth/register` endpoint now requires an authenticated token with both the `superadmin` role and `superadmin` app claim. Public uploads use `UPLOADS_DIR` and `/uploads`; private customer attachments and Superadmin avatars use `PRIVATE_UPLOADS_DIR` and are served only through authenticated API routes. Live deployments must mount persistent storage at both configured directories.
+The migration runner applies pending SQL migrations in order and also initializes the Energy Hub partner schema. Backend startup applies any remaining migrations before initializing the Superadmin console tables.
+
+Set `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD` before the first start. If migrating an existing JSON state file, set `SUPERADMIN_DATA_FILE` to its path relative to the backend folder; unset it after the first import. Superadmin console data is stored in normalized PostgreSQL tables; session and impersonation tables are initialized idempotently at startup. The legacy `/api/superadmin/auth/register` endpoint now requires an authenticated token with both the `superadmin` role and `superadmin` app claim. Public uploads use `UPLOADS_DIR` and `/uploads`; private customer attachments and Superadmin avatars use `PRIVATE_UPLOADS_DIR` and are served only through authenticated API routes. Live deployments must mount persistent storage at both configured directories.
 
 Superadmin console allows up to four active sessions per account and client IP. A fifth login on the same IP signs out the oldest session; sessions from other IPs are unaffected. A duplicate tab opened by cloning an existing tab is still blocked in the browser. When deploying behind a trusted reverse proxy, set `TRUST_PROXY=true` so the server can determine the client IP correctly.
 

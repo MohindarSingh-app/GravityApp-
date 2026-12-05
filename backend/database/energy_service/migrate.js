@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
 const { getDatabaseConfig } = require('../../src/config/shared');
+const { db: providerDb } = require('../../src/db/energy_provider');
 
 async function ensureDatabase(database) {
   const dbName = database.database;
@@ -30,9 +31,20 @@ async function ensureDatabase(database) {
   }
 }
 
-async function migrate() {
+async function migrate({ closeProviderDb = true } = {}) {
   const database = getDatabaseConfig();
   await ensureDatabase(database);
+  const schemaPool = new Pool({
+    ...database,
+    connectionTimeoutMillis: 5000,
+    max: 1,
+  });
+  try {
+    await schemaPool.query('CREATE SCHEMA IF NOT EXISTS energy_provider');
+  } finally {
+    await schemaPool.end();
+  }
+  await providerDb.init();
   const pool = new Pool({
     ...database,
     connectionTimeoutMillis: 5000,
@@ -79,6 +91,7 @@ async function migrate() {
 
     if (appliedCount > 0) console.log('Database schema is ready');
   } finally {
+    if (closeProviderDb) await providerDb.close();
     await pool.end();
   }
 }
