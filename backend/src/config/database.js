@@ -29,30 +29,6 @@ async function ensureUnifiedDatabase() {
   await app.connect();
   try {
     await app.query('CREATE SCHEMA IF NOT EXISTS energy_provider');
-    await app.query(`
-      CREATE TABLE IF NOT EXISTS website_contacts (
-        id SERIAL PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL,
-        phone TEXT,
-        subject TEXT,
-        message TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'new',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
-    await app.query(`
-      CREATE TABLE IF NOT EXISTS superadmins (
-        id SERIAL PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE,
-        password TEXT NOT NULL,
-        role TEXT NOT NULL DEFAULT 'superadmin',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
   } finally {
     await app.end();
   }
