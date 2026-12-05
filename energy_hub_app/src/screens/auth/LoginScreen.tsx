@@ -52,7 +52,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
         navigation.navigate('Otp', {
           mobile: normalizedMobile,
           purpose: 'login',
-          ...(DEMO_MODE_ENABLED && response.data?.devOtp ? { devOtp: response.data.devOtp } : {}),
+          ...(response.data?.devOtp ? { devOtp: String(response.data.devOtp) } : {}),
         });
       } else {
         setError(response.message || 'Failed to send OTP');

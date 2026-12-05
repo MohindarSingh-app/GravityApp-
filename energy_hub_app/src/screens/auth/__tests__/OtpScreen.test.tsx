@@ -12,10 +12,31 @@ jest.mock('../../../providers/AuthProvider', () => ({
 }));
 
 jest.mock('../../../services/api', () => ({
-  apiService: { verifyOtp: (...args: unknown[]) => mockVerifyOtp(...args) },
+  apiService: {
+    verifyOtp: (...args: unknown[]) => mockVerifyOtp(...args),
+    loginRequestOtp: jest.fn(),
+  },
 }));
 
+jest.mock('../../../../../shared/api-config', () => ({ DEMO_MODE_ENABLED: false }));
+
 describe('OtpScreen', () => {
+  it('shows and fills a server-provided development OTP without demo-build mode', () => {
+    const navigation = { replace: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <OtpScreen
+          route={{ params: { mobile: '9000000015', purpose: 'login', devOtp: '482910' } }}
+          navigation={navigation}
+        />
+      </UserPreferencesProvider>
+    );
+
+    expect(screen.getByText('Development OTP: 482910 · Tap to fill')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Fill development OTP'));
+    expect(screen.getByLabelText('One-time password').props.value).toBe('482910');
+  });
+
   it('routes a provisioned administrator to dispatcher scheduling', async () => {
     mockLogin.mockResolvedValue(undefined);
     mockVerifyOtp.mockResolvedValue({
