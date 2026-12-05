@@ -20,7 +20,7 @@ npm ci
 npm run migrate
 ```
 
-The migration runner applies pending SQL migrations in order and also initializes the Energy Hub partner schema. Backend startup applies any remaining migrations before initializing the Superadmin console tables.
+The migration runner applies pending SQL migrations in order and also initializes the Energy Hub partner schema from `src/db/energy_provider/schema.js`. Migration `046_website_and_legacy_superadmin.sql` owns the `website_contacts` and legacy `superadmins` tables; the database bootstrap only creates the shared database and partner schema. Backend startup applies pending migrations before initializing the Superadmin console tables.
 
 Set `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD` before the first start. If migrating an existing JSON state file, set `SUPERADMIN_DATA_FILE` to its path relative to the backend folder; unset it after the first import. Superadmin console data is stored in normalized PostgreSQL tables; session and impersonation tables are initialized idempotently at startup. The legacy `/api/superadmin/auth/register` endpoint now requires an authenticated token with both the `superadmin` role and `superadmin` app claim. Public uploads use `UPLOADS_DIR` and `/uploads`; private customer attachments and Superadmin avatars use `PRIVATE_UPLOADS_DIR` and are served only through authenticated API routes. Live deployments must mount persistent storage at both configured directories.
 

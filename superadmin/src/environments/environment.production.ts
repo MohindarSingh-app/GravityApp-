@@ -1,3 +1,3 @@
 export const environment = {
-  apiBaseUrl: 'https://gravityapp.onrender.com',
+  apiBaseUrl: 'http://localhost:3000/',
 };
