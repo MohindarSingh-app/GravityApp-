@@ -1,10 +1,41 @@
-import { describe, expect, it } from '@jest/globals';
-import { resolveApiUrl } from '../../../../shared/api-config';
+import { describe, expect, it, jest } from '@jest/globals';
+import {
+  API_MODE,
+  DEMO_MODE_ENABLED,
+  LIVE_API_URL,
+  resolveApiUrl,
+} from '../../../../shared/api-config';
 import { resolveApiHost } from '../apiHost';
 
 describe('resolveApiHost', () => {
-  it('uses the shared live API setting for both apps', () => {
-    expect(resolveApiUrl('http://localhost:3000')).toBe('https://gravityapp.onrender.com');
+  it('uses local API and demo behavior only in development builds', () => {
+    const developmentBuild = typeof __DEV__ !== 'undefined' && __DEV__;
+
+    expect(API_MODE).toBe(developmentBuild ? 'local' : 'live');
+    expect(DEMO_MODE_ENABLED).toBe(developmentBuild);
+    expect(resolveApiUrl('http://localhost:3000', true)).toBe('http://localhost:3000');
+    expect(resolveApiUrl(undefined, true)).toBeUndefined();
+    expect(resolveApiUrl('http://localhost:3000', false)).toBe(LIVE_API_URL);
+  });
+
+  it('enables demo behavior in a demo release while retaining the live API URL', () => {
+    const demoGlobal = globalThis as typeof globalThis & { __DEMO_BUILD__?: boolean };
+    const originalDemoBuild = demoGlobal.__DEMO_BUILD__;
+    demoGlobal.__DEMO_BUILD__ = true;
+
+    try {
+      jest.isolateModules(() => {
+        const demoConfig = require('../../../../shared/api-config');
+        expect(demoConfig.DEMO_MODE_ENABLED).toBe(true);
+        expect(demoConfig.resolveApiUrl(undefined, false)).toBe(demoConfig.LIVE_API_URL);
+      });
+    } finally {
+      if (originalDemoBuild === undefined) {
+        delete demoGlobal.__DEMO_BUILD__;
+      } else {
+        demoGlobal.__DEMO_BUILD__ = originalDemoBuild;
+      }
+    }
   });
 
   it('routes Android emulators to the host machine when Metro uses loopback', () => {

@@ -13,6 +13,7 @@ function createFakePool(overrides = {}) {
     earning: { id: 8, partner_id: 12, job_id: 22, net_amount: '125.50', status: 'pending' },
     jobType: 'repair',
     customerPaymentCaptured: true,
+    customerPaymentProviderStatus: 'paid',
     partner: {
       status: 'approved',
       role: 'service_partner',
@@ -112,9 +113,11 @@ function createFakePool(overrides = {}) {
         return { rows: state.dispute ? [{ reference: state.dispute }] : [], rowCount: state.dispute ? 1 : 0 };
       }
       if (statement.startsWith('SELECT 1 FROM service_job_payments')) {
+        const eligibleCapture = state.customerPaymentCaptured
+          && (!statement.includes('provider_status') || state.customerPaymentProviderStatus !== 'demo_paid');
         return {
-          rows: state.customerPaymentCaptured ? [{ value: 1 }] : [],
-          rowCount: state.customerPaymentCaptured ? 1 : 0,
+          rows: eligibleCapture ? [{ value: 1 }] : [],
+          rowCount: eligibleCapture ? 1 : 0,
         };
       }
       if (statement.startsWith('SELECT * FROM energy_provider.payout_transfers') &&
@@ -256,6 +259,26 @@ test('service partner payouts are held until the linked customer payment is capt
     env,
     fetchImpl: async () => {
       throw new Error('Provider must not be called before the customer payment is captured.');
+    },
+  });
+
+  await assert.rejects(
+    payouts.initiate('8', { id: 'admin-id' }),
+    { statusCode: 409, code: 'CUSTOMER_PAYMENT_REQUIRED' },
+  );
+  assert.equal(pool.state.transfers.length, 0);
+});
+
+test('simulated demo payments cannot authorize a real partner payout', async () => {
+  const pool = createFakePool({
+    jobType: 'service',
+    customerPaymentCaptured: true,
+    customerPaymentProviderStatus: 'demo_paid',
+  });
+  const payouts = createAdminRazorpayXPayouts(pool, {
+    env,
+    fetchImpl: async () => {
+      throw new Error('Provider must not be called for a simulated payment.');
     },
   });
 

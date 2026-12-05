@@ -119,6 +119,25 @@ test('database TLS verifies certificates, accepts a configured CA, and rejects p
   assert.equal(JSON.parse(localNoTls.stdout), null);
 });
 
+test('PostgreSQL pool honors the shared database TLS configuration', () => {
+  const loadPoolTls = (overrides = {}) => spawnSync(
+    process.execPath,
+    ['-e', "const { pool } = require('./src/config/postgres'); console.log(JSON.stringify(pool.options.ssl ?? null));"],
+    {
+      cwd: backendRoot,
+      env: { ...baseEnvironment, ...overrides },
+      encoding: 'utf8',
+    },
+  );
+  const localNoTls = loadPoolTls({ NODE_ENV: 'development', DB_SSL: 'false' });
+  assert.equal(localNoTls.status, 0, localNoTls.stderr);
+  assert.equal(JSON.parse(localNoTls.stdout), null);
+
+  const verifiedTls = loadPoolTls({ DB_SSL: 'true', DB_SSL_CA: '' });
+  assert.equal(verifiedTls.status, 0, verifiedTls.stderr);
+  assert.deepEqual(JSON.parse(verifiedTls.stdout), { rejectUnauthorized: true });
+});
+
 test('production configuration rejects a missing SMS provider', () => {
   const result = loadProductionConfig({ SMS_PROVIDER: '' });
 

@@ -175,12 +175,16 @@ export function JobTrackingScreen() {
       {job ? (
         <>
           <LiveTrackCard
+            liveLabel={partnerLocation?.demo
+              ? 'SIMULATED LOCATION'
+              : partnerLocation
+                ? 'PARTNER LIVE LOCATION'
+                : jobCoords ? 'JOB LOCATION' : 'LOCATION UNAVAILABLE'}
             etaLabel={meta.etaLabel}
             distanceLabel={meta.distanceLabel}
             person={personFrom(job.engineerName, specialistLine(job) || 'Specialist assignment pending')}
             title={job.title}
             locationLabel={jobLabel || undefined}
-            liveLabel={partnerLocation ? 'PARTNER LIVE LOCATION' : (jobCoords ? 'JOB LOCATION' : 'LOCATION UNAVAILABLE')}
             mapCoords={mapOrigin || undefined}
             mapDestinationCoords={mapDestination || undefined}
             mapLabel={jobLabel || undefined}

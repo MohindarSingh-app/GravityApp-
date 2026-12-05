@@ -19,6 +19,7 @@ const {
 } =
   require('../../models/energy_provider/MarketplaceModels');
 const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
+const { isDemoModeEnabled } = require('../../utils/demo-mode');
 
 const DELIVERY_STAGES = ['pickup', 'to_workshop', 'delivered'];
 
@@ -66,7 +67,7 @@ const DeliveryService = {
     const roleApplications = await RegistrationModel.findByMobile(user.mobile);
     const application = roleApplications.find((record) => record.partner_role === user.role && record.status !== 'draft')
       || await RegistrationModel.findLatestByUserAndRole(user.id, user.role);
-    if (user.specialization_status === 'pending' || user.specialization_status === 'rejected') {
+    if (!isDemoModeEnabled() && (user.specialization_status === 'pending' || user.specialization_status === 'rejected')) {
       throw ApiError.forbidden('Your expertise selection must be approved before accepting matched work');
     }
     const rawSpecializations = application?.specializations || {};
@@ -76,7 +77,8 @@ const DeliveryService = {
       : decodedSpecializations;
     const submittedCategories = nestedSpecializations.categories || nestedSpecializations;
     const hasSelection = Object.keys(submittedCategories).some((key) => !['approvalStatus', 'submittedAt', 'reviewedAt', 'reviewedBy', 'reviewReason'].includes(key));
-    if (hasSelection && (nestedSpecializations.approvalStatus || application?.specialization_status || user.specialization_status) !== 'approved') {
+    if (!isDemoModeEnabled() && hasSelection &&
+        (nestedSpecializations.approvalStatus || application?.specialization_status || user.specialization_status) !== 'approved') {
       throw ApiError.forbidden('Your selected expertise must be approved before accepting matching jobs');
     }
     if (!user.is_online) {

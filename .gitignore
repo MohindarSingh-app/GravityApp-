@@ -5,6 +5,8 @@ node_modules/
 .env
 .env.*
 !.env.example
+!energy_hub_app/.env.demo
+!service_admin_app/.env.demo
 
 # Build files
 dist/
@@ -34,6 +36,8 @@ Thumbs.db
 
 # Temporary files
 *.tmp
+.cxx-energyhub/
+.cxx-serviceadmin/
 
 # Private user uploads
 backend/private-uploads/

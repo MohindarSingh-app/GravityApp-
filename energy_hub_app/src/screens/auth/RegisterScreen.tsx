@@ -13,6 +13,7 @@ import { EmailInput } from '../../components/EmailInput';
 import { OtpInput } from '../../components/OtpInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
+import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
 
 const PARTNER_ROLES = [
   { value: 'service_partner', label: 'Service Partner', description: 'On-site installation, maintenance and delivery work', icon: 'construct-outline', tint: '#155EEF', soft: '#EAF1FF' },
@@ -227,7 +228,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
       <>
         <Text style={styles.title}>Verify Mobile</Text>
         <Text style={styles.subtitle}>Enter the 6-digit OTP sent to {mobile}</Text>
-        {__DEV__ && devOtp ? <Text style={styles.subtitle}>Development OTP: {devOtp}</Text> : null}
+        {DEMO_MODE_ENABLED && devOtp ? <Text style={styles.subtitle}>Development OTP: {devOtp}</Text> : null}
         <OtpInput value={otp} onChangeText={setOtp} error={error} />
         <AppButton title="Verify & Continue" onPress={handleVerifyOtp} loading={loading} />
       </>

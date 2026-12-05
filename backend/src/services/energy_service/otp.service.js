@@ -7,6 +7,7 @@ const otpModel = require('../../models/energy_service/otp.model');
 const smsService = require('./sms.service');
 const emailService = require('./email.service');
 const auditService = require('./audit.service');
+const { isDemoOtpAllowed } = require('../../utils/demo-otp');
 
 function invalidOtp() {
   return new AppError('The verification code is invalid or has expired.', 400, 'INVALID_OTP');
@@ -75,10 +76,18 @@ async function sendOtp({ identifier, channel, purpose, userId, req }) {
     maxAttempts: env.otpMaxAttempts,
   });
 
-  if (channel === 'email') {
-    await emailService.sendOtp({ to: identifier, otp });
-  } else {
-    await smsService.sendOtp({ phone: identifier, otp, purpose: normalizedPurpose });
+  const demoOtpAllowed = isDemoOtpAllowed({
+    enabled: env.demoModeEnabled,
+    allowlist: env.demoOtpAllowlist,
+    identifier,
+    purpose: normalizedPurpose,
+  });
+  if (!demoOtpAllowed) {
+    if (channel === 'email') {
+      await emailService.sendOtp({ to: identifier, otp });
+    } else {
+      await smsService.sendOtp({ phone: identifier, otp, purpose: normalizedPurpose });
+    }
   }
   await auditService.createAuditLog({
     action: 'auth.otp_sent',
@@ -96,7 +105,7 @@ async function sendOtp({ identifier, channel, purpose, userId, req }) {
   return {
     expiresIn: env.otpTtlSeconds,
     cooldownSeconds: env.otpResendCooldownSeconds,
-    ...(devMailboxEnabled ? { devOtp: otp } : {}),
+    ...(devMailboxEnabled || demoOtpAllowed ? { devOtp: otp } : {}),
   };
 }
 

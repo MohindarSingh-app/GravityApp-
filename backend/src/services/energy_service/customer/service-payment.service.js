@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { pool: defaultPool } = require('../../../config/energy_service/db');
 const AppError = require('../../../utils/energy_service/AppError');
+const { isDemoModeEnabled } = require('../../../utils/demo-mode');
 
 function paymentError(message, statusCode, code = 'SERVICE_PAYMENT_ERROR') {
   return new AppError(message, statusCode, code);
@@ -62,6 +63,7 @@ function publicPayment(row, job) {
     currency: 'INR',
     paymentUrl: row && row.short_url ? row.short_url : null,
     paidAt: row && row.paid_at ? new Date(row.paid_at).toISOString() : null,
+    ...(row && row.provider_status === 'demo_paid' ? { demo: true } : {}),
   };
 }
 
@@ -177,6 +179,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       currency: 'INR',
       paymentUrl: row && row.short_url ? row.short_url : null,
       paidAt: row && row.paid_at ? new Date(row.paid_at).toISOString() : null,
+      ...(row && row.provider_status === 'demo_paid' ? { demo: true } : {}),
     };
   }
 
@@ -275,7 +278,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       [milestoneId],
     );
     let row = paymentResult.rows[0] || null;
-    if (row && ['creating', 'created'].includes(row.status)) {
+    if (!isDemoModeEnabled(env) && row && ['creating', 'created'].includes(row.status)) {
       row = await reconcileMilestonePayment(row, getCredentials(env));
     }
     return {
@@ -285,9 +288,15 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     };
   }
 
-  async function createMilestonePaymentLink(user, requestId, milestoneId) {
+  async function createMilestonePaymentLink(user, requestId, milestoneId, demoPayment = false) {
+    if (demoPayment && !isDemoModeEnabled(env)) {
+      throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
+    }
+    if (!demoPayment && isDemoModeEnabled(env)) {
+      throw paymentError('Real payment links are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+    }
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
-    const credentials = getCredentials(env);
+    const credentials = demoPayment ? null : getCredentials(env);
     const client = await pool.connect();
     let row;
     let milestone;
@@ -329,12 +338,14 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       if (milestone.milestone_status !== 'payment_due') {
         throw paymentError('The partner has not requested payment for this milestone yet.', 409, 'MILESTONE_NOT_DUE');
       }
-      if ([milestone.platform_fee_bps, milestone.partner_tax_bps, milestone.customer_tax_bps]
+      if (!demoPayment && [milestone.platform_fee_bps, milestone.partner_tax_bps, milestone.customer_tax_bps]
         .some((value) => value === null || value === undefined)) {
         throw paymentError('Milestone payments are unavailable until Superadmin configures and saves the financial rates.', 409, 'FINANCIAL_POLICY_UNCONFIGURED');
       }
       const basePaise = amountToPaise(milestone.amount);
-      const customerTaxBps = Number(milestone.customer_tax_bps);
+      const customerTaxBps = demoPayment
+        ? Number(milestone.customer_tax_bps || 0)
+        : Number(milestone.customer_tax_bps);
       const amountPaise = basePaise + Math.round(basePaise * customerTaxBps / 10000);
       if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
         throw paymentError('The configured rates produce an invalid customer payment amount.', 409, 'MILESTONE_AMOUNT_INVALID');
@@ -363,7 +374,10 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
            RETURNING *`,
           [
             requestId, milestone.job_id, milestoneId, attemptNumber, referenceId,
-            amountPaise, milestone.platform_fee_bps, milestone.partner_tax_bps, customerTaxBps,
+            amountPaise,
+            demoPayment ? Number(milestone.platform_fee_bps || 0) : milestone.platform_fee_bps,
+            demoPayment ? Number(milestone.partner_tax_bps || 0) : milestone.partner_tax_bps,
+            customerTaxBps,
           ],
         );
         row = inserted.rows[0];
@@ -378,6 +392,34 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       throw error;
     } finally {
       client.release();
+    }
+
+    if (demoPayment) {
+      if (row.status === 'paid') {
+        return { milestoneId: String(milestoneId), payment: publicMilestonePayment(row, milestone) };
+      }
+      if (!createdNow || row.razorpay_payment_link_id || row.short_url) {
+        throw paymentError('An existing live payment attempt cannot be marked as a demo payment.', 409, 'DEMO_PAYMENT_ATTEMPT_CONFLICT');
+      }
+      const saved = await pool.query(
+        `UPDATE service_milestone_payments
+            SET status = 'paid', provider_status = 'demo_paid',
+                paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
+          WHERE id = $1 AND status = 'creating'
+          RETURNING *`,
+        [row.id],
+      );
+      row = saved.rows[0] || { ...row, status: 'paid', provider_status: 'demo_paid', paid_at: new Date().toISOString() };
+      await pool.query(
+        `UPDATE energy_provider.job_milestones
+            SET status = 'paid'
+          WHERE id = $1 AND status = 'payment_due'`,
+        [milestoneId],
+      );
+      return {
+        milestoneId: String(milestoneId),
+        payment: { ...publicMilestonePayment(row, milestone), demo: true },
+      };
     }
 
     if (!createdNow) {
@@ -462,7 +504,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       [requestId],
     );
     let row = paymentResult.rows[0] || null;
-    if (row && ['creating', 'created'].includes(row.status)) {
+    if (!isDemoModeEnabled(env) && row && ['creating', 'created'].includes(row.status)) {
       row = await reconcilePayment(row, getCredentials(env));
     }
     return {
@@ -471,9 +513,15 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     };
   }
 
-  async function createPaymentLink(user, requestId) {
+  async function createPaymentLink(user, requestId, demoPayment = false) {
+    if (demoPayment && !isDemoModeEnabled(env)) {
+      throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
+    }
+    if (!demoPayment && isDemoModeEnabled(env)) {
+      throw paymentError('Real payment links are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+    }
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
-    const credentials = getCredentials(env);
+    const credentials = demoPayment ? null : getCredentials(env);
     const client = await pool.connect();
     let row;
     let job;
@@ -531,6 +579,23 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       throw error;
     } finally {
       client.release();
+    }
+
+    if (demoPayment) {
+      if (row.status === 'paid') return { payment: publicPayment(row, job) };
+      if (!createdNow || row.razorpay_payment_link_id || row.short_url) {
+        throw paymentError('An existing live payment attempt cannot be marked as a demo payment.', 409, 'DEMO_PAYMENT_ATTEMPT_CONFLICT');
+      }
+      const saved = await pool.query(
+        `UPDATE service_job_payments
+            SET status = 'paid', provider_status = 'demo_paid',
+                paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
+          WHERE id = $1 AND status = 'creating'
+          RETURNING *`,
+        [row.id],
+      );
+      row = saved.rows[0] || { ...row, status: 'paid', provider_status: 'demo_paid', paid_at: new Date().toISOString() };
+      return { payment: { ...publicPayment(row, job), demo: true } };
     }
 
     if (!createdNow) {
@@ -676,8 +741,11 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
 
   return {
     createPaymentLink,
+    completeDemoPayment: (user, requestId) => createPaymentLink(user, requestId, true),
     getPaymentState,
     createMilestonePaymentLink,
+    completeDemoMilestonePayment: (user, requestId, milestoneId) =>
+      createMilestonePaymentLink(user, requestId, milestoneId, true),
     getMilestonePaymentState,
     processWebhook,
   };

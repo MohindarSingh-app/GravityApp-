@@ -59,7 +59,7 @@ function devApiBaseUrl() {
   return 'http://192.168.1.2:3000';
 }
 
-const DEV_API_BASE_URL = devApiBaseUrl();
+const DEV_API_BASE_URL = __DEV__ ? devApiBaseUrl() : '';
 const PROD_API_BASE_URL = resolveApiUrl(Config.EXPO_PUBLIC_API_URL) || '';
 
 function resolveApiBaseUrl() {

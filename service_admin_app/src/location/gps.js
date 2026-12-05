@@ -1,5 +1,8 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
+const { DEMO_MODE_ENABLED } = require('../../../shared/api-config');
+
+const DEMO_LOCATION = { latitude: 28.6139, longitude: 77.2090 };
 
 function loadGeolocation() {
   try {
@@ -37,6 +40,10 @@ async function requestAndroidPermission() {
 }
 
 export async function captureCurrentLocation() {
+  if (DEMO_MODE_ENABLED) {
+    return { status: 'granted', ...DEMO_LOCATION, demo: true };
+  }
+
   try {
     if (Platform.OS === 'android') {
       const granted = await requestAndroidPermission();

@@ -9,6 +9,7 @@ import { SignaturePad } from '../../components/SignaturePad';
 import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { captureJobLocation, watchActiveJobLocation } from '../../services/jobLocation';
+import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 
@@ -60,6 +61,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const [afterPhoto, setAfterPhoto] = useState<PhotoDraft | null>(null);
   const [customerOtp, setCustomerOtp] = useState('');
   const [otpDeliveryMessage, setOtpDeliveryMessage] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState('');
   const [customerSigned, setCustomerSigned] = useState(false);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(!route.params.job);
@@ -155,13 +157,17 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
 
     let disposed = false;
     let stopWatching: (() => void) | null = null;
-    setTrackingNotice('Connecting to GPS for this active job…');
+    setTrackingNotice(DEMO_MODE_ENABLED
+      ? 'Connecting to simulated demo location; device GPS is not used.'
+      : 'Connecting to GPS for this active job…');
     void watchActiveJobLocation(
       async (location) => {
         if (disposed) return;
         try {
           await apiService.updateJobLocation(jobId, location);
-          setTrackingNotice('Live location is shared with Superadmin while this app is open.');
+          setTrackingNotice(DEMO_MODE_ENABLED
+            ? 'Simulated demo location is shared while this app is open.'
+            : 'Live location is shared with Superadmin while this app is open.');
         } catch (locationError: unknown) {
           if (isAxiosError(locationError) && locationError.response?.status === 409) {
             stopWatching?.();
@@ -190,7 +196,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       } else {
         stopWatching = watch.stop;
         setLocationTrackingAllowed(true);
-        setTrackingNotice('Live location is shared with Superadmin while this app is open.');
+        setTrackingNotice(DEMO_MODE_ENABLED
+          ? 'Simulated demo location is shared while this app is open.'
+          : 'Live location is shared with Superadmin while this app is open.');
       }
     }).catch(() => {
       if (!disposed) setTrackingNotice('GPS could not start. The job can continue without live location.');
@@ -234,7 +242,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const checkInAtSite = async () => {
     const location = await captureJobLocation();
     setLocationTrackingAllowed(location.status === 'granted' ? true : location.status === 'denied' ? false : null);
-    if (location.status === 'denied') {
+    if (DEMO_MODE_ENABLED && location.status === 'granted') {
+      setTrackingNotice('Demo location is simulated; device GPS is not used.');
+    } else if (location.status === 'denied') {
       setTrackingNotice('Location permission is off. You can continue, but live location will not be shared.');
     } else if (location.status === 'unavailable') {
       setTrackingNotice('GPS is unavailable right now. Live updates will start if GPS becomes available.');
@@ -251,7 +261,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     }
     setLocationTrackingAllowed(true);
     setTrackingNotice(location.status === 'granted'
-      ? 'Live location is sharing while this app is open.'
+      ? DEMO_MODE_ENABLED
+        ? 'Simulated demo location is sharing while this app is open.'
+        : 'Live location is sharing while this app is open.'
       : 'GPS is unavailable right now. The app will retry while this job stays active.');
     if (location.location) {
       try {
@@ -279,6 +291,10 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const complete = async () => {
     if (!customerSigned) {
       setError('Ask the customer to sign in the signature box to confirm the completed work.');
+      return;
+    }
+    if (!/^\d{6}$/.test(customerOtp)) {
+      setError('Enter the 6-digit customer sign-off OTP.');
       return;
     }
     const response = await runAction(() => apiService.completeJob(jobId, {
@@ -327,10 +343,14 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
 
   const requestCustomerOtp = async () => {
     setOtpDeliveryMessage('');
+    setDevelopmentOtp('');
     const response = await runAction(() => apiService.requestCompletionOtp(jobId));
     if (response?.success) {
       const channel = response.data?.deliveryChannel;
       setOtpDeliveryMessage(`Customer sign-off code sent${channel ? ` by ${channel}` : ''}.`);
+      if (DEMO_MODE_ENABLED && response.data?.devOtp) {
+        setDevelopmentOtp(String(response.data.devOtp));
+      }
     }
   };
 
@@ -524,6 +544,11 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                           disabled={!active}
                         />
                         {otpDeliveryMessage ? <Text style={styles.notice}>{otpDeliveryMessage}</Text> : null}
+                        {developmentOtp ? (
+                          <Text style={styles.notice}>
+                            Development OTP: {developmentOtp}
+                          </Text>
+                        ) : null}
                       </>
                     ) : null}
                     {CHECKLIST.map((item) => (
@@ -532,7 +557,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                         <Text style={styles.checkLabel}>{item.label}</Text>
                       </Pressable>
                     ))}
-                    <AppTextInput label="Customer OTP" value={customerOtp} onChangeText={setCustomerOtp} placeholder="4-digit OTP" keyboardType="number-pad" maxLength={6} />
+                    <AppTextInput label="Customer OTP" value={customerOtp} onChangeText={(value) => setCustomerOtp(value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit OTP" keyboardType="number-pad" maxLength={6} />
                     <Text style={styles.sigLabel}>Customer signature</Text>
                     <SignaturePad onChange={setCustomerSigned} />
                     <AppButton title="Complete job" onPress={complete} loading={working} disabled={!active || !customerOtp || !customerSigned || CHECKLIST.some((item) => !checklist[item.id])} />

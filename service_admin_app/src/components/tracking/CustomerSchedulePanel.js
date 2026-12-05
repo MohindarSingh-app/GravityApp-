@@ -5,6 +5,8 @@ import { Button } from '../Button';
 import { useTheme } from '../../theme/ThemeContext';
 import { getErrorMessage } from '../../utils/errors';
 
+const { DEMO_MODE_ENABLED } = require('../../../../shared/api-config');
+
 export function CustomerSchedulePanel({ requestId }) {
   const { colors } = useTheme();
   const [schedule, setSchedule] = useState(null);
@@ -70,10 +72,14 @@ export function CustomerSchedulePanel({ requestId }) {
     setBusy(true);
     setError('');
     try {
-      const result = await customerApi.createServiceMilestonePaymentLink(requestId, milestone.id);
+      const result = DEMO_MODE_ENABLED
+        ? await customerApi.completeDemoServiceMilestonePayment(requestId, milestone.id)
+        : await customerApi.createServiceMilestonePaymentLink(requestId, milestone.id);
       const payment = result?.payment;
       setPayments((current) => ({ ...current, [milestone.id]: payment }));
-      if (payment?.paymentUrl) {
+      if (DEMO_MODE_ENABLED && payment?.demo) {
+        setNotice('Demo milestone payment completed. No real money was charged.');
+      } else if (!DEMO_MODE_ENABLED && payment?.paymentUrl) {
         await Linking.openURL(payment.paymentUrl);
         setNotice('Secure Razorpay milestone link opened. Work remains gated until payment is captured.');
       } else if (payment?.status === 'paid') {
@@ -136,9 +142,15 @@ export function CustomerSchedulePanel({ requestId }) {
               {milestone.title} · ₹{Number(milestone.amount).toLocaleString('en-IN')} · {milestone.status.replaceAll('_', ' ')}
             </Text>
             {payment?.status === 'paid' || ['paid', 'verified', 'payout_pending', 'paid_out'].includes(milestone.status) ? (
-              <Text style={{ color: colors.success, fontSize: 12 }}>Captured payment confirmed. Superadmin verification controls partner payout eligibility.</Text>
+              <Text style={{ color: colors.success, fontSize: 12 }}>
+                {payment?.demo
+                  ? 'Demo milestone payment completed. No real money was charged or paid out.'
+                  : 'Captured payment confirmed. Superadmin verification controls partner payout eligibility.'}
+              </Text>
             ) : milestone.status === 'payment_due' ? (
-              <Button title={payment?.paymentUrl ? 'Reopen secure payment link' : `Pay milestone online`}
+              <Button title={DEMO_MODE_ENABLED
+                ? 'Complete demo milestone payment'
+                : payment?.paymentUrl ? 'Reopen secure payment link' : 'Pay milestone online'}
                 onPress={() => payMilestone(milestone)} disabled={busy} />
             ) : null}
             {payment?.status === 'unavailable' ? (

@@ -23,13 +23,46 @@ function createPaymentPool() {
     customer_email: 'customer@example.com',
     customer_phone: '+919876543210',
   };
+  const milestone = {
+    request_id: requestId,
+    request_number: 'QS-2026-000002',
+    request_status: 'completed',
+    company_id: 'company-id',
+    job_id: 11,
+    customer_name: 'Customer',
+    customer_email: 'customer@example.com',
+    customer_phone: '+919876543210',
+    milestone_id: 29,
+    title: 'Installation',
+    sequence: 1,
+    amount: '100.00',
+    milestone_status: 'payment_due',
+    platform_fee_bps: null,
+    partner_tax_bps: null,
+    customer_tax_bps: null,
+  };
   const client = {
-    async query(sql) {
+    async query(sql, params = []) {
       const statement = sql.replace(/\s+/g, ' ').trim();
       if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(statement)) return { rows: [] };
       if (statement.startsWith('SELECT r.id AS request_id')) return { rows: [job] };
+      if (statement.startsWith('SELECT request.id AS request_id')) return { rows: [milestone] };
       if (statement.startsWith('SELECT * FROM service_job_payments')) return { rows: [] };
       if (statement.startsWith('INSERT INTO service_job_payments')) return { rows: [payment] };
+      if (statement.startsWith('SELECT * FROM service_milestone_payments')) {
+        return { rows: milestonePayment ? [milestonePayment] : [] };
+      }
+      if (statement.startsWith('INSERT INTO service_milestone_payments')) {
+        milestonePayment = {
+          id: 'milestone-payment-row',
+          milestone_id: params[2],
+          amount_paise: String(params[5]),
+          attempt_number: params[3],
+          reference_id: params[4],
+          status: 'creating',
+        };
+        return { rows: [milestonePayment] };
+      }
       throw new Error(`Unexpected client SQL: ${statement}`);
     },
     release() {},
@@ -43,7 +76,7 @@ function createPaymentPool() {
         if (statement.includes("SET status = 'paid'")) {
           Object.assign(payment, {
             status: 'paid',
-            provider_status: 'paid',
+            provider_status: statement.includes("provider_status = 'demo_paid'") ? 'demo_paid' : 'paid',
             razorpay_payment_id: params[1],
           });
           return { rows: [payment] };
@@ -63,6 +96,14 @@ function createPaymentPool() {
         return { rows: milestonePayment && milestonePayment.razorpay_payment_link_id === params[0] ? [milestonePayment] : [] };
       }
       if (statement.startsWith('UPDATE service_milestone_payments')) {
+        if (statement.includes("provider_status = 'demo_paid'")) {
+          Object.assign(milestonePayment, {
+            status: 'paid',
+            provider_status: 'demo_paid',
+            paid_at: new Date().toISOString(),
+          });
+          return { rows: [milestonePayment] };
+        }
         Object.assign(milestonePayment, {
           status: params[1],
           razorpay_payment_id: params[2],
@@ -110,6 +151,49 @@ test('payment link amount is taken from the completed job total, not a client-su
   assert.equal(providerBody.reference_id, 'QS-2026-000002-1');
   assert.equal(result.payment.status, 'pending');
   assert.equal(result.payment.paymentUrl, 'https://rzp.io/i/test');
+});
+
+test('demo payments never contact the provider and real links are disabled in demo mode', async () => {
+  const pool = createPaymentPool();
+  let providerCalled = false;
+  const payments = createServicePaymentService(pool, {
+    env: { DEMO_MODE_ENABLED: 'true' },
+    fetchImpl: async () => {
+      providerCalled = true;
+      throw new Error('Demo payments must not call Razorpay.');
+    },
+  });
+
+  const result = await payments.completeDemoPayment({ company_id: 'company-id' }, requestId);
+  assert.equal(result.payment.status, 'paid');
+  assert.equal(result.payment.demo, true);
+  assert.equal(result.payment.paymentUrl, null);
+  assert.equal(pool.payment.provider_status, 'demo_paid');
+  assert.equal(providerCalled, false);
+  await assert.rejects(
+    payments.createPaymentLink({ company_id: 'company-id' }, requestId),
+    { code: 'LIVE_PAYMENTS_DISABLED_IN_DEMO' },
+  );
+});
+
+test('demo milestone payments work without financial policy and do not call the provider', async () => {
+  const pool = createPaymentPool();
+  const payments = createServicePaymentService(pool, {
+    env: { DEMO_MODE_ENABLED: 'true' },
+    fetchImpl: async () => {
+      throw new Error('Demo milestone payments must not call Razorpay.');
+    },
+  });
+
+  const result = await payments.completeDemoMilestonePayment(
+    { company_id: 'company-id' },
+    requestId,
+    '29',
+  );
+  assert.equal(result.payment.status, 'paid');
+  assert.equal(result.payment.amount, 100);
+  assert.equal(result.payment.demo, true);
+  assert.equal(result.payment.paymentUrl, null);
 });
 
 test('payment webhook requires a valid HMAC and confirms the exact saved amount', async () => {
