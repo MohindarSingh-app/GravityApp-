@@ -1,6 +1,6 @@
--- Current PostgreSQL schema snapshot generated from the configured database.
--- Source of truth for schema changes: database/migrations/*.sql.
--- Apply changes with `npm run migrate`; do not apply this snapshot to a managed database.
+-- Legacy public-schema reference snapshot only; this is not the complete database schema.
+-- Source of truth: database/energy_service/migrations/*.sql and app-managed schemas.
+-- Apply changes with `npm run migrate`; do not apply this snapshot to initialize a database.
 --
 -- PostgreSQL database dump
 --
