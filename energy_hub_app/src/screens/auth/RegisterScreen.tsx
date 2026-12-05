@@ -13,7 +13,6 @@ import { EmailInput } from '../../components/EmailInput';
 import { OtpInput } from '../../components/OtpInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
-import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
 
 const PARTNER_ROLES = [
   { value: 'service_partner', label: 'Service Partner', description: 'On-site installation, maintenance and delivery work', icon: 'construct-outline', tint: '#155EEF', soft: '#EAF1FF' },
@@ -62,7 +61,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
       const response = await apiService.registerStart(normalizedMobile, email, selectedRole);
       if (response.success && response.data) {
         setRegistrationId(String(response.data.id));
-        setDevOtp(response.data.devOtp || '');
+        setDevOtp(response.data.devOtp ? String(response.data.devOtp) : '');
         setStep('otp');
       } else {
         setError(response.message || 'Registration start failed');
@@ -163,6 +162,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
     accountNoteText: { flex: 1, color: '#385577', fontSize: 12, lineHeight: 18 },
     progressRow: { flexDirection: 'row', gap: 6, marginBottom: 20 },
     progressDot: { height: 5, flex: 1, borderRadius: 99, backgroundColor: '#DCE5F0' },
+    developmentOtp: {
+      color: theme.colors.warningDark,
+      backgroundColor: theme.colors.warningLight,
+      borderRadius: theme.borderRadius.sm,
+      padding: theme.spacing.sm,
+      marginBottom: theme.spacing.md,
+      textAlign: 'center' as const,
+      fontWeight: '700' as const,
+    },
   });
 
   const renderStep = () => {
@@ -228,7 +236,17 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
       <>
         <Text style={styles.title}>Verify Mobile</Text>
         <Text style={styles.subtitle}>Enter the 6-digit OTP sent to {mobile}</Text>
-        {DEMO_MODE_ENABLED && devOtp ? <Text style={styles.subtitle}>Development OTP: {devOtp}</Text> : null}
+        {devOtp ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Fill development OTP"
+            onPress={() => setOtp(devOtp)}
+          >
+            <Text style={styles.developmentOtp}>
+              Development OTP: {devOtp} · Tap to fill
+            </Text>
+          </TouchableOpacity>
+        ) : null}
         <OtpInput value={otp} onChangeText={setOtp} error={error} />
         <AppButton title="Verify & Continue" onPress={handleVerifyOtp} loading={loading} />
       </>
