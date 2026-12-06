@@ -60,13 +60,14 @@ function devApiBaseUrl() {
 
 const DEV_API_BASE_URL = __DEV__ ? devApiBaseUrl() : '';
 const PROD_API_BASE_URL = API_URL;
+const demoBuild = Config.DEMO_BUILD === 'true';
 
 function resolveApiBaseUrl() {
   const url = __DEV__ ? DEV_API_BASE_URL : PROD_API_BASE_URL;
   if (!url) {
     throw new Error('API_URL must be set in service_admin_app/src/config/apiConfig.js.');
   }
-  if (!__DEV__ && !url.startsWith('https://')) {
+  if (!__DEV__ && !demoBuild && !url.startsWith('https://')) {
     throw new Error('Production API URL must use HTTPS.');
   }
   return url.replace(/\/$/, '');

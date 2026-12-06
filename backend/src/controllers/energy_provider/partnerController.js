@@ -23,6 +23,7 @@ const getProfile = asyncHandler(async (req, res) => {
   ]);
   const application = roleApplication || legacyApplication;
   const applicationApi = application ? RegistrationModel.toApi(application) : null;
+  const personalDetails = applicationApi?.personalDetails || {};
   const specializationStatus = [applicationApi?.specializations?.approvalStatus, applicationApi?.specializationStatus, user.specialization_status]
     .find((status) => status && status !== 'unsubmitted') || 'unsubmitted';
   const partnerRoleAccounts = roleAccounts.filter((account) => account.role !== 'admin');
@@ -36,14 +37,17 @@ const getProfile = asyncHandler(async (req, res) => {
   return ok(res, 'Profile fetched', {
     id: user.id,
     accountGroupId: user.account_group_id || user.id,
-    mobile: user.mobile,
+    mobile: user.mobile || application?.mobile || null,
     email: user.email,
     role: user.role,
     roleAccounts: availableRoles,
     status: user.status,
     fullName: user.full_name,
     businessName: user.business_name,
+    dateOfBirth: user.date_of_birth || personalDetails.dateOfBirth || null,
     address: user.address,
+    emergencyContact: user.emergency_contact_phone || personalDetails.emergencyContact || null,
+    emergencyContactName: user.emergency_contact_name || personalDetails.emergencyContactName || null,
     yearsExperience: user.years_experience,
     qualification: user.qualification,
     qualificationDetails: user.qualification_details || '',
