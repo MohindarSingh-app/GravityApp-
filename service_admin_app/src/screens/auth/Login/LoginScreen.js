@@ -11,7 +11,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 import { parseAuthIdentifier } from '../../../utils/authIdentifier';
-import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 
 export function LoginScreen() {
   const navigation = useNavigation();

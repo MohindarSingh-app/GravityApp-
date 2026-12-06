@@ -1,6 +1,6 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
-const { DEMO_MODE_ENABLED } = require('../../../shared/api-config');
+import { DEMO_MODE_ENABLED } from '../config/demoMode';
 
 const DEMO_LOCATION = { latitude: 28.6139, longitude: 77.2090 };
 

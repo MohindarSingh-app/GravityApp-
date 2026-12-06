@@ -81,6 +81,22 @@ describe('RegistrationFlowScreen', () => {
     expect(mockSavePersonalDetails).not.toHaveBeenCalled();
   });
 
+  it('rejects an invalid date of birth before saving personal details', async () => {
+    mockSavePersonalDetails.mockClear();
+    const screen = renderFlow('service_partner');
+    await waitFor(() => expect(screen.getByText('Full Name')).toBeTruthy());
+
+    fireEvent.changeText(screen.getByLabelText('Full Name'), 'Test Partner');
+    fireEvent.changeText(screen.getByLabelText('Date of Birth'), '31/02/1990');
+    fireEvent.changeText(screen.getByLabelText('Current Address'), 'Jaipur');
+    fireEvent.changeText(screen.getByLabelText('Emergency Contact Name'), 'Emergency Contact');
+    fireEvent.changeText(screen.getByLabelText('Emergency Contact Phone'), '9876543210');
+    fireEvent.press(screen.getByText('Save personal details'));
+
+    await waitFor(() => expect(screen.getByText('Enter a valid date of birth in DD/MM/YYYY format.')).toBeTruthy());
+    expect(mockSavePersonalDetails).not.toHaveBeenCalled();
+  });
+
   it('lets a partner select experience and qualification before saving professional details', async () => {
     mockSavePersonalDetails.mockResolvedValue({});
     mockSaveProfessionalDetails.mockResolvedValue({});

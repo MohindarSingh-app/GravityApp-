@@ -516,6 +516,9 @@ async function getProviderDetails(connections, userId) {
     account: {
       avatarUrl: text(user.profile_photo),
       secondaryPhone: null,
+      dateOfBirth: text(user.date_of_birth),
+      emergencyContactName: text(user.emergency_contact_name),
+      emergencyContact: text(user.emergency_contact_phone),
       emailVerified: null,
       phoneVerified: null,
       lastLoginAt: null,
@@ -965,6 +968,9 @@ async function getServiceAdminDetails(connections, userId) {
     account: {
       avatarUrl: text(user.avatar_url),
       secondaryPhone: text(user.secondary_phone),
+      dateOfBirth: null,
+      emergencyContactName: null,
+      emergencyContact: null,
       emailVerified: user.email_verified === null || user.email_verified === undefined
         ? null : boolean(user.email_verified),
       phoneVerified: user.phone_verified === null || user.phone_verified === undefined

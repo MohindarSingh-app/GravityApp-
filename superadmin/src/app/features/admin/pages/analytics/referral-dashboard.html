@@ -1,0 +1,180 @@
+<section class="referral-preview" aria-labelledby="referral-title">
+  <div class="referral-heading">
+    <div>
+      <span class="referral-eyebrow">Growth overview</span>
+      <h2 id="referral-title">Referral performance</h2>
+      <p>See who is bringing people in and follow each invite through approval.</p>
+    </div>
+    <span class="referral-preview-badge"><span aria-hidden="true"></span> UI preview · sample data</span>
+  </div>
+
+  <div class="referral-stats" aria-label="Referral summary">
+    <article class="referral-stat tone-purple">
+      <span class="referral-stat-icon" aria-hidden="true">↗</span>
+      <span class="referral-stat-label">Invites sent</span>
+      <strong>{{ summary().sent }}</strong>
+      <small>Across all referrers</small>
+    </article>
+    <article class="referral-stat tone-blue">
+      <span class="referral-stat-icon" aria-hidden="true">◎</span>
+      <span class="referral-stat-label">Joined</span>
+      <strong>{{ summary().joined }}</strong>
+      <small>Accepted an invitation</small>
+    </article>
+    <article class="referral-stat tone-teal">
+      <span class="referral-stat-icon" aria-hidden="true">↓</span>
+      <span class="referral-stat-label">App installed</span>
+      <strong>{{ summary().installed }}</strong>
+      <small>Reached the install step</small>
+    </article>
+    <article class="referral-stat tone-orange">
+      <span class="referral-stat-icon" aria-hidden="true">✓</span>
+      <span class="referral-stat-label">Approved</span>
+      <strong>{{ summary().approved }}</strong>
+      <small>Completed verification</small>
+    </article>
+  </div>
+
+  <div class="referral-charts">
+    <article class="panel referral-chart-panel">
+      <div class="referral-panel-heading">
+        <div>
+          <h3>Top referrers</h3>
+          <p>Invites shared by each person</p>
+        </div>
+        <span class="referral-chart-caption">People referred</span>
+      </div>
+      <div class="referral-bars">
+        @for (agent of topReferrers(); track agent.id; let index = $index) {
+          <button class="referral-bar-item" type="button" (click)="selectUser(agent.id)"
+            [attr.aria-label]="'Show referrals from ' + agent.name + ': ' + agent.sent + ' invites'">
+            <span class="referral-bar-profile">
+              <span class="referral-bar-avatar" [style.background]="agent.color">{{ agent.name.slice(0, 1) }}</span>
+              <span class="referral-bar-name">{{ agent.name }}</span>
+            </span>
+            <strong>{{ agent.sent }}</strong>
+            <span class="referral-bar-rail">
+              <span class="referral-bar-fill" [style.height.%]="agent.sent / (topReferrers()[0]?.sent || 1) * 100"
+                [style.background]="agent.color"></span>
+            </span>
+            <span class="referral-bar-rank" [attr.aria-label]="'Rank ' + (index + 1)">{{ index + 1 }}</span>
+          </button>
+        }
+      </div>
+    </article>
+
+    <article class="panel referral-chart-panel referral-funnel">
+      <div class="referral-panel-heading">
+        <div>
+          <h3>Referral journey</h3>
+          <p>Progress from invite to verified user</p>
+        </div>
+        <span class="referral-chart-caption">Sample funnel</span>
+      </div>
+      <div class="referral-stage-list">
+        @for (stage of stages(); track stage.label) {
+          <div class="referral-stage">
+            <div class="referral-stage-copy">
+              <span><i [style.background]="stage.color"></i>{{ stage.label }}</span>
+              <strong>{{ stage.count }} <small>{{ stage.percentage }}%</small></strong>
+            </div>
+            <div class="referral-stage-track">
+              <span [style.width.%]="stage.percentage" [style.background]="stage.color"></span>
+            </div>
+          </div>
+        }
+      </div>
+      <p class="referral-funnel-note">Approval includes people who joined and installed the app.</p>
+    </article>
+  </div>
+
+  <div class="referral-detail-grid">
+    <article class="panel referral-leaderboard">
+      <div class="referral-panel-heading">
+        <div>
+          <h3>Referrer leaderboard</h3>
+          <p>Select a person to see everyone they invited.</p>
+        </div>
+        <span class="referral-count-pill">{{ agents().length }} people</span>
+      </div>
+      <div class="referral-table-wrap">
+        <table class="referral-table">
+          <thead>
+            <tr><th>#</th><th>Referrer</th><th>Phone</th><th>Sent</th><th>Joined</th><th>Approved</th></tr>
+          </thead>
+          <tbody>
+            @for (agent of agents(); track agent.id; let index = $index) {
+              <tr class="referral-agent-row" [class.selected-referrer]="selectedUserId() === agent.id"
+                [attr.aria-selected]="selectedUserId() === agent.id"
+                [attr.aria-label]="agent.name + ', ' + agent.sent + ' referrals'"
+                tabindex="0" (click)="selectUser(agent.id)" (keydown)="onAgentRowKeydown($event, agent.id)">
+                <td><span class="referral-rank" [class.rank-first]="index === 0">{{ index + 1 }}</span></td>
+                <td>
+                  <span class="referral-person">
+                    <span class="referral-avatar" [style.background]="agent.color">{{ agent.name.slice(0, 1) }}</span>
+                    <span>{{ agent.name }}</span>
+                  </span>
+                </td>
+                <td><a class="referral-phone" [href]="'tel:' + agent.phone"
+                  (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">{{ agent.phone }}</a></td>
+                <td><strong>{{ agent.sent }}</strong></td>
+                <td>{{ agent.joined }}</td>
+                <td><span class="referral-approved-count">{{ agent.approved }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="panel referral-activity">
+      @if (selectedAgent(); as agent) {
+        <div class="referral-panel-heading referral-activity-heading">
+          <div>
+            <span class="referral-eyebrow">Referral activity</span>
+            <h3>{{ agent.name }}</h3>
+          </div>
+          <span class="referral-count-pill">{{ agent.sent }} sent</span>
+        </div>
+        <div class="referral-filters">
+          <label class="referral-search">
+            <span aria-hidden="true">⌕</span>
+            <input type="search" aria-label="Search referred users" placeholder="Search name or phone"
+              [value]="search()" (input)="searchContacts($event)" />
+          </label>
+          <label class="referral-status-filter">
+            <span class="visually-hidden">Filter by referral status</span>
+            <select aria-label="Filter referrals by status" [value]="statusFilter()"
+              (change)="filterStatus($event)">
+              <option value="all">All statuses</option>
+              @for (status of statusOptions; track status) {
+                <option [value]="status">{{ statusLabel(status) }}</option>
+              }
+            </select>
+          </label>
+        </div>
+        <div class="referral-table-wrap">
+          <table class="referral-table referral-contact-table">
+            <thead>
+              <tr><th>Invited person</th><th>Phone</th><th>Joined</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              @for (contact of filteredContacts(); track contact.id) {
+                <tr>
+                  <td><strong>{{ contact.name }}</strong></td>
+                  <td><a class="referral-phone" [href]="'tel:' + contact.phone">{{ contact.phone }}</a></td>
+                  <td>{{ contact.joinedAt }}</td>
+                  <td><span [class]="'referral-status status-' + contact.status">
+                    {{ statusLabel(contact.status) }}
+                  </span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty-cell">No referrals match these filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </article>
+  </div>
+</section>

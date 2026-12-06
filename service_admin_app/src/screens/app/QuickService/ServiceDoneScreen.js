@@ -9,8 +9,7 @@ import { FlowScreen } from '../../../components/FlowScreen';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
-
-const { DEMO_MODE_ENABLED } = require('../../../../../shared/api-config');
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 
 const ACTION_ROUTES = {
   repair_center: 'RepairCenter',

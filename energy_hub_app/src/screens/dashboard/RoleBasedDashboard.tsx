@@ -17,7 +17,7 @@ interface RoleBasedDashboardProps {
 
 export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigation }) => {
   const { user, login, previewRole } = useAuth();
-  const { avatarUri, colors } = useUserPreferences();
+  const { avatarUri, appearance, colors, setAppearance } = useUserPreferences();
   const [dashboard, setDashboard] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -234,6 +234,33 @@ export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigati
                   </View>
                 ) : null}
               </TouchableOpacity>
+              <View style={styles.themeModeGroup} accessibilityLabel="Theme">
+                {([
+                  { mode: 'light', icon: 'sunny-outline', label: 'Light theme' },
+                  { mode: 'dark', icon: 'moon-outline', label: 'Dark theme' },
+                ] as const).map(({ mode, icon, label }) => {
+                  const selected = appearance === mode;
+                  return (
+                    <TouchableOpacity
+                      key={mode}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      accessibilityState={{ selected }}
+                      onPress={() => { void setAppearance(mode); }}
+                      style={[
+                        styles.themeModeButton,
+                        selected && styles.themeModeButtonSelected,
+                      ]}
+                    >
+                      <Ionicons
+                        name={icon}
+                        size={16}
+                        color={selected ? colors.primary : theme.colors.white}
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
               <ProfileAvatarButton
                 uri={avatarUri}
                 initial={partnerName.charAt(0).toUpperCase()}
@@ -431,6 +458,9 @@ const build_styles = () => StyleSheet.create({
   previewText: { color: theme.colors.warningDark, fontSize: 11, lineHeight: 16, marginTop: 3 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   notificationButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  themeModeGroup: { flexDirection: 'row', alignItems: 'center', padding: 2, borderRadius: 13, borderWidth: 1, borderColor: 'rgba(255,255,255,0.42)', backgroundColor: 'rgba(255,255,255,0.12)' },
+  themeModeButton: { width: 29, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  themeModeButtonSelected: { backgroundColor: '#FFFFFF' },
   notificationBadge: {
     position: 'absolute',
     right: 0,

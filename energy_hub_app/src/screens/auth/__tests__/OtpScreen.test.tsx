@@ -18,7 +18,7 @@ jest.mock('../../../services/api', () => ({
   },
 }));
 
-jest.mock('../../../../../shared/api-config', () => ({ DEMO_MODE_ENABLED: false }));
+jest.mock('../../../config/demoBuild', () => ({ DEMO_MODE_ENABLED: false }));
 
 describe('OtpScreen', () => {
   it('shows and fills a server-provided development OTP without demo-build mode', () => {

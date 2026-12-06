@@ -5,7 +5,7 @@
   background: linear-gradient(145deg, rgba(var(--theme-1-rgb), .06), var(--surface) 72%);
   box-shadow: var(--shadow);
 }
-.hero-copy { max-width: 720px; }
+.hero-copy { width: 100%; max-width: none; box-sizing: border-box; padding-right: 44px; }
 .hero-kicker,.hero-highlights { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hero-kicker { color: var(--theme-1); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
 .hero-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--theme-1); box-shadow: 0 0 0 4px rgba(var(--theme-1-rgb), .12); }
@@ -23,9 +23,9 @@
 .registration-stats .stat-card[data-tone='online'] { --tone: #16a34a; background: linear-gradient(145deg, rgba(22, 163, 74, .08), var(--surface) 72%); }
 .registration-stats .stat-num { font-size: 13px; }
 .registration-stats .stat-lbl { margin-top: 2px; color: var(--t); font-size: 10px; font-weight: 650; }
-.stat-icon { display: grid; width: 24px; height: 24px; place-items: center; overflow: hidden; border-radius: 7px; background: rgba(var(--theme-1-rgb), .12); color: var(--theme-1); }
+.stat-icon { display: grid; width: 30px; height: 30px; place-items: center; overflow: hidden; border-radius: 9px; background: rgba(var(--theme-1-rgb), .12); color: var(--theme-1); }
 .directory-app-icon { display: inline-block; width: 15px; height: 15px; flex: 0 0 auto; }
-.stat-icon svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.registration-stats .stat-icon .directory-app-icon { width: 18px; height: 18px; }
 .registration-stats [data-tone='service'] .stat-icon { background: rgba(var(--theme-2-rgb), .14); }
 .registration-stats [data-tone='online'] .stat-icon { background: rgba(22, 163, 74, .12); color: #15803d; }
 .stat-context { color: var(--t-2); font-size: 10px; font-weight: 500; }
@@ -50,7 +50,7 @@
 
 .registration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: stretch; gap: 10px; }
 
-.partner-overview { display: grid; gap: 8px; margin: 0 0 10px; }
+.partner-overview { display: grid; width: 100%; gap: 8px; margin: 0 0 10px; }
 .partner-overview-heading { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
 .partner-overview-heading h2 { margin: 2px 0 0; color: var(--t); font-size: 12px; }
 .partner-overview-heading strong { color: var(--theme-1); font-size: 10px; }
@@ -61,7 +61,8 @@
 .partner-role-card strong { display: block; overflow: hidden; color: var(--t); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .partner-role-card p { overflow: hidden; margin: 4px 0 0; color: var(--t-3); font-size: 8px; line-height: 1.35; }
 .partner-role-card b { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--theme-1); font-size: 11px; }
-.partner-role-icon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 10px; background: rgba(var(--theme-1-rgb), .11); color: var(--theme-1); font-size: 13px; font-weight: 850; }
+.partner-role-icon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 10px; background: rgba(var(--theme-1-rgb), .11); color: var(--theme-1); }
+.partner-role-icon .menu-icon { width: 20px; height: 20px; }
 .partner-role-icon[data-role='repairing'] { background: rgba(217,119,6,.11); color: #b45309; }
 .partner-role-icon[data-role='panelmaker'] { background: rgba(139,92,46,.11); color: #92613a; }
 .partner-role-icon[data-role='supplier'] { background: rgba(22,163,74,.11); color: #15803d; }
@@ -105,9 +106,10 @@
 @media (max-width: 1000px) {
   .partner-role-grid, .partner-flow-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 760px) { .directory-hero { padding: 18px; } .directory-toolbar { align-items: stretch; flex-direction: column; } .search-box { width: 100%; } }
+@media (max-width: 760px) { .directory-hero { padding: 18px; } .hero-copy { padding-right: 0; } .directory-toolbar { align-items: stretch; flex-direction: column; } .search-box { width: 100%; } }
 @media (max-width: 540px) {
   .directory-hero { padding: 16px; }
+  .hero-copy { padding-right: 0; }
   .hero-copy h1 { font-size: 16px; }
   .refresh-button { position: static; margin-top: 14px; }
   .registration-stats { gap: 8px; }

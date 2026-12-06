@@ -11,6 +11,7 @@ const DocumentModel = require('../../models/energy_provider/DocumentModel');
 const AuthService = require('./authService');
 const { DeliveryVerificationModel, AuditLogModel } = require('../../models/energy_provider/MarketplaceModels');
 const { normalizeIndianMobile } = require('../../utils/energy_provider/phone');
+const { normalizeDateOfBirth } = require('../../utils/energy_provider/dateOfBirth');
 const { ApiError, isValidEmail, isValidIfsc, isValidMobile } = require('../../utils/energy_provider/apiError');
 const {
   REQUIRED_DOCUMENTS,
@@ -137,9 +138,16 @@ const RegistrationService = {
 
     const emergencyContact = normalizeIndianMobile(details.emergencyContact || details.emergencyContactPhone);
     const emergencyContactName = String(details.emergencyContactName || '').trim();
+    const fullName = String(details.fullName || '').trim();
+    const dateOfBirth = normalizeDateOfBirth(details.dateOfBirth);
+    const address = String(details.address || '').trim();
     if (!details.fullName || !details.dateOfBirth || !details.address || !emergencyContactName) {
       throw ApiError.badRequest('Full name, date of birth, address and emergency contact name are required');
     }
+    if (fullName.length < 2) throw ApiError.badRequest('Enter a valid full name');
+    if (!dateOfBirth) throw ApiError.badRequest('Enter a valid date of birth in DD/MM/YYYY or YYYY-MM-DD format');
+    if (address.length < 5) throw ApiError.badRequest('Enter a complete current address');
+    if (emergencyContactName.length < 2) throw ApiError.badRequest('Enter a valid emergency contact name');
     if (!emergencyContact) {
       throw ApiError.badRequest('Enter a valid 10-digit Indian emergency contact mobile number');
     }
@@ -148,9 +156,9 @@ const RegistrationService = {
       ? validateProfilePhoto(details.profilePhotoBase64)
       : null;
     const personalDetails = {
-      fullName: String(details.fullName).trim(),
-      dateOfBirth: String(details.dateOfBirth).trim(),
-      address: String(details.address).trim(),
+      fullName,
+      dateOfBirth,
+      address,
       emergencyContactName,
       emergencyContact,
     };
@@ -238,6 +246,9 @@ const RegistrationService = {
 
     if (!details.accountNumber || !details.ifscCode) {
       throw ApiError.badRequest('Account number and IFSC code are required');
+    }
+    if (!/^\d{9,18}$/.test(String(details.accountNumber).trim())) {
+      throw ApiError.badRequest('Account number must contain 9 to 18 digits');
     }
     if (!isValidIfsc(details.ifscCode)) {
       throw ApiError.badRequest('Please enter a valid IFSC code');
@@ -625,9 +636,21 @@ const RegistrationService = {
     if (!updates || typeof updates !== 'object' || Array.isArray(updates)) throw ApiError.badRequest('Profile updates are required');
     if (Object.keys(updates).some((key) => !editableKeys.includes(key))) throw ApiError.badRequest('Mobile, role and protected fields cannot be changed here');
     const dbUpdates = {};
-    if (updates.fullName !== undefined) dbUpdates.full_name = String(updates.fullName).trim();
-    if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = String(updates.dateOfBirth).trim();
-    if (updates.address !== undefined) dbUpdates.address = String(updates.address).trim();
+    if (updates.fullName !== undefined) {
+      const fullName = String(updates.fullName).trim();
+      if (fullName.length < 2) throw ApiError.badRequest('Enter a valid full name');
+      dbUpdates.full_name = fullName;
+    }
+    if (updates.dateOfBirth !== undefined) {
+      const dateOfBirth = normalizeDateOfBirth(updates.dateOfBirth);
+      if (!dateOfBirth) throw ApiError.badRequest('Enter a valid date of birth in DD/MM/YYYY or YYYY-MM-DD format');
+      dbUpdates.date_of_birth = dateOfBirth;
+    }
+    if (updates.address !== undefined) {
+      const address = String(updates.address).trim();
+      if (address.length < 5) throw ApiError.badRequest('Enter a complete address');
+      dbUpdates.address = address;
+    }
     if (updates.emergencyContact !== undefined) {
       dbUpdates.emergency_contact_phone = normalizeIndianMobile(updates.emergencyContact);
       if (!dbUpdates.emergency_contact_phone) {

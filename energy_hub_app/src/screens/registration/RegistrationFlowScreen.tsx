@@ -18,7 +18,7 @@ import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
 import { AppTextInput } from '../../components/AppTextInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
-import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
+import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { SelectionCard } from '../../components/SelectionCard';
 import { StepProgress } from '../../components/StepProgress';
 import { theme } from '../../components/theme';
@@ -28,6 +28,7 @@ import { apiService } from '../../services/api';
 import { readFileAsBase64 } from '../../services/fileStorage';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { PersonalDetails, ProfessionalDetails, UserRole } from '../../types';
+import { normalizeDateOfBirth, normalizeDateOfBirthInput } from '../../utils/dateOfBirth';
 
 type SectionId = 'personal' | 'professional' | 'documents' | 'serviceArea' | 'review';
 type DocumentStatus = 'pending' | 'uploading' | 'uploaded' | 'rejected';
@@ -279,6 +280,23 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       setError('Complete all required personal details to continue.');
       return false;
     }
+    if (personal.fullName.trim().length < 2) {
+      setError('Enter a valid full name.');
+      return false;
+    }
+    if (personal.address.trim().length < 5) {
+      setError('Enter a complete current address.');
+      return false;
+    }
+    const dateOfBirth = normalizeDateOfBirth(personal.dateOfBirth);
+    if (!dateOfBirth) {
+      setError('Enter a valid date of birth in DD/MM/YYYY format.');
+      return false;
+    }
+    if (personal.emergencyContactName.trim().length < 2) {
+      setError('Enter a valid emergency contact name.');
+      return false;
+    }
     const emergencyContact = normalizeIndianMobileInput(personal.emergencyContact);
     if (!isValidIndianMobile(emergencyContact)) {
       setError('Enter a valid 10-digit Indian emergency contact mobile number.');
@@ -292,13 +310,13 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
     }
     await apiService.savePersonalDetails(registrationId, {
       fullName: personal.fullName,
-      dateOfBirth: personal.dateOfBirth,
+      dateOfBirth,
       address: personal.address,
       emergencyContactName: personal.emergencyContactName,
       emergencyContact,
       ...(encodedPhoto ? { profilePhotoBase64: `data:${mimeType};base64,${encodedPhoto}` } : {}),
     });
-    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: { ...personal, emergencyContact } });
+    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: { ...personal, dateOfBirth, emergencyContact } });
     return true;
   };
 
@@ -370,6 +388,14 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
     if (!partnerType || !bankDetails.accountNumber.trim() || !bankDetails.ifscCode.trim()
       || !bankDetails.accountHolderName.trim()) {
       setError('Complete all bank and payout details to continue.');
+      return false;
+    }
+    if (!/^\d{9,18}$/.test(bankDetails.accountNumber.trim())) {
+      setError('Enter a valid bank account number with 9 to 18 digits.');
+      return false;
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bankDetails.ifscCode.trim())) {
+      setError('Enter a valid 11-character IFSC code.');
       return false;
     }
     if (documents.some((document) => document.required && document.status !== 'uploaded')) {
@@ -501,19 +527,15 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
             <Text style={[styles.photoLabel, { color: colors.primary }]}>{personal.profilePhoto ? 'Change profile photo' : 'Add profile photo'}</Text>
           </TouchableOpacity>
           <AppTextInput label="Full Name" value={personal.fullName} onChangeText={(value) => setPersonal({ ...personal, fullName: value })} />
-          <AppTextInput label="Date of Birth" value={personal.dateOfBirth} onChangeText={(value) => setPersonal({ ...personal, dateOfBirth: value })} placeholder="DD/MM/YYYY" />
+          <AppTextInput label="Date of Birth" value={personal.dateOfBirth} onChangeText={(value) => setPersonal({ ...personal, dateOfBirth: normalizeDateOfBirthInput(value) })} placeholder="DD/MM/YYYY" maxLength={10} />
           <AppTextInput label="Current Address" value={personal.address} onChangeText={(value) => setPersonal({ ...personal, address: value })} multiline />
           <Text style={styles.fieldLabel}>Emergency contact</Text>
           <AppTextInput label="Emergency Contact Name" value={personal.emergencyContactName || ''} onChangeText={(value) => setPersonal({ ...personal, emergencyContactName: value })} />
-          <AppTextInput
+          <PhoneNumberInput
             label="Emergency Contact Phone"
             value={personal.emergencyContact}
             onChangeText={(value) => setPersonal({ ...personal, emergencyContact: normalizeIndianMobileInput(value) })}
-            keyboardType="phone-pad"
-            maxLength={16}
-            styleOverride={{ paddingLeft: 40 }}
           />
-          <Text style={styles.helper}>+91 India</Text>
           <View style={styles.infoBox}>
             <Text style={styles.infoIcon}>💡</Text>
             <Text style={styles.infoText}>Keep your details accurate. They will be verified during onboarding.</Text>

@@ -181,6 +181,9 @@ export interface PlatformRegistrationDetails {
   account: {
     avatarUrl: string | null;
     secondaryPhone: string | null;
+    dateOfBirth?: string | null;
+    emergencyContactName?: string | null;
+    emergencyContact?: string | null;
     emailVerified: boolean | null;
     phoneVerified: boolean | null;
     lastLoginAt: string | null;

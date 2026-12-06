@@ -11,7 +11,7 @@ import { AppButton } from '../../components/AppButton';
 import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
-import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 
 interface LoginScreenProps {
   navigation: any;
