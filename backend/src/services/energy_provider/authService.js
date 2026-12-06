@@ -16,6 +16,25 @@ const { ApiError, isValidMobile } = require('../../utils/energy_provider/apiErro
 const { isDemoOtpAllowed } = require('../../utils/demo-otp');
 const { db } = require('../../db/energy_provider/index');
 
+const otpRequestLocks = new Map();
+
+async function withOtpRequestLock(mobile, action) {
+  const previous = otpRequestLocks.get(mobile);
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  otpRequestLocks.set(mobile, current);
+  if (previous) await previous;
+
+  try {
+    return await action();
+  } finally {
+    release();
+    if (otpRequestLocks.get(mobile) === current) otpRequestLocks.delete(mobile);
+  }
+}
+
 const resolveRoleAccount = async (roleUser) => {
   if (!roleUser) return null;
   if (roleUser.status === 'approved') return roleUser;
@@ -65,40 +84,42 @@ const AuthService = {
       throw ApiError.badRequest('Invalid OTP purpose');
     }
 
-    const existing = await OtpModel.findLatestForMobile(mobile);
-    if (
-      existing &&
-      !existing.consumed_at &&
-      Date.now() - new Date(existing.created_at).getTime() < config.OTP_RESEND_COOLDOWN_MS
-    ) {
-      const waitSeconds = Math.ceil(
-        (config.OTP_RESEND_COOLDOWN_MS - (Date.now() - new Date(existing.created_at).getTime())) / 1000
-      );
-      throw ApiError.badRequest(`Please wait ${waitSeconds}s before requesting a new OTP`);
-    }
+    return withOtpRequestLock(mobile, async () => {
+      const existing = await OtpModel.findLatestForMobile(mobile);
+      if (
+        existing &&
+        !existing.consumed_at &&
+        Date.now() - new Date(existing.created_at).getTime() < config.OTP_RESEND_COOLDOWN_MS
+      ) {
+        const waitSeconds = Math.ceil(
+          (config.OTP_RESEND_COOLDOWN_MS - (Date.now() - new Date(existing.created_at).getTime())) / 1000
+        );
+        throw ApiError.badRequest(`Please wait ${waitSeconds}s before requesting a new OTP`);
+      }
 
-    const otp = generateOtp();
-    const demoOtpAllowed = isDemoOtpAllowed({
-      enabled: config.DEMO_MODE_ENABLED,
-      allowlist: config.DEMO_OTP_ALLOWLIST,
-      identifier: mobile,
-      purpose,
-    });
-    if (!demoOtpAllowed) await deliverOtp(mobile, otp);
-    const record = await OtpModel.create(mobile, {
-      otp,
-      ttlMs: config.OTP_TTL_MS,
-      purpose,
-      email: email || '',
-    });
+      const otp = generateOtp();
+      const demoOtpAllowed = isDemoOtpAllowed({
+        enabled: config.DEMO_MODE_ENABLED,
+        allowlist: config.DEMO_OTP_ALLOWLIST,
+        identifier: mobile,
+        purpose,
+      });
+      if (!demoOtpAllowed) await deliverOtp(mobile, otp);
+      const record = await OtpModel.create(mobile, {
+        otp,
+        ttlMs: config.OTP_TTL_MS,
+        purpose,
+        email: email || '',
+      });
 
-    return {
-      mobile,
-      purpose,
-      otpSent: true,
-      expiresAt: record.expires_at,
-      devOtp: config.NODE_ENV === 'production' && !demoOtpAllowed ? undefined : otp,
-    };
+      return {
+        mobile,
+        purpose,
+        otpSent: true,
+        expiresAt: record.expires_at,
+        devOtp: config.NODE_ENV === 'production' && !demoOtpAllowed ? undefined : otp,
+      };
+    });
   },
 
   /**

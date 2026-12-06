@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
@@ -21,6 +21,7 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
+  offerState?: 'offered' | 'waiting';
   checkedInAt?: string;
   siteArea?: string;
   siteAddress?: string;
@@ -54,8 +55,8 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   const [disputeWorking, setDisputeWorking] = useState(false);
   const [disputeMessage, setDisputeMessage] = useState('');
 
-  const loadJob = async () => {
-    setLoading(true);
+  const loadJob = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const response = await apiService.getJob(jobId);
@@ -63,9 +64,9 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
     } catch (loadError: any) {
       setError(loadError.response?.data?.message || 'Could not load this job.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [jobId]);
 
   const navigateToSite = async () => {
     const address = [job?.siteAddress, job?.siteArea].filter(Boolean).join(', ');
@@ -81,8 +82,14 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   };
 
   useEffect(() => {
-    loadJob();
-  }, [jobId]);
+    void loadJob();
+  }, [loadJob]);
+
+  useEffect(() => {
+    if (job?.status !== 'open' || job.jobType !== 'service' || job.offerState !== 'waiting') return undefined;
+    const timer = setInterval(() => { void loadJob(true); }, 10000);
+    return () => clearInterval(timer);
+  }, [job?.status, job?.jobType, job?.offerState, loadJob]);
 
   const accept = async () => {
     setWorking(true);
@@ -139,6 +146,7 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   }
 
   const isOpen = job.status === 'open';
+  const waitingForOffer = isOpen && job.jobType === 'service' && job.offerState !== 'offered';
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -185,7 +193,7 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.actions}>
-          <AppButton title="Navigate" onPress={navigateToSite} variant="outline" style={styles.actionButton} />
+          {!waitingForOffer ? <AppButton title="Navigate" onPress={navigateToSite} variant="outline" style={styles.actionButton} /> : null}
           {!isOpen ? <AppButton title="Messages" onPress={openMessages} variant="outline" style={styles.actionButton} /> : null}
         </View>
         {!isOpen ? (
@@ -203,7 +211,14 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
         {!isOpen && job.jobType === 'service' ? (
           <JobSchedulePanel jobId={jobId} enabled />
         ) : null}
-        {isOpen ? (
+        {waitingForOffer ? (
+          <View style={styles.waitingCard}>
+            <Text style={styles.waitingTitle}>Waiting for your turn</Text>
+            <Text style={styles.waitingCopy}>
+              This request is currently offered to another nearby partner. If they do not accept in time, it will be offered to you.
+            </Text>
+          </View>
+        ) : isOpen ? (
           <AppButton title="Accept request" onPress={accept} loading={working} style={styles.primaryAction} />
         ) : (
           <FieldWorkflowScreen
@@ -302,6 +317,9 @@ const build_styles = () => StyleSheet.create({
   privacyCard: { backgroundColor: theme.colors.surfaceVariant, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.borderRadius.md, padding: theme.spacing.md, marginVertical: theme.spacing.sm },
   privacyText: { color: theme.colors.secondaryText, fontSize: 11, lineHeight: 16 },
   primaryAction: { marginTop: theme.spacing.sm },
+  waitingCard: { backgroundColor: theme.colors.infoLight, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.borderRadius.md, padding: theme.spacing.md, marginTop: theme.spacing.sm },
+  waitingTitle: { color: theme.colors.infoDark, fontSize: 14, fontWeight: '800' },
+  waitingCopy: { color: theme.colors.infoDark, fontSize: 12, lineHeight: 18, marginTop: 4 },
   disputeAction: { marginTop: theme.spacing.sm },
   disputeSuccess: { color: theme.colors.success, fontSize: 12, fontWeight: '700', marginTop: theme.spacing.sm },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.48)' },

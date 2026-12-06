@@ -243,6 +243,11 @@ export class ApiService {
     return response.data;
   }
 
+  async updatePartnerMatchingLocation(location: { latitude: number; longitude: number; accuracyM?: number }) {
+    const response = await this.client.put('/partner/location', location);
+    return response.data;
+  }
+
   // ---- job marketplace ---------------------------------------------------
 
   async listOpenJobs() {

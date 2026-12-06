@@ -7,6 +7,7 @@ const OtpModel = require('../../models/energy_provider/OtpModel');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const JobModel = require('../../models/energy_provider/JobModel');
 const JobService = require('../../services/energy_provider/jobService');
+const config = require('../../config/energy_provider/env');
 
 
 module.exports = async function registrationCases() {
@@ -129,12 +130,12 @@ module.exports = async function registrationCases() {
   const expertisePartner = await UserModel.findById(expertiseVerified.user.id);
   const matchedJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-01', jobType: 'service', targetRole: 'service_partner', title: 'Siemens SINAMICS repair', category: 'VFD / Drives', equipment: 'Siemens SINAMICS', brand: 'Siemens', siteArea: 'Jaipur', description: 'Matched skill test' });
   const unmatchedJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-02', jobType: 'service', targetRole: 'service_partner', title: 'PLC fault check', category: 'PLC / SCADA', equipment: 'PLC', brand: 'Omron', siteArea: 'Jaipur', description: 'Unmatched skill test' });
-  const matchedJobs = await JobService.listOpenJobs(expertisePartner);
+  const matchedJobs = await JobService.listEligibleOpenJobs(expertisePartner);
   const roleJobCountBeforeWrongSkill = matchedJobs.length;
 
   check('approved expertise returns its selected-brand job', matchedJobs.some((item) => item.referenceId === matchedJob.reference_id));
   const wrongSkillJob = await JobModel.create({ referenceId: 'EXPERTISE-MATCH-03', jobType: 'service', targetRole: 'service_partner', title: 'Delta drive inspection', category: 'VFD / Drives', equipment: 'Delta VFD', brand: 'Delta', siteArea: 'Jaipur', equipmentModel: 'test model', description: 'Unselected brand skills test', issueTags: ['Delta drive inspection'] });
-  const afterWrongSkillJob = await JobService.listOpenJobs(expertisePartner);
+  const afterWrongSkillJob = await JobService.listEligibleOpenJobs(expertisePartner);
   check('approved expertise omits unselected skills within the same category', afterWrongSkillJob.length === roleJobCountBeforeWrongSkill && !afterWrongSkillJob.some((item) => item.referenceId === wrongSkillJob.reference_id));
   await JobModel.updateById(matchedJob.id, { status: 'cancelled' });
   await JobModel.updateById(unmatchedJob.id, { status: 'cancelled' });
@@ -147,4 +148,50 @@ module.exports = async function registrationCases() {
     () => AuthService.verifyOtp({ mobile: anotherMobile, otp: anotherOtp.devOtp, purpose: 'registration' }),
     400
   );
+
+  const concurrentMobile = '9000000025';
+  const concurrentRequests = await Promise.allSettled([
+    AuthService.requestOtp({ mobile: concurrentMobile, purpose: 'login' }),
+    AuthService.requestOtp({ mobile: concurrentMobile, purpose: 'login' }),
+  ]);
+  const successfulRequests = concurrentRequests.filter((result) => result.status === 'fulfilled');
+  const rejectedRequests = concurrentRequests.filter((result) => result.status === 'rejected');
+  const latestOtp = await OtpModel.findLatestForMobile(concurrentMobile);
+  check(
+    'simultaneous OTP requests issue one code and enforce the resend cooldown',
+    successfulRequests.length === 1 &&
+      rejectedRequests.length === 1 &&
+      rejectedRequests[0].reason.status === 400 &&
+      latestOtp.code === successfulRequests[0].value.devOtp
+  );
+
+  let invalidAttempts = 0;
+  for (let attempt = 0; attempt < config.OTP_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      await AuthService.verifyOtp({ mobile: concurrentMobile, otp: '000000', purpose: 'login' });
+    } catch (error) {
+      if (error.status === 400) invalidAttempts += 1;
+    }
+  }
+  let attemptLimitApplied = false;
+  try {
+    await AuthService.verifyOtp({ mobile: concurrentMobile, otp: '000000', purpose: 'login' });
+  } catch (error) {
+    attemptLimitApplied = error.message.includes('Too many incorrect attempts');
+  }
+  check('wrong OTP attempts remain capped without locking out a newly issued code', invalidAttempts === config.OTP_MAX_ATTEMPTS && attemptLimitApplied);
+
+  const originalCooldown = config.OTP_RESEND_COOLDOWN_MS;
+  config.OTP_RESEND_COOLDOWN_MS = 0;
+  try {
+    const refreshedOtp = await AuthService.requestOtp({ mobile: concurrentMobile, purpose: 'login' });
+    const refreshedLogin = await AuthService.verifyOtp({
+      mobile: concurrentMobile,
+      otp: refreshedOtp.devOtp,
+      purpose: 'login',
+    });
+    check('a newly requested OTP verifies successfully after an earlier code is replaced', Boolean(refreshedLogin.token));
+  } finally {
+    config.OTP_RESEND_COOLDOWN_MS = originalCooldown;
+  }
 };

@@ -4,6 +4,7 @@
 
 const { check, expectError, makeUser, makeJob } = require('./smoke.harness');
 
+const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
 const JobService = require('../../services/energy_provider/jobService');
 const SupplierService = require('../../services/energy_provider/supplierService');
@@ -68,6 +69,7 @@ module.exports = async function supplierCases({ partnerA, partnerB }) {
   check('low stock is flagged', inventory[0].lowStock === true);
 
   console.log('\nDecline flow');
+  await UserModel.setOnline(partnerA.id, false);
   const declineJob = await makeJob({
     referenceId: 'EC-IND-0005',
     targetRole: 'service_partner',

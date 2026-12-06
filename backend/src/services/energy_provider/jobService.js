@@ -12,25 +12,42 @@ const WorkflowService = require('./workflowService');
 const { createServiceOfferDispatch } = require('./serviceOfferDispatch');
 
 const serviceOfferDispatch = createServiceOfferDispatch({
+  database: require('../../db/energy_provider/index').db,
   jobModel: require('../../models/energy_provider/JobModel'),
   userModel: require('../../models/energy_provider/UserModel'),
+  responseModel: require('../../models/energy_provider/MarketplaceModels').PartnerResponseModel,
   notificationModel: require('../../models/energy_provider/MarketplaceModels').NotificationModel,
-  listOpenJobs: (user) => JobCoreService.listOpenJobs(user),
+  listEligibleJobs: (user) => JobCoreService.listEligibleOpenJobs(user),
 });
 
 const JobService = {
   // ---- reads -----------------------------------------------------------
   listOpenJobs: (...args) => JobCoreService.listOpenJobs(...args),
+  listEligibleOpenJobs: (...args) => JobCoreService.listEligibleOpenJobs(...args),
   dispatchJobOffers: (...args) => serviceOfferDispatch.forJobReference(...args),
   dispatchOpenJobOffersForPartner: (...args) => serviceOfferDispatch.forAvailablePartner(...args),
+  processExpiredServiceOffers: (...args) => serviceOfferDispatch.processExpiredOffers(...args),
+  dispatchAfterPartnerUnavailable: (...args) => serviceOfferDispatch.partnerUnavailable(...args),
   getJobDetail: (...args) => JobCoreService.getJobDetail(...args),
   canSeePii: (...args) => JobCoreService.canSeePii(...args),
   listMyJobs: (...args) => JobCoreService.listMyJobs(...args),
   requestMaskedCall: (...args) => JobCoreService.requestMaskedCall(...args),
 
   // ---- acceptance ------------------------------------------------------
-  acceptJob: (...args) => JobAcceptService.acceptJob(...args),
-  declineJob: (...args) => JobAcceptService.declineJob(...args),
+  async acceptJob(...args) {
+    const result = await JobAcceptService.acceptJob(...args);
+    try {
+      await serviceOfferDispatch.partnerUnavailable(args[0].id);
+    } catch (error) {
+      console.error("Could not reassign the partner's remaining service offers after acceptance:", error.message);
+    }
+    return result;
+  },
+  async declineJob(...args) {
+    const result = await JobAcceptService.declineJob(...args);
+    await serviceOfferDispatch.forJobReference(result.referenceId);
+    return result;
+  },
 
   // ---- five step field workflow ----------------------------------------
   workflowSteps: (...args) => WorkflowService.steps(...args),

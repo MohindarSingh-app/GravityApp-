@@ -74,4 +74,27 @@ describe('OtpScreen', () => {
     ));
     expect(navigation.replace).not.toHaveBeenCalled();
   });
+
+  it('clears the exhausted OTP and shows the server attempt-limit message', async () => {
+    mockVerifyOtp.mockRejectedValue({
+      response: { data: { message: 'Too many incorrect attempts. Request a new OTP.' } },
+    });
+    const navigation = { replace: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <OtpScreen
+          route={{ params: { mobile: '9000000015', purpose: 'login', devOtp: '482910' } }}
+          navigation={navigation}
+        />
+      </UserPreferencesProvider>
+    );
+
+    fireEvent.press(screen.getByLabelText('Fill development OTP'));
+    fireEvent.press(screen.getByText('Verify & Continue'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Too many incorrect attempts. Request a new OTP.')).toBeTruthy();
+      expect(screen.getByLabelText('One-time password').props.value).toBe('');
+    });
+  });
 });

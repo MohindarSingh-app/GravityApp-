@@ -248,6 +248,16 @@ class Database {
           `ALTER TABLE ${quote(this.driver, 'notifications')} ADD COLUMN ${quote(this.driver, 'idempotency_key')} ${renderType(this.driver, tables.notifications.columns.idempotency_key)}`
         );
       }
+      const additiveColumns = {
+        users: ['current_latitude', 'current_longitude', 'location_accuracy_m', 'location_updated_at'],
+        job_partner_responses: ['offer_expires_at'],
+      }[tableName] || [];
+      for (const columnName of additiveColumns) {
+        if (await this.hasColumn(tableName, columnName)) continue;
+        await this.run(
+          `ALTER TABLE ${quote(this.driver, tableName)} ADD COLUMN ${quote(this.driver, columnName)} ${renderType(this.driver, table.columns[columnName])}`
+        );
+      }
       for (const index of table.indexes || []) {
         try {
           await this.run(renderIndex(this.driver, tableName, index));

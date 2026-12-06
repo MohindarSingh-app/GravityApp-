@@ -119,7 +119,7 @@ Tags: **FROM-GUIDE** = project guide/prototype mein dikha. **PROPOSED** = guide 
 - **Delivery:** eligible = `isDeliveryPartner && verified && !busy`; ~42s timer, timeout par auto-assign kisi aur ko; flow: arrival → pickup photo → leg 2 → drop → complete.
 - **Supplier:** catalog add/edit/delete, filter, inventory, earnings.
 - **Masked call:** numbers hidden, call platform ke through.
-- **Location:** GPS sirf active job check-in ke baad, app **foreground** mein; background tracking nahi; complete par band.
+- **Location:** Approved service partners online aur free hone par sirf app **foreground** mein matching GPS share karte hain; offline, busy, ya background hote hi updates rukte hain. Active checked-in jobs ka customer tracking alag flow hai.
 
 ### 4.3 Hard rules
 - Permission/role enforcement **backend par**; UI hide security nahi.
@@ -134,8 +134,8 @@ Partner side par application/KYC approval bhi backend routes aur status fields s
 
 ### 4.5 Job assignment logic — verified implementation snapshot
 - Customer Quick Service creation ab `service_requests` aur `energy_provider.jobs` ko ek PostgreSQL transaction mein publish karta hai; dono records `QS-YYYY-NNNNNN` reference se linked hain.
-- Energy Hub marketplace job ko target role aur approved partner expertise ke basis par filter karta hai. In-app job-offer writes database uniqueness se idempotent hain, including parallel dispatch. Matching-timeout broadcast, radius escalation, SLA timer, push delivery, ya automatic reassignment implemented/verified nahi hain.
-- Acceptance transactional hai: ek partner job claim karta hai; concurrent second acceptance reject hoti hai. Partner decline us partner ke liye job hide karta hai; job doosre eligible partners ke marketplace mein available rehti hai.
+- Energy Hub service dispatch fresh foreground GPS (`<=2 min`, accuracy `<=200m`) se Haversine distance rank karta hai; approved expertise, service-area, and travel radius checks ke baad nearest available partner ko ek persistent 20-second offer deta hai. Decline/timeout/offline par queue next partner tak advance hoti hai; expiry worker restart ke baad bhi persisted offers process karta hai. Open-job feed/detail sirf current unexpired recipient ko service job dikhate hain; acceptance transaction offer ko atomically consume karti hai.
+- Dispatch notifications in-app hain; push delivery, road-network ETA, live PostgreSQL multi-instance race/load verification, and physical-device GPS permission behavior abhi verify nahi hue. Isliye production Uber/Rapido parity claim nahi karna.
 - Acceptance, field check-in, completion, aur customer cancellation partner job se customer request status/history sync karte hain. Customer cancellation assigned partner ko notification bhi banati hai.
 - Customer cancellation fee/partner compensation policy configured nahi hai; accepted-job reassignment on partner cancellation bhi abhi defined nahi hai.
 - Completed Quick Service jobs support one 1–5-star review from the requester or a company manager, with an optional comment capped at 1000 characters. Reviews are immutable, update the partner's average, and power the Superadmin ranked list/podium; migration 043 and the mobile flow have not yet been exercised against a configured staging database/device.
@@ -325,18 +325,18 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] AMC (contracts, quote, reschedule) — `L1?`
 - [ ] Projects/installation request — `L1?`
 - [ ] Repair Center — `L1?`
-- [ ] Marketplace browse/cart/orders — `L1?` (**product checkout/payment remains mock**)
+- [ ] Marketplace browse/cart/orders — `L3` for payment path: product checkout now creates Razorpay Payment Links, reconciles signed payment/expiry webhooks, and reserves/releases stock; real credentials, webhook delivery, and device capture remain unverified. Supplier settlement is still `L0`.
 - [ ] Compliance/certificates — `L1?`
 - [ ] Support — `L1?`
 - [ ] API keys, sessions, notifications, theme, security screens — `L1?`
 - [ ] Role-based UI + backend permission enforcement — `L1?`
-- [ ] Customer payment collection / supplier payout — customer service-job Payment Links `L3` (gateway credentials/webhook reachability and live payment unverified); product checkout and supplier settlement `L0`; partner earnings payout is separately implemented.
+- [ ] Customer payment collection / supplier payout — service-job and marketplace Razorpay Payment Links `L3` (live credentials/webhook reachability and real capture unverified); supplier settlement remains `L0`; partner earnings payout is separately implemented.
 - [ ] Offline/mock fallback demo ko clearly mark/remove — `PARTIAL`
 - [ ] Real OTP delivery — `UNVERIFIED`
 - [ ] AI chat real backend/AI se — `L0` (prototype keyword-based)
 
 ### 9.2 Energy Hub app (partner) — evidence-backed levels; overall audit pending
-- [ ] Mobile OTP login/registration — `L2`: shared phone input normalizes digits, optional India `+91`/leading `0` prefixes, and validates exactly 10 digits starting `6`–`9` to match backend; real OTP delivery/device flow remains unverified.
+- [ ] Mobile OTP login/registration — `L2`: shared phone input normalizes digits, optional India `+91`/leading `0` prefixes, and validates exactly 10 digits starting `6`–`9` to match backend; concurrent OTP requests are serialized per backend process to prevent competing codes, with the five-attempt limit retained. Real OTP delivery/device flow remains unverified.
 - [ ] OTP registration post-login route handoff — `L2`: RootNavigator now consumes the intended onboarding/status destination after the authenticated screen set mounts; navigation tests pass, real backend OTP/device flow remains unverified.
 - [ ] Onboarding header back action — `L2`: uses the shared `goBackOrHome` behavior; if the flow is the root route, it opens Home rather than dispatching an unhandled `GO_BACK`.
 - [ ] Role selection — `L1?`
@@ -363,7 +363,7 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 - [ ] Express server + DB ensure on startup — `L3?`
 - [ ] Auth, company, sites, profile, jobs/field, requests, catalog, marketplace, notifications, support routes — `L2?`
 - [ ] Provider `/api/v1` APIs — `L2?`
-- [ ] Schema + migrations + rollback — `L3?`
+- [ ] Schema + migrations + rollback — `L3`: marketplace Razorpay columns/index are in migration `047_marketplace_razorpay_payments.sql`; applied to the configured local database. Fresh-system replay of migration 047 and production/staging validation remain pending.
 - [ ] Job matching logic (4.5) — `L3`: customer request is atomically published to `energy_provider.jobs`; marketplace uses target role and approved expertise; in-app offers use a database idempotency key and unique index. No timeout/SLA/radius escalation, push delivery, or auto-reassignment.
 - [ ] Job status lifecycle enforcement (4.6) — `L3`: provider lifecycle is enforced; linked customer status/history synchronizes on assignment, check-in, completion, and cancellation; PostgreSQL rollback-only integration verified.
 - [ ] Notifications (push/SMS/in-app) — persisted in-app notifications `L3`; job-offer inserts are concurrency-idempotent. Push offers and job-event SMS delivery are not configured; OTP provider setup remains deployment-specific.
@@ -396,6 +396,8 @@ Checkbox `[x]` **sirf L4 ya upar** par. Tab tak `[ ]` aur level tag.
 7. [ ] **Real-device end-to-end testing** (har role, real OTP, fresh APK).
 8. [x] **Manual partner payouts** — RazorpayX IMPS, one earning per transfer, explicit Superadmin confirmation, verified bank and dispute checks, fail instead of low-balance queueing, signed/deduplicated webhook, idempotent retry, and partner self-mark block.
 8. [ ] **Production deployment readiness** (DB, storage, providers, payment, secrets).
+9. [ ] **Marketplace checkout and OTP retry fix** — Razorpay Payment Link/webhook and concurrent OTP request race are implemented and covered by focused tests (`L3`); provider credentials/webhook delivery and real-device payment/OTP journeys remain unverified.
+10. [ ] **Supplier settlement** — product checkout captures funds to the merchant account; supplier KYC/bank verification, payout policy, and a supplier settlement provider workflow remain unimplemented (`L0`).
 
 Backend tests ignore nahi karne; audit ke baad Task 6 mein proper priority milegi.
 Naya kaam aaye to yahan add karo; poora hone par changelog mein evidence ke saath likho.
@@ -415,6 +417,8 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 
 | Date | Kya kiya | Files | Evidence / test result |
 |---|---|---|---|
+| 2026-12-05 | Replaced service-job broadcast with nearest-first persistent offers, 20-second expiry/decline/offline reassignment, offer-gated feed and atomic acceptance; added foreground-only partner matching GPS plus idempotent upgrades for existing provider databases. | `backend/src/db/energy_provider/schema.js`, provider models/services/routes/server, provider smoke fixtures/tests, `energy_hub_app/src/services/jobLocation.ts`, dashboard/API, `backend/README.md` | Provider unit tests 18/18, SQLite workflow/migration smoke 126/126, HTTP smoke 53/53; Energy Hub 49 Jest tests and typecheck pass. Physical-device GPS and PostgreSQL multi-instance concurrency remain unverified. |
+| 2026-12-05 | Added Razorpay-backed marketplace checkout with signed capture/expiry reconciliation; serialized concurrent Energy Hub OTP requests; hardened stale cart inventory, batched checkout writes, and blocked provider-paid cancellation until a refund workflow exists. | `backend/database/energy_service/migrations/047_marketplace_razorpay_payments.sql`, marketplace/payment services and tests, Service Admin marketplace screens, Energy Hub OTP screen/tests, `backend/README.md`, database schema snapshot | Migration 047 applied. Backend service tests 67/67; provider tests 17/17, workflow smoke 124/124, HTTP smoke 51/51; Service Admin 23 tests + typecheck; Energy Hub OTP screen 3 tests + typecheck. Dispatch remains area-based broadcast, not nearest-first; live Razorpay/OTP delivery, refund workflow and device flows remain unverified. |
 | 2026-12-02 | Re-ran the automated QA suites for both mobile apps, backend, and Superadmin; updated the multi-user audit to keep real-device/provider journeys and simultaneous PostgreSQL acceptance explicitly unverified. | `QA_MULTIUSER_AUDIT_2026-12-02.md`, `PROJECT_CONTEXT.md` | Backend `npm test` passed (73 Superadmin, 8 provider unit, 117 workflow smoke, 51 HTTP smoke, 43 service); provider suite rerun passed. Energy Hub 41 tests + typecheck; Service Admin 22 tests + typecheck + lint; Superadmin 76 tests + build (bundle/style budget warnings). `/api/health` returned 200. No Android device or Superadmin UI available. SQLite single-connection smoke cannot test overlapping transactions; PostgreSQL staging race test remains required. |
 | 2026-11-29 | File banayi (project guide + Zypli prototypes) | `PROJECT_CONTEXT.md` | — |
 | 2026-11-29 | v2: golden rule, status levels L0–L5 (saare items unaudited), customer approval / job assignment / lifecycle / superadmin sections (PROPOSED), prototype references, task order audit-first | `PROJECT_CONTEXT.md` | — |
@@ -444,7 +448,7 @@ Set-Location backend;           npm run test:service; $env:DB_SSL="false"; npm t
 - [ ] Customer cancellation fee / partner penalty policy?
 - [ ] Matching: radius, rating, ya capacity weight kitna?
 - [ ] Final brand naam: GravityHub / Energy Hub / Zypli?
-- [x] Customer service-payment provider: Razorpay Payment Links; partner payout provider: RazorpayX manual IMPS. Live credentials/webhook configuration are still required; product-cart checkout and supplier settlement are not implemented.
+- [x] Customer service-payment provider: Razorpay Payment Links; partner payout provider: RazorpayX manual IMPS. Marketplace product checkout now also uses Razorpay Payment Links; live credentials/webhook configuration and provider verification are still required. Supplier settlement is not implemented.
 - [ ] Launch date / store release plan?
 - [ ] Prototype UI kitna exactly copy karna hai, kitna naya?
 
