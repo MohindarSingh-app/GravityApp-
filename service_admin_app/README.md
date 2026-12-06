@@ -16,7 +16,7 @@ npm run android
 
 This is a bare React Native CLI Android app. `npm run start` starts Metro; `npm run android` builds and installs the native debug app on a connected device or emulator. No Expo Go or Expo development server is used.
 
-For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm run android:wifi`. To select one device when several are connected, set `$env:ANDROID_SERIAL` to its ADB serial before running the script. Metro and the phone must be able to reach one another; start the backend separately and ensure it listens on `0.0.0.0`. Both mobile apps use their local development API configuration and demo behavior in debug builds; release builds use the shared live HTTPS API and disable demo behavior.
+For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm run android:wifi`. To select one device when several are connected, set `$env:ANDROID_SERIAL` to its ADB serial before running the script. Metro and the phone must be able to reach one another; start the backend separately and ensure it listens on `0.0.0.0`. Debug builds use the local development API; release builds read `.env.release` and use the shared live HTTPS API without enabling demo behavior.
 
 ### Local OTP testing APK
 
@@ -30,7 +30,7 @@ npm run typecheck
 npm run lint
 ```
 
-Production OTPs are not returned by the API or stored in the app. Local testing may show a development OTP when the local backend development mailbox is enabled; see the local OTP testing instructions above. Production email OTP delivery requires SMTP, and production SMS requires a configured provider.
+The app displays a test OTP only when the API explicitly includes `devOtp` in its response; the live backend must restrict this to an allowlisted test account. Normal production OTPs are not shown or stored in the app. Production email OTP delivery requires SMTP, and production SMS requires a configured provider.
 
 Company, site, and profile onboarding fields start from the authenticated account and backend records; sample data is never prefilled by the app. The optional backend seed command stores local sample records in PostgreSQL, which the app then loads through the normal API.
 

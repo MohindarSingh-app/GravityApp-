@@ -44,7 +44,14 @@ export type RootStackParamList = {
   Otp: { mobile: string; purpose: 'login' | 'registration'; devOtp?: string };
   RoleSelect: { mobile: string; roleSelectionToken: string; roles: Array<{ userId: number; role: UserRole; status: string; registrationId?: number | null }> };
   Register: undefined;
-  PersonalInfo: { registrationId: string; mobile: string; email: string; partnerRole?: UserRole } | undefined;
+  PersonalInfo: {
+    registrationId: string;
+    mobile: string;
+    email: string;
+    partnerRole?: UserRole;
+    initialSection?: 'personal' | 'professional' | 'documents' | 'serviceArea';
+    resumeFromProfile?: boolean;
+  } | undefined;
   Status: { registrationId: string; status: ApplicationStatus; message?: string };
   Jobs: { mode?: 'open' | 'mine' | 'delivery' } | undefined;
   JobDetail: { jobId: number; job?: any };

@@ -42,6 +42,7 @@ const getProfile = asyncHandler(async (req, res) => {
     role: user.role,
     roleAccounts: availableRoles,
     status: user.status,
+    registrationStatus: applicationApi?.status || null,
     fullName: user.full_name,
     businessName: user.business_name,
     dateOfBirth: user.date_of_birth || personalDetails.dateOfBirth || null,

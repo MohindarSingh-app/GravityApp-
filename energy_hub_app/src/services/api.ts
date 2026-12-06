@@ -228,6 +228,11 @@ export class ApiService {
     return response.data;
   }
 
+  async getRegistration(registrationId: string) {
+    const response = await this.client.get(`/registration/${registrationId}`);
+    return response.data;
+  }
+
   async updatePartnerProfile(data: Record<string, unknown>) {
     const response = await this.client.put('/partner/profile', data);
     return response.data;
