@@ -22,6 +22,11 @@ const run = async () => {
   const jobColumns = await db.query('PRAGMA table_info("jobs")');
   check('existing database schema is migrated with appointment time', jobColumns.some((column) => column.name === 'scheduled_at'));
   check('existing database schema is migrated with assignment time', jobColumns.some((column) => column.name === 'assigned_at'));
+  const userColumns = await db.query('PRAGMA table_info("users")');
+  check('existing user schema is migrated with matching coordinates', userColumns.some((column) => column.name === 'current_latitude')
+    && userColumns.some((column) => column.name === 'location_updated_at'));
+  const responseColumns = await db.query('PRAGMA table_info("job_partner_responses")');
+  check('existing offer response schema is migrated with expiry', responseColumns.some((column) => column.name === 'offer_expires_at'));
 
   await registrationCases();
   const partners = await acceptanceCases();

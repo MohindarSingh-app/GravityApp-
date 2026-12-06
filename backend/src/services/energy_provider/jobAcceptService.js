@@ -34,24 +34,43 @@ const JobAcceptService = {
     if (job.target_role !== user.role) {
       throw ApiError.forbidden('This job is not published to your marketplace');
     }
-    const eligibleJobs = await JobCoreService.listOpenJobs(user);
-    if (!eligibleJobs.some((eligible) => String(eligible.id) === String(job.id))) {
-      throw ApiError.forbidden('This job does not match your approved expertise');
-    }
     if (!user.is_online) {
       throw ApiError.badRequest('Go online to accept jobs');
     }
     if (user.is_busy) {
       throw ApiError.conflict('You already have an active job. Complete it first.');
     }
+    const eligibleJobs = await JobCoreService.listOpenJobs(user);
+    const eligibleJob = eligibleJobs.find((eligible) => String(eligible.id) === String(job.id));
+    if (!eligibleJob) {
+      throw ApiError.forbidden('This job does not match your approved expertise or is not currently offered to you');
+    }
+    if (job.job_type === 'service' && eligibleJob.offerState !== 'offered') {
+      throw ApiError.forbidden('This service request is waiting for its current offer to expire');
+    }
 
     const firstStage = (JobModel.STAGE_FLOWS[job.job_type] || JobModel.STAGE_FLOWS.service)[0];
 
     await db.transaction(async (handle) => {
+        if (!await JobModel.lockOpenJob(job.id, handle)) {
+          throw ApiError.conflict('This job has already been taken');
+        }
+        if (job.job_type === 'service'
+          && !await PartnerResponseModel.claimOffer(job.id, user.id, nowIso(), handle)) {
+          throw ApiError.forbidden('This service offer has expired or belongs to another partner');
+        }
+
         const busy = await handle.run(
-          `UPDATE \`users\` SET \`is_busy\` = 1, \`updated_at\` = ?
-            WHERE \`id\` = ? AND \`is_busy\` = 0 AND \`is_online\` = 1`,
-          [nowIso(), user.id]
+          `UPDATE \`users\`
+              SET \`is_busy\` = 1,
+                  \`current_latitude\` = NULL,
+                  \`current_longitude\` = NULL,
+                  \`location_accuracy_m\` = NULL,
+                  \`location_updated_at\` = NULL,
+                  \`updated_at\` = ?
+            WHERE \`id\` = ? AND \`is_busy\` = 0 AND \`is_online\` = 1
+              AND \`role\` = ? AND \`status\` = 'approved'`,
+          [nowIso(), user.id, job.target_role]
         );
         if (!busy.affectedRows) {
           throw ApiError.conflict('You already have an active job. Complete it first.');
@@ -100,20 +119,19 @@ const JobAcceptService = {
           [job.id, firstStage, user.id, 'Job accepted by partner', nowIso()]
         );
 
-        // A declined offer can be flipped to accepted — use upsert semantics
-        // against the unique (job_id, partner_id) index.
+        // Keep the unique response row in sync with this accepted job.
         await handle.run(
           db.driver === 'postgres'
             ? `INSERT INTO job_partner_responses (job_id, partner_id, response, created_at)
                VALUES (?, ?, 'accepted', ?)
-               ON CONFLICT (job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, created_at = EXCLUDED.created_at`
+               ON CONFLICT (job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, offer_expires_at = NULL, created_at = EXCLUDED.created_at`
             : db.driver === 'mysql'
               ? `INSERT INTO job_partner_responses (job_id, partner_id, response, created_at)
                  VALUES (?, ?, 'accepted', ?)
-                 ON DUPLICATE KEY UPDATE response = 'accepted', decline_reason = NULL, created_at = VALUES(created_at)`
+                 ON DUPLICATE KEY UPDATE response = 'accepted', decline_reason = NULL, offer_expires_at = NULL, created_at = VALUES(created_at)`
               : `INSERT INTO job_partner_responses (job_id, partner_id, response, created_at)
                  VALUES (?, ?, 'accepted', ?)
-                 ON CONFLICT(job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, created_at = excluded.created_at`,
+                 ON CONFLICT(job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, offer_expires_at = NULL, created_at = excluded.created_at`,
           [job.id, user.id, nowIso()]
         );
     });
@@ -150,21 +168,33 @@ const JobAcceptService = {
       throw ApiError.forbidden('This job is not published to your marketplace');
     }
 
-    const existing = await PartnerResponseModel.findByJob(job.id);
-    const already = existing.find((row) => String(row.partner_id) === String(user.id));
-    if (already) {
-      await PartnerResponseModel.updateById(already.id, {
-        response: 'declined',
-        declineReason: reason || already.decline_reason,
-      });
-    } else {
-      await PartnerResponseModel.create({
-        jobId: job.id,
-        partnerId: user.id,
-        response: 'declined',
-        declineReason: reason || '',
-      });
-    }
+    await db.transaction(async (handle) => {
+      if (!await JobModel.lockOpenJob(job.id, handle)) {
+        throw ApiError.conflict('This job is no longer open');
+      }
+      const responses = await PartnerResponseModel.findByJob(job.id, handle);
+      const existing = responses.find((row) => String(row.partner_id) === String(user.id));
+      if (job.job_type === 'service'
+        && (!existing || existing.response !== 'offered'
+          || !existing.offer_expires_at
+          || new Date(existing.offer_expires_at).getTime() <= Date.now())) {
+        throw ApiError.forbidden('This service offer has expired or belongs to another partner');
+      }
+      if (existing) {
+        await PartnerResponseModel.updateById(existing.id, {
+          response: 'declined',
+          declineReason: reason || existing.decline_reason,
+          offerExpiresAt: null,
+        }, handle);
+      } else {
+        await PartnerResponseModel.create({
+          jobId: job.id,
+          partnerId: user.id,
+          response: 'declined',
+          declineReason: reason || '',
+        }, handle);
+      }
+    });
 
     await AuditLogModel.create({
       actorId: user.id,

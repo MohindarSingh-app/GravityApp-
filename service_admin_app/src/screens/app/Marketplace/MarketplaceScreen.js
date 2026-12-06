@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
 import { marketplaceApi } from '../../../api/resources';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
@@ -28,7 +29,7 @@ const STAGES = {
 function money(value, currency = 'INR') {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency,
+    currency: currency || 'INR',
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
 }
@@ -92,6 +93,20 @@ export function MarketplaceScreen() {
         setSelectedOrder(result);
       }
     } catch (err) {
+      const details = err?.details;
+      if (details?.orderId) {
+        setNotice(details.status === 'payment_failed'
+          ? `Payment could not be started for order #${details.orderNumber}. Add the products to your cart and try again.`
+          : `Order #${details.orderNumber} is waiting for payment. Check its status before trying again.`);
+        setStage(STAGES.ORDERS);
+        try {
+          const result = await marketplaceApi.orders();
+          setOrders(result.orders || []);
+        } catch (_ordersError) {
+          setError('The order is saved, but its status could not be refreshed.');
+        }
+        return;
+      }
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -116,7 +131,7 @@ export function MarketplaceScreen() {
     }
   }
 
-  async function placeSandboxOrder() {
+  async function placeMarketplaceOrder() {
     if (!selectedSite) {
       setError('Select a delivery site to continue.');
       return;
@@ -126,9 +141,18 @@ export function MarketplaceScreen() {
     try {
       const result = await marketplaceApi.checkout({
         siteId: selectedSite,
-        paymentMode: 'sandbox',
+        paymentMode: DEMO_MODE_ENABLED ? 'sandbox' : 'provider',
       });
-      setNotice(`${result.message} Test reference: ${result.payment.reference}`);
+      let noticeMessage = result.message;
+      if (result.payment?.paymentUrl) {
+        try {
+          await Linking.openURL(result.payment.paymentUrl);
+          noticeMessage = 'Secure Razorpay payment opened. The order will confirm after payment is captured.';
+        } catch (_error) {
+          noticeMessage = 'Your order is awaiting payment. Open the order to reopen its secure payment link.';
+        }
+      }
+      setNotice(noticeMessage);
       setStage(STAGES.ORDERS);
       setSelectedOrder(null);
       await marketplaceApi.orders().then((data) => setOrders(data.orders || []));
@@ -232,7 +256,7 @@ export function MarketplaceScreen() {
           {!loading && !catalog.products.length ? (
             <EmptyState
               title="No products in the catalog"
-              message="The live database catalog is empty. In development, seed clearly labelled demo products to test cart and sandbox checkout."
+              message="The live database catalog is empty. In development, seed clearly labelled demo products to test the cart and demo checkout."
             />
           ) : catalog.products.map((product) => (
             <Card key={product.id} style={styles.productCard}>
@@ -274,6 +298,12 @@ export function MarketplaceScreen() {
 
       {stage === STAGES.CART ? (
         <>
+          {cart.currencyConflict ? (
+            <Banner message="Cart items use different currencies. Remove items until one currency remains before checkout." tone="warning" />
+          ) : null}
+          {cart.hasUnavailableItems ? (
+            <Banner message="Some items are unavailable or no longer have enough stock. Remove them before checkout." tone="warning" />
+          ) : null}
           {!cart.items.length ? (
             <EmptyState title="Your cart is empty" message="Browse the catalog and add the parts you need." />
           ) : cart.items.map((item) => (
@@ -282,50 +312,73 @@ export function MarketplaceScreen() {
                 <Text style={type.small}>{item.sku}</Text>
                 <Text style={type.heading}>{item.name}</Text>
                 <Text style={type.body}>{money(item.price, item.currency)} / {item.unit}</Text>
-                <Text style={type.small}>{item.stockQuantity} available</Text>
+                <Text style={type.small}>
+                  {!item.active
+                    ? 'No longer available'
+                    : item.available
+                      ? `${item.stockQuantity} available`
+                      : `Only ${item.stockQuantity} left; reduce the quantity to continue.`}
+                </Text>
               </View>
-              <View style={styles.quantityControls}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove one ${item.name}`}
+              {item.active ? (
+                <View style={styles.quantityControls}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove one ${item.name}`}
+                    disabled={busy}
+                    onPress={() => updateCart(() => marketplaceApi.setCartItemQuantity(
+                      item.productId,
+                      item.quantity - 1,
+                    ))}
+                    style={[styles.quantityButton, { borderColor: colors.border }]}
+                  >
+                    <Glyph name="minus" color={colors.text} size={17} />
+                  </Pressable>
+                  <Text style={type.heading}>{item.quantity}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add one ${item.name}`}
+                    disabled={busy || !item.available || item.quantity >= 99}
+                    onPress={() => updateCart(() => marketplaceApi.setCartItemQuantity(
+                      item.productId,
+                      item.quantity + 1,
+                    ))}
+                    style={[styles.quantityButton, { borderColor: colors.border }]}
+                  >
+                    <Glyph name="plus" color={colors.text} size={17} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Button
+                  title="Remove"
+                  variant="outline"
                   disabled={busy}
-                  onPress={() => updateCart(() => marketplaceApi.setCartItemQuantity(
-                    item.productId,
-                    item.quantity - 1,
-                  ))}
-                  style={[styles.quantityButton, { borderColor: colors.border }]}
-                >
-                  <Glyph name="minus" color={colors.text} size={17} />
-                </Pressable>
-                <Text style={type.heading}>{item.quantity}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Add one ${item.name}`}
-                  disabled={busy || item.quantity >= item.stockQuantity || item.quantity >= 99}
-                  onPress={() => updateCart(() => marketplaceApi.setCartItemQuantity(
-                    item.productId,
-                    item.quantity + 1,
-                  ))}
-                  style={[styles.quantityButton, { borderColor: colors.border }]}
-                >
-                  <Glyph name="plus" color={colors.text} size={17} />
-                </Pressable>
-              </View>
+                  onPress={() => updateCart(() => marketplaceApi.setCartItemQuantity(item.productId, 0))}
+                />
+              )}
             </Card>
           ))}
           {cart.items.length ? (
             <>
               <Card style={styles.totalCard}>
                 <Text style={type.heading}>Estimated subtotal</Text>
-                <Text style={[type.display, { color: colors.accentText }]}>
-                  {money(cart.subtotal, cart.currency)}
-                </Text>
+                {cart.currencyConflict ? (
+                  <Text style={type.body}>Remove items with a different currency to calculate the subtotal.</Text>
+                ) : (
+                  <Text style={[type.display, { color: colors.accentText }]}>
+                    {money(cart.subtotal, cart.currency)}
+                  </Text>
+                )}
                 <Text style={type.small}>Final stock and prices are checked again by the server during checkout.</Text>
               </Card>
-              <Button title="Continue to delivery" onPress={() => {
-                setSelectedSite(sites.find((site) => site.isPrimary)?.id || sites[0]?.id || '');
-                setStage(STAGES.CHECKOUT);
-              }} />
+              <Button
+                title="Continue to delivery"
+                disabled={Boolean(cart.currencyConflict) || Boolean(cart.hasUnavailableItems)}
+                onPress={() => {
+                  setSelectedSite(sites.find((site) => site.isPrimary)?.id || sites[0]?.id || '');
+                  setStage(STAGES.CHECKOUT);
+                }}
+              />
             </>
           ) : null}
         </>
@@ -333,9 +386,23 @@ export function MarketplaceScreen() {
 
       {stage === STAGES.CHECKOUT ? (
         <>
+          {cart.currencyConflict || cart.hasUnavailableItems ? (
+            <Banner
+              message={cart.currencyConflict
+                ? 'Remove items until all products use the same currency before checkout.'
+                : 'Remove unavailable or over-stocked items from your cart before checkout.'}
+              tone="warning"
+            />
+          ) : null}
           <Card style={styles.sandboxNotice}>
-            <Text style={[type.heading, { color: colors.warning }]}>Sandbox checkout · no real charge</Text>
-            <Text style={type.body}>This temporary flow saves a test order and records a simulated sandbox payment. It does not collect money or confirm a real supplier order.</Text>
+            <Text style={[type.heading, { color: DEMO_MODE_ENABLED ? colors.warning : colors.info }]}>
+              {DEMO_MODE_ENABLED ? 'Sandbox checkout · no real charge' : 'Secure payment checkout'}
+            </Text>
+            <Text style={type.body}>
+              {DEMO_MODE_ENABLED
+                ? 'This flow saves a test order and simulates payment. No money is collected.'
+                : 'Razorpay opens after placing the order. The order is confirmed only after payment is captured.'}
+            </Text>
           </Card>
           <Text style={type.section}>Deliver to a saved site</Text>
           {sitesLoading ? <Text style={type.muted}>Loading company sites…</Text> : null}
@@ -367,22 +434,30 @@ export function MarketplaceScreen() {
             }}
           />
           <Card style={styles.totalCard}>
-            <Text style={type.heading}>Test total</Text>
-            <Text style={[type.display, { color: colors.accentText }]}>{money(cart.subtotal, cart.currency)}</Text>
-            <Text style={type.small}>Delivery charge is currently zero in this sandbox flow.</Text>
+            <Text style={type.heading}>Total</Text>
+            {cart.currencyConflict ? (
+              <Text style={type.body}>Remove items with a different currency to calculate the total.</Text>
+            ) : (
+              <Text style={[type.display, { color: colors.accentText }]}>{money(cart.subtotal, cart.currency)}</Text>
+            )}
+            <Text style={type.small}>
+              {DEMO_MODE_ENABLED
+                ? 'Demo checkout does not charge money.'
+                : 'The order is confirmed only after secure payment succeeds.'}
+            </Text>
           </Card>
           <Button
-            title="Place sandbox test order"
+            title={DEMO_MODE_ENABLED ? 'Place Demo Order' : 'Pay & Place Order'}
             loading={busy}
-            disabled={!cart.items.length || sitesLoading || !sites.length}
-            onPress={placeSandboxOrder}
+            disabled={!cart.items.length || cart.currencyConflict || cart.hasUnavailableItems || sitesLoading || !sites.length}
+            onPress={placeMarketplaceOrder}
           />
         </>
       ) : null}
 
       {stage === STAGES.ORDERS ? (
         !orders.length && !loading ? (
-          <EmptyState title="No orders yet" message="Completed sandbox test orders and future provider-backed orders will appear here." />
+          <EmptyState title="No orders yet" message="Your marketplace orders will appear here." />
         ) : orders.map((order) => (
           <Pressable key={order.id} onPress={() => openOrder(order)} disabled={busy}>
             <Card style={styles.orderCard}>

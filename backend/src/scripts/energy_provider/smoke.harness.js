@@ -27,16 +27,29 @@ fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   if (fs.existsSync(file)) fs.unlinkSync(file);
 });
 
+const legacyUserColumns = { ...tables.users.columns };
+delete legacyUserColumns.current_latitude;
+delete legacyUserColumns.current_longitude;
+delete legacyUserColumns.location_accuracy_m;
+delete legacyUserColumns.location_updated_at;
 const legacyJobColumns = { ...tables.jobs.columns };
 delete legacyJobColumns.scheduled_at;
+const legacyResponseColumns = { ...tables.job_partner_responses.columns };
+delete legacyResponseColumns.offer_expires_at;
 const legacyDatabase = new DatabaseSync(DB_FILE);
+legacyDatabase.exec(renderTable('sqlite', 'users', { ...tables.users, columns: legacyUserColumns }));
 legacyDatabase.exec(renderTable('sqlite', 'jobs', { ...tables.jobs, columns: legacyJobColumns }));
+legacyDatabase.exec(renderTable('sqlite', 'job_partner_responses', {
+  ...tables.job_partner_responses,
+  columns: legacyResponseColumns,
+}));
 legacyDatabase.close();
 
 const { db } = require('../../db/energy_provider/index');
 const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
 const { ApiError } = require('../../utils/energy_provider/apiError');
+const JobService = require('../../services/energy_provider/jobService');
 
 const state = { passed: 0, failed: 0 };
 
@@ -76,6 +89,13 @@ const makeUser = async (overrides) => {
 
   if (overrides.online) {
     await UserModel.setOnline(user.id, true);
+    if (user.role === 'service_partner') {
+      await UserModel.updateMatchingLocation(user.id, {
+        latitude: overrides.latitude ?? 18.52,
+        longitude: overrides.longitude ?? 73.85,
+        accuracyM: 10,
+      });
+    }
     // Return the refreshed row so the caller sees the current flags.
     return UserModel.findById(user.id);
   }
@@ -83,8 +103,8 @@ const makeUser = async (overrides) => {
   return user;
 };
 
-const makeJob = async (overrides) =>
-  JobModel.create({
+const makeJob = async (overrides) => {
+  const job = await JobModel.create({
     referenceId: overrides.referenceId,
     jobType: overrides.jobType || 'service',
     targetRole: overrides.targetRole,
@@ -100,10 +120,17 @@ const makeJob = async (overrides) =>
     customerOtp: overrides.customerOtp || '482193',
     siteAddress: 'Plot 21, MIDC',
     siteArea: 'Pune',
+    latitude: overrides.latitude ?? 18.52,
+    longitude: overrides.longitude ?? 73.85,
     basePay: 1000,
     serviceCharge: overrides.serviceCharge || 800,
     status: 'open',
   });
+  if ((overrides.jobType || 'service') === 'service') {
+    await JobService.dispatchJobOffers(job.reference_id);
+  }
+  return job;
+};
 
 const fullChecklist = [
   { id: 'work_completed', checked: true },

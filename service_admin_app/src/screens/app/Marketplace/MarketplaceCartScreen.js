@@ -26,6 +26,9 @@ export function MarketplaceCartScreen() {
       {cart.currencyConflict ? (
         <Banner message="Cart items use different currencies. Remove items until one currency remains before checkout." tone="warning" />
       ) : null}
+      {cart.hasUnavailableItems ? (
+        <Banner message="Some items are unavailable or no longer have enough stock. Remove them before checkout." tone="warning" />
+      ) : null}
       {!cart.items.length ? (
         <EmptyState
           glyph="cart"
@@ -41,29 +44,44 @@ export function MarketplaceCartScreen() {
                 <Text style={[type.small, { color: colors.textTertiary }]}>{item.sku}</Text>
                 <Text style={type.heading}>{item.name}</Text>
                 <Text style={type.body}>{money(item.price, item.currency)} / {item.unit}</Text>
-                <Text style={type.small}>{item.stockQuantity} available</Text>
+                <Text style={type.small}>
+                  {!item.active
+                    ? 'No longer available'
+                    : item.available
+                      ? `${item.stockQuantity} available`
+                      : `Only ${item.stockQuantity} left; reduce the quantity to continue.`}
+                </Text>
               </View>
-              <View style={styles.stepper}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove one ${item.name}`}
+              {item.active ? (
+                <View style={styles.stepper}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove one ${item.name}`}
+                    disabled={busy}
+                    onPress={() => update(() => marketplaceApi.setCartItemQuantity(item.productId, item.quantity - 1))}
+                    style={[styles.step, { borderColor: colors.border, borderRadius: radius.sm }]}
+                  >
+                    <Glyph name="minus" color={colors.text} size={16} />
+                  </Pressable>
+                  <Text style={type.heading}>{item.quantity}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add one ${item.name}`}
+                    disabled={busy || !item.available || item.quantity >= 99}
+                    onPress={() => update(() => marketplaceApi.setCartItemQuantity(item.productId, item.quantity + 1))}
+                    style={[styles.step, { borderColor: colors.border, borderRadius: radius.sm }]}
+                  >
+                    <Glyph name="plus" color={colors.text} size={16} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Button
+                  title="Remove"
+                  variant="outline"
                   disabled={busy}
-                  onPress={() => update(() => marketplaceApi.setCartItemQuantity(item.productId, item.quantity - 1))}
-                  style={[styles.step, { borderColor: colors.border, borderRadius: radius.sm }]}
-                >
-                  <Glyph name="minus" color={colors.text} size={16} />
-                </Pressable>
-                <Text style={type.heading}>{item.quantity}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Add one ${item.name}`}
-                  disabled={busy || item.quantity >= item.stockQuantity || item.quantity >= 99}
-                  onPress={() => update(() => marketplaceApi.setCartItemQuantity(item.productId, item.quantity + 1))}
-                  style={[styles.step, { borderColor: colors.border, borderRadius: radius.sm }]}
-                >
-                  <Glyph name="plus" color={colors.text} size={16} />
-                </Pressable>
-              </View>
+                  onPress={() => update(() => marketplaceApi.setCartItemQuantity(item.productId, 0))}
+                />
+              )}
             </Card>
           ))}
           <Card>
@@ -78,7 +96,11 @@ export function MarketplaceCartScreen() {
               <Text style={[type.heading, { color: colors.success }]}>Calculated at checkout</Text>
             </View>
           </Card>
-          <Button disabled={busy || Boolean(cart.currencyConflict)} title="Checkout" onPress={() => navigation.navigate('MarketplaceCheckout')} />
+          <Button
+            disabled={busy || Boolean(cart.currencyConflict) || Boolean(cart.hasUnavailableItems)}
+            title="Checkout"
+            onPress={() => navigation.navigate('MarketplaceCheckout')}
+          />
         </>
       )}
     </Screen>

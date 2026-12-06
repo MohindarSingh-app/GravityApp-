@@ -86,6 +86,16 @@ const run = async () => {
   const online = await request('POST', '/partner/status', { token, body: { online: true } });
   check('partner can go online', online.status === 200, online.body);
   check('partner is online', online.body?.data?.isOnline === true);
+  const matchingLocation = await request('PUT', '/partner/location', {
+    token,
+    body: { latitude: 18.52, longitude: 73.85, accuracyM: 10 },
+  });
+  check('online partner can publish a foreground matching location', matchingLocation.status === 200, matchingLocation.body);
+  const invalidMatchingLocation = await request('PUT', '/partner/location', {
+    token,
+    body: { latitude: 120, longitude: 73.85 },
+  });
+  check('matching location rejects invalid coordinates', invalidMatchingLocation.status === 400);
 
   console.log('\nDelivery partner verification');
   const currentVerification = await request('GET', '/partner/delivery-verification', { token });
@@ -120,6 +130,13 @@ const run = async () => {
   check('job is accepted over HTTP', accept.status === 200, accept.body);
   check('accepted job is assigned', accept.body?.data?.status === 'accepted');
   check('accepted job response does not expose customer phone', accept.body?.data?.customerPhone === null && accept.body?.data?.customerPhoneMasked === '******3210');
+  const busyLocation = await request('PUT', '/partner/location', {
+    token,
+    body: { latitude: 18.52, longitude: 73.85 },
+  });
+  check('busy partner matching-location updates are rejected', busyLocation.status === 409);
+  const offlineWhileBusy = await request('POST', '/partner/status', { token, body: { online: false } });
+  check('busy partner cannot go offline', offlineWhileBusy.status === 409);
 
   const second = await request('POST', `/jobs/${jobId}/accept`, { token });
   check('a second acceptance is rejected', second.status === 409, second.body);

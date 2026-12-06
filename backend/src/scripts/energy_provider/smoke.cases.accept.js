@@ -35,7 +35,7 @@ module.exports = async function acceptanceCases() {
   });
 
   const job = await makeJob({ referenceId: 'EC-IND-0001', targetRole: 'service_partner' });
-  const offerWrites = await Promise.all([
+  await Promise.all([
     NotificationModel.createJobOfferIfMissing({
       partnerId: partnerA.id,
       jobId: job.id,
@@ -47,10 +47,38 @@ module.exports = async function acceptanceCases() {
       title: 'New service job available',
     }),
   ]);
-  check('parallel offer writes persist one offer only', offerWrites.filter(Boolean).length === 1);
+  const persistedOfferNotifications = await db.query(
+    "SELECT * FROM notifications WHERE partner_id = ? AND job_id = ? AND type = 'job_offer'",
+    [partnerA.id, job.id],
+  );
+  check('parallel offer writes persist one notification', persistedOfferNotifications.length === 1);
 
   const openJobs = await JobService.listOpenJobs(partnerA);
   check('open job is listed for the marketplace', openJobs.length === 1);
+  check('current offer recipient sees the offered state', openJobs[0]?.offerState === 'offered');
+  const queuedJobs = await JobService.listOpenJobs(partnerB);
+  const queuedJob = queuedJobs.find((item) => String(item.id) === String(job.id));
+  check('other eligible partners can see a queued service job', Boolean(queuedJob));
+  check(
+    'queued service job hides customer name, phone, and exact address',
+    queuedJob?.offerState === 'waiting'
+      && queuedJob.customerName === 'Hidden'
+      && queuedJob.customerPhoneMasked === null
+      && queuedJob.siteAddress === '',
+  );
+  const queuedDetail = await JobService.getJobDetail(partnerB, job.id);
+  check(
+    'queued job detail keeps the same privacy boundary',
+    queuedDetail.offerState === 'waiting'
+      && queuedDetail.customerName === 'Hidden'
+      && queuedDetail.customerPhoneMasked === null
+      && queuedDetail.siteAddress === '',
+  );
+  await expectError(
+    'a partner cannot accept a service job before its offer turn',
+    () => JobService.acceptJob(partnerB, job.id),
+    403,
+  );
 
   const accepted = await JobService.acceptJob(partnerA, job.id);
   check('job is accepted', accepted.status === 'accepted');
@@ -138,9 +166,10 @@ module.exports = async function acceptanceCases() {
     referenceId: 'EC-IND-0010',
     targetRole: 'service_partner',
   });
+  const currentlyBusyPartner = await UserModel.findById(partnerA.id);
   await expectError(
     'one partner cannot accept another job while already busy',
-    () => JobService.acceptJob(partnerA, secondOfferJob.id),
+    () => JobService.acceptJob(currentlyBusyPartner, secondOfferJob.id),
     409
   );
   check('a job rejected for a busy partner remains open for other partners', (await JobModel.findById(secondOfferJob.id)).status === 'open');
@@ -320,6 +349,11 @@ module.exports = async function acceptanceCases() {
   const afterComplete = await UserModel.findById(partnerA.id);
   check('completing releases the busy flag', afterComplete.is_busy === 0);
   check('completing increments the job counter', afterComplete.jobs_completed === 1);
+  await UserModel.updateMatchingLocation(partnerA.id, {
+    latitude: 18.52,
+    longitude: 73.85,
+    accuracyM: 10,
+  });
 
   await expectError(
     'a completed job cannot be completed again',

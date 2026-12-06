@@ -24,8 +24,8 @@ async function requestForegroundPermission(): Promise<boolean> {
   if (current) return true;
 
   const result = await PermissionsAndroid.request(permission, {
-    title: 'Share location during this job',
-    message: 'Your location is shared with the customer and Superadmin only while this checked-in job is active and the app is open.',
+    title: 'Share foreground location',
+    message: 'Your location is shared only while this app is open and you are online for nearby job matching, or during a checked-in job. It is not tracked in the background.',
     buttonPositive: 'Allow',
     buttonNegative: 'Not now',
   });
@@ -125,5 +125,71 @@ export async function watchActiveJobLocation(
   return {
     status: 'watching',
     stop: () => Geolocation.clearWatch(watchId),
+  };
+}
+
+export async function watchPartnerAvailabilityLocation(
+  onLocation: (location: JobCoordinates) => void,
+  onError: (permissionDenied: boolean) => void,
+): Promise<{ status: 'watching' | 'denied'; stop: () => void }> {
+  if (DEMO_MODE_ENABLED) {
+    let step = 0;
+    const emitDemoLocation = () => {
+      const offset = (step++ % 6) * 0.0002;
+      onLocation({
+        latitude: DEMO_LOCATION.latitude + offset,
+        longitude: DEMO_LOCATION.longitude + offset,
+        accuracyM: 10,
+        speedMps: 0.7,
+      });
+    };
+    emitDemoLocation();
+    const timer = setInterval(emitDemoLocation, 30000);
+    return {
+      status: 'watching',
+      stop: () => clearInterval(timer),
+    };
+  }
+
+  if (!await requestForegroundPermission()) {
+    return { status: 'denied', stop: () => undefined };
+  }
+
+  let latestLocation: JobCoordinates | null = null;
+  const watchId = Geolocation.watchPosition(
+    ({ coords }) => {
+      const location = {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracyM: coords.accuracy,
+        headingDegrees: coords.heading,
+        speedMps: coords.speed,
+      };
+      if (!isValidCoordinates(location)) return;
+      latestLocation = location;
+      onLocation(location);
+    },
+    (error) => {
+      latestLocation = null;
+      onError(error.code === 1);
+    },
+    {
+      enableHighAccuracy: true,
+      distanceFilter: 25,
+      interval: 30000,
+      fastestInterval: 15000,
+      maximumAge: 10000,
+    },
+  );
+  const heartbeat = setInterval(() => {
+    if (latestLocation) onLocation(latestLocation);
+  }, 30000);
+
+  return {
+    status: 'watching',
+    stop: () => {
+      clearInterval(heartbeat);
+      Geolocation.clearWatch(watchId);
+    },
   };
 }

@@ -9,6 +9,22 @@ const {
   serviceRatingSchema,
 } = require('../../../src/validators/energy_service/customer.validator');
 const { validate } = require('../../../src/middleware/energy_service/validate.middleware');
+const { checkout: marketplaceCheckoutSchema } = require('../../../src/validators/energy_service/marketplace.validator');
+
+test('marketplace checkout defaults to real provider mode and keeps sandbox explicit', () => {
+  const body = { siteId: '11111111-1111-1111-1111-111111111111' };
+  const provider = marketplaceCheckoutSchema.safeParse({ body, query: {}, params: {} });
+  assert.equal(provider.success, true);
+  assert.equal(provider.data.body.paymentMode, 'provider');
+
+  const sandbox = marketplaceCheckoutSchema.safeParse({
+    body: { ...body, paymentMode: 'sandbox' },
+    query: {},
+    params: {},
+  });
+  assert.equal(sandbox.success, true);
+  assert.equal(sandbox.data.body.paymentMode, 'sandbox');
+});
 
 test('applies pagination defaults to customer list query params and rejects invalid values', () => {
   const empty = contractListQuery.safeParse({

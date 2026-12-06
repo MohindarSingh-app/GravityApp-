@@ -655,6 +655,300 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     return { payment: publicPayment(row, job) };
   }
 
+  function assertMarketplacePaymentsEnabled() {
+    if (isDemoModeEnabled(env)) {
+      throw paymentError('Live marketplace payments are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+    }
+    return getCredentials(env);
+  }
+
+  function publicMarketplacePayment(row) {
+    const paid = row.status === 'succeeded';
+    const status = paid ? 'paid' : row.status === 'failed' ? 'failed' : 'pending';
+    return {
+      provider: row.provider,
+      reference: row.provider_reference,
+      status,
+      amount: Number(row.amount),
+      currency: String(row.currency || 'INR').trim(),
+      paymentUrl: row.short_url || null,
+      paidAt: row.paid_at ? new Date(row.paid_at).toISOString() : null,
+      charged: paid,
+    };
+  }
+
+  async function applyMarketplaceProviderState(row, link, paymentId = null) {
+    const expectedAmount = amountToPaise(row.amount);
+    const expectedCurrency = String(row.currency || 'INR').trim().toUpperCase();
+    if (!link || Number(link.amount) !== expectedAmount ||
+        String(link.currency || 'INR').trim().toUpperCase() !== expectedCurrency ||
+        expectedCurrency !== 'INR') {
+      throw paymentError('Razorpay payment details do not match the saved marketplace order.', 409, 'MARKETPLACE_PAYMENT_AMOUNT_MISMATCH');
+    }
+
+    const state = providerStatus(link, expectedAmount);
+    const client = await pool.connect();
+    let updatedPayment = row;
+    try {
+      await client.query('BEGIN');
+      const currentResult = await client.query(
+        'SELECT * FROM payments WHERE id = $1 FOR UPDATE',
+        [row.id],
+      );
+      const current = currentResult.rows[0];
+      if (!current) throw paymentError('Marketplace payment was not found.', 404, 'MARKETPLACE_PAYMENT_NOT_FOUND');
+      const nextStatus = current.status === 'succeeded'
+        ? 'succeeded'
+        : state === 'paid' ? 'succeeded' : state === 'expired' ? 'failed' : 'pending';
+      const saved = await client.query(
+        `UPDATE payments
+            SET status = $2,
+                razorpay_payment_link_id = COALESCE($3, razorpay_payment_link_id),
+                razorpay_payment_id = COALESCE($4, razorpay_payment_id),
+                short_url = COALESCE($5, short_url),
+                provider_status = $6,
+                paid_at = CASE WHEN $2 = 'succeeded' THEN COALESCE(paid_at, NOW()) ELSE paid_at END,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [
+          current.id,
+          nextStatus,
+          link.id || null,
+          paymentId,
+          link.short_url || null,
+          String(link.status || ''),
+        ],
+      );
+      updatedPayment = saved.rows[0] || current;
+
+      if (nextStatus === 'succeeded') {
+        const confirmed = await client.query(
+          `UPDATE orders
+              SET status = 'confirmed', updated_at = NOW()
+            WHERE id = $1 AND status = 'payment_pending'
+            RETURNING id`,
+          [current.order_id],
+        );
+        if (confirmed.rowCount) {
+          await client.query(
+            `INSERT INTO order_status_history (order_id, status, note)
+             VALUES ($1, 'confirmed', 'Razorpay payment captured.')`,
+            [current.order_id],
+          );
+        }
+      } else if (nextStatus === 'failed') {
+        const failed = await client.query(
+          `UPDATE orders
+              SET status = 'payment_failed', updated_at = NOW()
+            WHERE id = $1 AND status = 'payment_pending'
+            RETURNING id`,
+          [current.order_id],
+        );
+        if (failed.rowCount) {
+          await client.query(
+            `UPDATE products p
+                SET stock_quantity = p.stock_quantity + oi.quantity,
+                    updated_at = NOW()
+               FROM order_items oi
+              WHERE oi.order_id = $1 AND oi.product_id = p.id`,
+            [current.order_id],
+          );
+          await client.query(
+            `INSERT INTO order_status_history (order_id, status, note)
+             VALUES ($1, 'payment_failed', 'Razorpay payment link expired before payment was captured.')`,
+            [current.order_id],
+          );
+        }
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* Preserve the original transaction error. */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+    return updatedPayment;
+  }
+
+  async function reconcileMarketplacePayment(row, credentials) {
+    let link;
+    if (row.razorpay_payment_link_id) {
+      link = await providerRequest(
+        `/payment_links/${encodeURIComponent(row.razorpay_payment_link_id)}`,
+        'GET',
+        null,
+        credentials,
+      );
+    } else {
+      const listing = await providerRequest(
+        `/payment_links?reference_id=${encodeURIComponent(row.provider_reference)}`,
+        'GET',
+        null,
+        credentials,
+      );
+      const items = Array.isArray(listing.items) ? listing.items : [];
+      link = items.find((item) =>
+        String(item.reference_id) === String(row.provider_reference) &&
+        Number(item.amount) === amountToPaise(row.amount) &&
+        String(item.currency || 'INR').toUpperCase() === 'INR' &&
+        typeof item.id === 'string' &&
+        isRazorpayPaymentUrl(item.short_url),
+      );
+      if (!link) return row;
+    }
+
+    if (String(link.amount) !== String(amountToPaise(row.amount)) ||
+        String(link.currency || 'INR').toUpperCase() !== 'INR' ||
+        (link.short_url && !isRazorpayPaymentUrl(link.short_url))) {
+      throw paymentError('Razorpay payment details do not match the saved marketplace order.', 409, 'MARKETPLACE_PAYMENT_AMOUNT_MISMATCH');
+    }
+    const paymentId = link.payments && Array.isArray(link.payments) && link.payments[0]
+      ? link.payments[0].payment_id || link.payments[0].id || null
+      : null;
+    return applyMarketplaceProviderState(row, link, paymentId);
+  }
+
+  async function createMarketplacePaymentLink(user, orderId) {
+    if (!user || !user.company_id) {
+      throw paymentError('Create a company before using the marketplace.', 409, 'COMPANY_REQUIRED');
+    }
+    const credentials = assertMarketplacePaymentsEnabled();
+    const client = await pool.connect();
+    let order;
+    let row;
+    let createdNow = false;
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query(
+        `SELECT id, order_number, user_id, company_id, status, payment_mode,
+                currency, total
+           FROM orders
+          WHERE id = $1 AND user_id = $2 AND company_id = $3
+          FOR UPDATE`,
+        [orderId, user.id, user.company_id],
+      );
+      order = orderResult.rows[0];
+      if (!order) throw paymentError('Marketplace order was not found.', 404, 'ORDER_NOT_FOUND');
+      if (order.payment_mode !== 'provider') {
+        throw paymentError('This order is not configured for provider payment.', 409, 'MARKETPLACE_PAYMENT_MODE_INVALID');
+      }
+      if (!['payment_pending', 'confirmed'].includes(order.status)) {
+        throw paymentError('This order is no longer available for payment.', 409, 'MARKETPLACE_ORDER_NOT_PAYABLE');
+      }
+      if (String(order.currency || 'INR').trim().toUpperCase() !== 'INR') {
+        throw paymentError('Razorpay marketplace checkout currently supports INR orders only.', 409, 'MARKETPLACE_CURRENCY_UNSUPPORTED');
+      }
+
+      const amountPaise = amountToPaise(order.total);
+      const paymentResult = await client.query(
+        'SELECT * FROM payments WHERE order_id = $1 FOR UPDATE',
+        [order.id],
+      );
+      row = paymentResult.rows[0] || null;
+      if (row && (Number(row.amount) !== Number(order.total) || row.currency !== order.currency)) {
+        throw paymentError('The saved payment amount does not match the marketplace order.', 409, 'MARKETPLACE_PAYMENT_AMOUNT_MISMATCH');
+      }
+      if (row && row.provider !== 'razorpay') {
+        throw paymentError('This order already has a different payment provider.', 409, 'MARKETPLACE_PAYMENT_PROVIDER_CONFLICT');
+      }
+      if (!row) {
+        const reference = `GH-${order.order_number}`;
+        const inserted = await client.query(
+          `INSERT INTO payments
+             (order_id, provider, provider_reference, status, amount, currency, metadata)
+           VALUES ($1, 'razorpay', $2, 'pending', $3, $4, '{}'::jsonb)
+           RETURNING *`,
+          [order.id, reference, order.total, order.currency],
+        );
+        row = inserted.rows[0];
+        createdNow = true;
+      }
+      if (!row || amountPaise <= 0) {
+        throw paymentError('A positive marketplace order total is required before payment.', 409, 'MARKETPLACE_PAYMENT_AMOUNT_INVALID');
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* Preserve the original transaction error. */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    if (row.status === 'succeeded' || row.status === 'failed') {
+      return { payment: publicMarketplacePayment(row) };
+    }
+    if (!createdNow) {
+      row = await reconcileMarketplacePayment(row, credentials);
+      return { payment: publicMarketplacePayment(row) };
+    }
+
+    let link;
+    try {
+      link = await providerRequest('/payment_links', 'POST', {
+        amount: amountToPaise(order.total),
+        currency: 'INR',
+        accept_partial: false,
+        reference_id: row.provider_reference,
+        description: `Marketplace order ${order.order_number}`,
+        expire_by: Math.floor(Date.now() / 1000) + 30 * 60,
+        notify: { sms: false, email: false },
+        reminder_enable: false,
+        notes: {
+          order_id: String(order.id),
+          order_number: String(order.order_number),
+        },
+      }, credentials);
+    } catch (error) {
+      if (error.code === 'SERVICE_PAYMENT_PROVIDER_REJECTED') {
+        await pool.query(
+          `UPDATE payments
+              SET status = 'failed', provider_status = 'rejected', updated_at = NOW()
+            WHERE id = $1 AND status = 'pending'`,
+          [row.id],
+        );
+      }
+      throw error;
+    }
+    if (typeof link.id !== 'string' || !link.id ||
+        String(link.reference_id) !== String(row.provider_reference) ||
+        !isRazorpayPaymentUrl(link.short_url) ||
+        Number(link.amount) !== amountToPaise(order.total) ||
+        String(link.currency || 'INR').toUpperCase() !== 'INR') {
+      throw paymentError('Razorpay did not return a valid payment link for this marketplace order.', 502, 'SERVICE_PAYMENT_INVALID_PROVIDER_RESPONSE');
+    }
+    const saved = await pool.query(
+      `UPDATE payments
+          SET razorpay_payment_link_id = $2, short_url = $3,
+              provider_status = $4, updated_at = NOW()
+        WHERE id = $1 AND status = 'pending'
+        RETURNING *`,
+      [row.id, link.id, link.short_url, String(link.status || 'created')],
+    );
+    row = saved.rows[0] || row;
+    if (link.status === 'paid' || link.status === 'expired' || link.status === 'cancelled') {
+      row = await applyMarketplaceProviderState(row, link);
+    }
+    return { payment: publicMarketplacePayment(row) };
+  }
+
+  async function getMarketplacePaymentState(user, orderId) {
+    if (!user || !user.company_id) return null;
+    const result = await pool.query(
+      `SELECT p.*
+         FROM payments p
+         JOIN orders o ON o.id = p.order_id
+        WHERE p.order_id = $1 AND o.user_id = $2 AND o.company_id = $3`,
+      [orderId, user.id, user.company_id],
+    );
+    let row = result.rows[0] || null;
+    if (!row || row.provider !== 'razorpay' || row.status !== 'pending') {
+      return row ? publicMarketplacePayment(row) : null;
+    }
+    row = await reconcileMarketplacePayment(row, getCredentials(env));
+    return publicMarketplacePayment(row);
+  }
+
   async function processWebhook(rawBody, signature) {
     const secret = String(env.RAZORPAY_WEBHOOK_SECRET || '').trim();
     if (!secret) throw paymentError('Razorpay payment webhook verification is not configured.', 503, 'SERVICE_PAYMENT_WEBHOOK_UNAVAILABLE');
@@ -710,7 +1004,46 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       [link.id],
     );
     const row = found.rows[0];
-    if (!row) throw paymentError('No saved service payment matches this Razorpay link.', 404, 'SERVICE_PAYMENT_NOT_FOUND');
+    if (!row) {
+      const marketplaceResult = await pool.query(
+        'SELECT * FROM payments WHERE razorpay_payment_link_id = $1 AND provider = $2',
+        [link.id, 'razorpay'],
+      );
+      const marketplacePayment = marketplaceResult.rows[0];
+      if (!marketplacePayment) {
+        throw paymentError('No saved service or marketplace payment matches this Razorpay link.', 404, 'SERVICE_PAYMENT_NOT_FOUND');
+      }
+      if (event.event === 'payment_link.expired') {
+        const saved = await applyMarketplaceProviderState(marketplacePayment, {
+          ...link,
+          status: 'expired',
+        });
+        return {
+          processed: true,
+          status: saved.status,
+          orderId: String(marketplacePayment.order_id),
+        };
+      }
+
+      const amountPaid = Number(link.amount_paid);
+      if (Number(link.amount) !== amountToPaise(marketplacePayment.amount) ||
+          String(link.currency || '').toUpperCase() !== 'INR' ||
+          !Number.isSafeInteger(amountPaid) || amountPaid !== amountToPaise(marketplacePayment.amount) ||
+          String(link.status || '').toLowerCase() !== 'paid') {
+        throw paymentError('Razorpay webhook payment amount does not match the marketplace order.', 409, 'MARKETPLACE_PAYMENT_AMOUNT_MISMATCH');
+      }
+      const paymentEntity = event.payload.payment && event.payload.payment.entity;
+      const saved = await applyMarketplaceProviderState(
+        marketplacePayment,
+        link,
+        paymentEntity && paymentEntity.id ? paymentEntity.id : null,
+      );
+      return {
+        processed: true,
+        status: saved.status,
+        orderId: String(marketplacePayment.order_id),
+      };
+    }
     if (event.event === 'payment_link.expired') {
       await pool.query(
         `UPDATE service_job_payments
@@ -747,6 +1080,9 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     completeDemoMilestonePayment: (user, requestId, milestoneId) =>
       createMilestonePaymentLink(user, requestId, milestoneId, true),
     getMilestonePaymentState,
+    assertMarketplacePaymentsEnabled,
+    createMarketplacePaymentLink,
+    getMarketplacePaymentState,
     processWebhook,
   };
 }

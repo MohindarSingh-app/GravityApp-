@@ -59,11 +59,11 @@ async function getOrCreateCart(userId, companyId, client) {
 async function listCartItems(cartId, client) {
   const result = await db(client).query(
     `SELECT ci.id, ci.product_id, ci.quantity, p.sku, p.name, p.summary,
-            p.unit, p.price, p.currency, p.stock_quantity, p.image_url,
+            p.unit, p.price, p.currency, p.stock_quantity, p.image_url, p.active,
             (p.price * ci.quantity)::numeric(12, 2) AS line_total
      FROM cart_items ci
      JOIN products p ON p.id = ci.product_id
-     WHERE ci.cart_id = $1 AND p.active = TRUE
+     WHERE ci.cart_id = $1
      ORDER BY ci.created_at`,
     [cartId],
   );
@@ -114,7 +114,10 @@ async function setCartQuantity(cartId, productId, quantity, client) {
      SET quantity = $3, updated_at = NOW()
      FROM products p
      WHERE ci.cart_id = $1 AND ci.product_id = $2 AND p.id = ci.product_id
-       AND p.active = TRUE AND p.stock_quantity >= $3
+       AND (
+         $3 < ci.quantity
+         OR (p.active = TRUE AND p.stock_quantity >= $3)
+       )
      RETURNING ci.id`,
     [cartId, productId, quantity],
   );
@@ -138,9 +141,9 @@ async function findSite(siteId, companyId, client) {
 async function lockCartItems(cartId, client) {
   const result = await db(client).query(
     `SELECT ci.product_id, ci.quantity, p.sku, p.name, p.price,
-            p.currency, p.stock_quantity
+            p.currency, p.stock_quantity, p.active
      FROM cart_items ci
-     JOIN products p ON p.id = ci.product_id AND p.active = TRUE
+     JOIN products p ON p.id = ci.product_id
      WHERE ci.cart_id = $1
      ORDER BY p.id
      FOR UPDATE OF ci, p`,
@@ -155,7 +158,7 @@ async function createOrder(record, client) {
        user_id, company_id, site_id, status, currency, subtotal,
        delivery_fee, total, payment_mode, shipping_address
      )
-     VALUES ($1, $2, $3, 'payment_pending', $4, $5, $6, $7, 'sandbox', $8)
+     VALUES ($1, $2, $3, 'payment_pending', $4, $5, $6, $7, $8, $9)
      RETURNING id, order_number, user_id, company_id, site_id, status,
                currency, subtotal, delivery_fee, total, payment_mode,
                shipping_address, created_at`,
@@ -167,6 +170,7 @@ async function createOrder(record, client) {
       record.subtotal,
       record.deliveryFee,
       record.total,
+      record.paymentMode,
       JSON.stringify(record.shippingAddress),
     ],
   );
@@ -174,27 +178,47 @@ async function createOrder(record, client) {
 }
 
 async function insertOrderItems(orderId, items, client) {
-  for (const item of items) {
-    await db(client).query(
-      `INSERT INTO order_items
-       (order_id, product_id, sku, product_name, quantity, unit_price, line_total)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [orderId, item.productId, item.sku, item.name, item.quantity, item.price, item.lineTotal],
-    );
-  }
+  if (!items.length) return;
+  await db(client).query(
+    `INSERT INTO order_items
+     (order_id, product_id, sku, product_name, quantity, unit_price, line_total)
+     SELECT $1, item.product_id, item.sku, item.name, item.quantity, item.price, item.line_total
+     FROM jsonb_to_recordset($2::jsonb) AS item(
+       product_id UUID,
+       sku VARCHAR(100),
+       name VARCHAR(180),
+       quantity INTEGER,
+       price NUMERIC(12, 2),
+       line_total NUMERIC(12, 2)
+     )`,
+    [
+      orderId,
+      JSON.stringify(items.map((item) => ({
+        product_id: item.productId,
+        sku: item.sku,
+        name: item.name,
+        quantity: item.quantity,
+        price: item.price,
+        line_total: item.lineTotal,
+      }))),
+    ],
+  );
 }
 
 async function decrementStock(items, client) {
-  for (const item of items) {
-    const result = await db(client).query(
-      `UPDATE products
-       SET stock_quantity = stock_quantity - $2, updated_at = NOW()
-       WHERE id = $1 AND active = TRUE AND stock_quantity >= $2`,
-      [item.productId, item.quantity],
-    );
-    if (result.rowCount !== 1) return false;
-  }
-  return true;
+  if (!items.length) return true;
+  const result = await db(client).query(
+    `UPDATE products p
+     SET stock_quantity = p.stock_quantity - requested.quantity,
+         updated_at = NOW()
+     FROM UNNEST($1::uuid[], $2::integer[]) AS requested(product_id, quantity)
+     WHERE p.id = requested.product_id
+       AND p.active = TRUE
+       AND p.stock_quantity >= requested.quantity
+     RETURNING p.id`,
+    [items.map((item) => item.productId), items.map((item) => item.quantity)],
+  );
+  return result.rowCount === items.length;
 }
 
 async function settleSandbox(orderId, amount, client) {
@@ -267,7 +291,8 @@ async function getOrder(id, userId, companyId, client) {
       [id],
     ),
     db(client).query(
-      `SELECT provider, provider_reference, status, amount, currency, metadata, created_at
+      `SELECT provider, provider_reference, status, amount, currency, metadata,
+              short_url, paid_at, razorpay_payment_link_id, provider_status, created_at
        FROM payments WHERE order_id = $1`,
       [id],
     ),
@@ -282,10 +307,11 @@ async function getOrder(id, userId, companyId, client) {
 
 async function lockOrder(id, companyId, client) {
   const result = await db(client).query(
-    `SELECT id, status
-     FROM orders
-     WHERE id = $1 AND company_id = $2
-     FOR UPDATE`,
+    `SELECT o.id, o.status, o.payment_mode, p.status AS payment_status
+     FROM orders o
+     LEFT JOIN payments p ON p.order_id = o.id
+     WHERE o.id = $1 AND o.company_id = $2
+     FOR UPDATE OF o`,
     [id, companyId],
   );
   return result.rows[0] || null;
@@ -320,6 +346,20 @@ async function restoreOrderStock(orderId, client) {
   );
 }
 
+async function failPendingOrder(orderId, note, client) {
+  const updated = await db(client).query(
+    `UPDATE orders
+        SET status = 'payment_failed', updated_at = NOW()
+      WHERE id = $1 AND status = 'payment_pending'
+      RETURNING id`,
+    [orderId],
+  );
+  if (!updated.rowCount) return false;
+  await restoreOrderStock(orderId, client);
+  await addOrderStatus(orderId, 'payment_failed', note, null, client);
+  return true;
+}
+
 module.exports = {
   db,
   listCategories,
@@ -336,9 +376,11 @@ module.exports = {
   insertOrderItems,
   decrementStock,
   settleSandbox,
+  addOrderStatus,
   listOrders,
   getOrder,
   lockOrder,
   updateOrderStatus,
   restoreOrderStock,
+  failPendingOrder,
 };

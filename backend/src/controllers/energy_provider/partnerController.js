@@ -82,22 +82,33 @@ const getProfile = asyncHandler(async (req, res) => {
  * are currently working on.
  */
 const setOnlineStatus = asyncHandler(async (req, res) => {
-  const online = !!(req.body || {}).online;
+  const { online } = req.body || {};
+  if (typeof online !== 'boolean') {
+    throw ApiError.badRequest('Online status must be true or false');
+  }
 
   if (!online && req.user.is_busy) {
     throw ApiError.conflict('Complete your active job before going offline');
   }
 
   const user = await UserModel.setOnline(req.user.id, online);
+  if (!user) throw ApiError.notFound('Account not found');
+  if (!online && user.is_busy) {
+    throw ApiError.conflict('Complete your active job before going offline');
+  }
   let offerDispatchStatus = 'not_applicable';
   let offeredJobs = 0;
-  if (online && user.role === 'service_partner') {
+  if (user.role === 'service_partner') {
     try {
-      const result = await JobService.dispatchOpenJobOffersForPartner(user);
+      const result = online
+        ? await JobService.dispatchOpenJobOffersForPartner(user)
+        : await JobService.dispatchAfterPartnerUnavailable(user.id);
       offeredJobs = result.offeredCount;
-      offerDispatchStatus = offeredJobs ? 'offers_created' : 'no_matching_open_jobs';
+      offerDispatchStatus = online
+        ? offeredJobs ? 'offers_created' : 'no_matching_open_jobs'
+        : 'active_offers_reassigned';
     } catch (error) {
-      console.error('Could not dispatch existing service jobs when partner went online:', error.message);
+      console.error('Could not update service job offers after availability changed:', error.message);
       offerDispatchStatus = 'failed';
     }
   }
@@ -106,6 +117,45 @@ const setOnlineStatus = asyncHandler(async (req, res) => {
     isBusy: !!user.is_busy,
     offerDispatchStatus,
     offeredJobs,
+  });
+});
+
+/** PUT /api/v1/partner/location - update foreground matching location. */
+const updateMatchingLocation = asyncHandler(async (req, res) => {
+  const { latitude, longitude, accuracyM } = req.body || {};
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  const accuracy = accuracyM === undefined || accuracyM === null ? null : Number(accuracyM);
+  if (latitude === undefined || latitude === null || String(latitude).trim() === ''
+    || longitude === undefined || longitude === null || String(longitude).trim() === ''
+    || !Number.isFinite(lat) || lat < -90 || lat > 90
+    || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+    throw ApiError.badRequest('A valid latitude and longitude are required');
+  }
+  if (accuracy !== null && (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 50000)) {
+    throw ApiError.badRequest('Location accuracy must be between 0 and 50000 metres');
+  }
+
+  const currentUser = await UserModel.findById(req.user.id);
+  if (!currentUser) throw ApiError.notFound('Account not found');
+  if (currentUser.role !== 'service_partner') {
+    throw ApiError.forbidden('Location matching is only available for service partners');
+  }
+  if (currentUser.status !== 'approved' || !currentUser.is_online || currentUser.is_busy) {
+    throw ApiError.conflict('Go online and finish any active job before sharing your matching location');
+  }
+
+  const user = await UserModel.updateMatchingLocation(currentUser.id, {
+    latitude: lat,
+    longitude: lon,
+    accuracyM: accuracy,
+  });
+  if (!user) throw ApiError.conflict('Your availability changed; refresh and try again');
+
+  const dispatch = await JobService.dispatchOpenJobOffersForPartner(user);
+  return ok(res, 'Matching location updated', {
+    locationUpdated: true,
+    offersCreated: dispatch.offeredCount,
   });
 });
 
@@ -135,4 +185,12 @@ const submitDeliveryVerification = asyncHandler(async (req, res) =>
   )
 );
 
-module.exports = { getProfile, setOnlineStatus, switchRoleAccount, updateProfileDetails, getDeliveryVerification, submitDeliveryVerification };
+module.exports = {
+  getProfile,
+  setOnlineStatus,
+  updateMatchingLocation,
+  switchRoleAccount,
+  updateProfileDetails,
+  getDeliveryVerification,
+  submitDeliveryVerification,
+};

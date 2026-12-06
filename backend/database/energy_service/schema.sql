@@ -3078,7 +3078,16 @@ CREATE TABLE IF NOT EXISTS payments (
   status VARCHAR(20) NOT NULL CHECK (status IN ('pending', 'succeeded', 'failed', 'refunded')),
   amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
   currency CHAR(3) NOT NULL DEFAULT 'INR',
+  razorpay_payment_link_id TEXT,
+  razorpay_payment_id TEXT,
+  short_url TEXT,
+  provider_status TEXT,
+  paid_at TIMESTAMPTZ,
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS payments_razorpay_payment_link_id_idx
+  ON payments (razorpay_payment_link_id)
+  WHERE razorpay_payment_link_id IS NOT NULL;

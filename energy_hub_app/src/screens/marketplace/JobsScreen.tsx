@@ -66,6 +66,7 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
+  offerState?: 'offered' | 'waiting';
   category?: string;
   equipment?: string;
   equipmentModel?: string;
@@ -169,6 +170,7 @@ const RequestCard: React.FC<{
     ? Math.floor((new Date(job.slaDueAt).getTime() - now) / 1000)
     : windowTotal;
   const isCritical = secondsLeft <= 10 * 60;
+  const canRespond = job.jobType !== 'service' || job.offerState === 'offered';
 
   return (
     <View style={[styles.reqCard, { borderColor: theme.line }]}>
@@ -214,9 +216,15 @@ const RequestCard: React.FC<{
           <View style={styles.timerRow}>
             <CountdownRing secondsLeft={secondsLeft} total={windowTotal} />
             <View style={styles.timerCopy}>
-              <Text style={styles.timerHint}>Accept before the window closes.</Text>
+              <Text style={styles.timerHint}>
+                {job.offerState === 'waiting'
+                  ? 'Waiting for your turn'
+                  : 'Accept before the request window closes.'}
+              </Text>
               <Text style={[styles.timerUrgency, { color: isCritical ? UI.red : UI.text3 }]}>
-                {isCritical ? 'Responding fast improves match score' : 'Requests expire when the timer ends'}
+                {job.offerState === 'waiting'
+                  ? 'If the current partner does not accept, this request will be offered to you.'
+                  : isCritical ? 'Responding fast improves match score' : 'Requests expire when the timer ends'}
               </Text>
             </View>
           </View>
@@ -250,7 +258,7 @@ const RequestCard: React.FC<{
         </View>
       </Pressable>
 
-      {job.status === 'open' ? (
+      {job.status === 'open' && canRespond ? (
         <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
           <Pressable
             accessibilityRole="button"
@@ -268,6 +276,10 @@ const RequestCard: React.FC<{
           >
             <Text style={styles.acceptText}>✓ Accept request</Text>
           </Pressable>
+        </View>
+      ) : job.status === 'open' ? (
+        <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
+          <Text style={styles.openText}>Waiting for your turn · Accept and decline are unavailable</Text>
         </View>
       ) : (
         <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>

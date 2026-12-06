@@ -21,6 +21,20 @@ const JobModel = {
   findByReference: async (referenceId, handle = db) =>
     handle.get(`SELECT * FROM \`${TABLE}\` WHERE \`reference_id\` = ?`, [referenceId]),
 
+  lockOpenJob: async (id, handle = db) =>
+    handle.get(
+      `SELECT * FROM \`${TABLE}\` WHERE \`id\` = ? AND \`status\` = 'open'${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+      [id]
+    ),
+
+  lockOpenServiceJob: async (id, handle = db) =>
+    handle.get(
+      `SELECT * FROM \`${TABLE}\`
+        WHERE \`id\` = ? AND \`job_type\` = 'service'
+          AND \`target_role\` = 'service_partner' AND \`status\` = 'open'${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+      [id]
+    ),
+
   findAll: async (handle = db) => handle.query(`SELECT * FROM \`${TABLE}\` ORDER BY \`id\``),
 
   /** Open jobs published to a marketplace; partner expertise is filtered per account in the service. */
@@ -81,6 +95,8 @@ const JobModel = {
         customer_otp: jobData.customerOtp || null,
         site_address: jobData.siteAddress || '',
         site_area: jobData.siteArea || '',
+        latitude: jobData.latitude ?? null,
+        longitude: jobData.longitude ?? null,
         distance_km: jobData.distanceKm || 0,
         estimated_drive_minutes: jobData.estimatedDriveMinutes || 0,
         base_pay: jobData.basePay || 0,
