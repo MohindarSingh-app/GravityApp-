@@ -29,6 +29,7 @@ import { readFileAsBase64 } from '../../services/fileStorage';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { PersonalDetails, ProfessionalDetails, UserRole } from '../../types';
 import { normalizeDateOfBirth, normalizeDateOfBirthInput } from '../../utils/dateOfBirth';
+import { DOCUMENTS_BY_ROLE } from '../../utils/profileCompletion';
 
 type SectionId = 'personal' | 'professional' | 'documents' | 'serviceArea' | 'review';
 type DocumentStatus = 'pending' | 'uploading' | 'uploaded' | 'rejected';
@@ -101,35 +102,6 @@ const CATEGORIES_BY_ROLE: Record<UserRole, { title: string; options: string[] }>
     options: ['Switchgear', 'Cables & Wires', 'VFD / Drives', 'PLC / Automation', 'Panel Components', 'Tools & Safety Gear', 'Lighting'],
   },
 };
-const DOCUMENTS_BY_ROLE: Record<UserRole, Array<{ id: string; label: string; required: boolean }>> = {
-  service_partner: [
-    { id: 'id_proof', label: 'ID Proof', required: true },
-    { id: 'address_proof', label: 'Address Proof', required: true },
-    { id: 'educational_certificate', label: 'Educational Certificate', required: true },
-    { id: 'certification', label: 'Professional Certifications', required: false },
-  ],
-  repairing_partner: [
-    { id: 'business_registration', label: 'Business Registration', required: true },
-    { id: 'gst', label: 'GST Certificate', required: true },
-    { id: 'workshop_address', label: 'Workshop Address Proof', required: true },
-    { id: 'owner_id', label: "Owner's ID Proof", required: true },
-    { id: 'oem_certificate', label: 'Brand / OEM Certifications', required: false },
-  ],
-  panel_maker: [
-    { id: 'gst', label: 'GST Certificate', required: true },
-    { id: 'shop_license', label: 'Shop License', required: true },
-    { id: 'fabrication_unit_address', label: 'Fabrication Unit Address Proof', required: true },
-    { id: 'owner_id', label: "Owner's ID Proof", required: true },
-    { id: 'oem_certificate', label: 'Brand / OEM Certifications', required: false },
-  ],
-  supplier: [
-    { id: 'gst', label: 'GST Certificate', required: true },
-    { id: 'shop_license', label: 'Shop License', required: true },
-    { id: 'address_proof', label: 'Business Address Proof', required: true },
-    { id: 'owner_id', label: "Owner's ID Proof", required: true },
-  ],
-};
-
 const SECTION_LABELS: Record<SectionId, string> = {
   personal: 'Personal',
   professional: 'Professional',
@@ -172,17 +144,27 @@ const INFO_BOXES: Record<SectionId, { icon: string; text: string }> = {
 };
 
 interface RegistrationFlowProps {
-  route: { params: { registrationId: string; mobile: string; email: string; partnerRole?: UserRole } };
+  route: {
+    params: {
+      registrationId: string;
+      mobile: string;
+      email: string;
+      partnerRole?: UserRole;
+      initialSection?: SectionId;
+      resumeFromProfile?: boolean;
+    };
+  };
   navigation: any;
 }
 
 export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route, navigation }) => {
-  const { registrationId, mobile, email, partnerRole } = route.params;
+  const { registrationId, mobile, email, partnerRole, initialSection, resumeFromProfile } = route.params;
   const { draft, saveDraft, clearDraft } = useRegistration();
   const { colors } = useUserPreferences();
-  const [activeSection, setActiveSection] = useState<SectionId | null>('personal');
+  const [activeSection, setActiveSection] = useState<SectionId | null>(initialSection || 'personal');
   const [completedSections, setCompletedSections] = useState<SectionId[]>([]);
   const [working, setWorking] = useState(false);
+  const [loadingRegistration, setLoadingRegistration] = useState(Boolean(resumeFromProfile));
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [personal, setPersonal] = useState<PersonalDetails>({
@@ -222,6 +204,49 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
     });
   }, [searchQuery]);
   const [consent, setConsent] = useState(false);
+
+  useEffect(() => {
+    if (!resumeFromProfile) return;
+    let active = true;
+    apiService.getRegistration(registrationId)
+      .then((response) => {
+        if (!active) return;
+        const application = response.data || {};
+        const savedPersonal = application.personalDetails || {};
+        const savedProfessional = application.professionalDetails || {};
+        const savedBank = application.bankDetails || {};
+        setPersonal((current) => ({
+          ...current,
+          fullName: savedPersonal.fullName || current.fullName,
+          dateOfBirth: savedPersonal.dateOfBirth || current.dateOfBirth,
+          address: savedPersonal.address || current.address,
+          emergencyContactName: savedPersonal.emergencyContactName || current.emergencyContactName || '',
+          emergencyContact: savedPersonal.emergencyContact || current.emergencyContact,
+          profilePhoto: savedPersonal.profilePhoto || current.profilePhoto,
+        }));
+        setPartnerType(application.partnerRole || partnerRole || null);
+        setExperience(savedProfessional.experience || '');
+        setQualification(savedProfessional.qualification || '');
+        setCategories(Array.isArray(savedProfessional.categories) ? savedProfessional.categories : application.categories || []);
+        setBankDetails({
+          accountNumber: savedBank.accountNumber || '',
+          ifscCode: savedBank.ifscCode || '',
+          accountHolderName: savedBank.accountHolderName || '',
+          bankName: savedBank.bankName || '',
+        });
+        setServiceAreas(typeof application.serviceAreas === 'string'
+          ? application.serviceAreas.split(',').map((area: string) => area.trim()).filter(Boolean)
+          : []);
+        setTravelRadiusKm(application.travelRadiusKm ?? 15);
+      })
+      .catch((loadError: any) => {
+        if (active) setError(loadError.response?.data?.message || 'Could not load your saved profile details.');
+      })
+      .finally(() => {
+        if (active) setLoadingRegistration(false);
+      });
+    return () => { active = false; };
+  }, [registrationId, resumeFromProfile, partnerRole]);
 
   const needsServiceArea = partnerType === 'service_partner' || partnerType === 'repairing_partner';
   const sections = useMemo<Array<{ id: SectionId; title: string; caption: string }>>(() => {
@@ -457,6 +482,14 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       setWorking(false);
     }
   };
+
+  if (loadingRegistration) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.primary} />
+      </SafeAreaView>
+    );
+  }
 
   const choosePhoto = async () => {
     setError('');

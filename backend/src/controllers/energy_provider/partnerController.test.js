@@ -11,6 +11,7 @@ async function fetchProfile(t, user, personalDetails) {
     id: 12,
     user_id: user.id,
     mobile: user.mobile,
+    status: 'draft',
     personal_details: JSON.stringify(personalDetails),
     specializations: '{}',
   };
@@ -43,6 +44,7 @@ test('partner profile returns mobile, date of birth, and emergency contact from 
   });
 
   assert.equal(profile.mobile, '9876543210');
+  assert.equal(profile.registrationStatus, 'draft');
   assert.equal(profile.dateOfBirth, '1990-04-15');
   assert.equal(profile.emergencyContact, '9123456780');
 });

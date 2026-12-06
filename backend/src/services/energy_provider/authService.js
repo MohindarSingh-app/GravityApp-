@@ -161,6 +161,7 @@ const AuthService = {
     let user = await UserModel.findByMobile(mobile);
     user = await resolveRoleAccount(user);
     let accountList = user ? await UserModel.findRoleAccounts(mobile) : [];
+    const approvedAccounts = accountList.filter((account) => account.status === 'approved');
     let registrationId = null;
     let requiresRegistration = false;
 
@@ -174,7 +175,7 @@ const AuthService = {
     }
 
     const registrationList = await RegistrationModel.findByMobile(mobile);
-    if (purpose === 'login' && accountList.length > 1) {
+    if (purpose === 'login' && approvedAccounts.length > 1) {
       return {
         roleSelectionToken: signRefreshToken({ userId: user.id, mobile: user.mobile, purpose: 'role-selection' }, config.JWT_SECRET, config.REFRESH_TOKEN_EXPIRES_IN),
         user: {
@@ -185,13 +186,16 @@ const AuthService = {
           status: user.status,
         },
         requiresRoleSelection: true,
-        availableRoles: accountList.filter((account) => account.status === 'approved').map((account) => ({
+        availableRoles: approvedAccounts.map((account) => ({
           userId: account.id,
           role: account.role,
           status: account.status,
           registrationId: registrationList.find((reg) => String(reg.user_id) === String(account.id) && reg.partner_role === account.role)?.id || null,
         })),
       };
+    }
+    if (purpose === 'login' && approvedAccounts.length === 1) {
+      user = approvedAccounts[0];
     }
     let application = registrationList.find((item) => String(item.user_id) === String(user.id) && item.partner_role === user.role && item.status !== 'draft')
       || await RegistrationModel.findUnsubmittedByMobile(mobile, user.role);
