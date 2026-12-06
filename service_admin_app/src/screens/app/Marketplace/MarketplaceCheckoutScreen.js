@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 import { marketplaceApi } from '../../../api/resources';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';

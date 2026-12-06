@@ -16,7 +16,11 @@ npm run android
 
 This is a bare React Native CLI Android app. `npm run start` starts Metro; `npm run android` builds and installs the native debug app on a connected device or emulator. No Expo Go or Expo development server is used.
 
-For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm run android:wifi`. To select one device when several are connected, set `$env:ANDROID_SERIAL` to its ADB serial before running the script. Metro and the phone must be able to reach one another; start the backend separately and ensure it listens on `0.0.0.0`. Both mobile apps use their local development API configuration and demo behavior in debug builds; release builds use the shared live HTTPS API and disable demo behavior. The local backend must have `DEMO_MODE_ENABLED=true` for demo requests. Keep demo mode disabled on production servers.
+For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm run android:wifi`. To select one device when several are connected, set `$env:ANDROID_SERIAL` to its ADB serial before running the script. Metro and the phone must be able to reach one another; start the backend separately and ensure it listens on `0.0.0.0`. Both mobile apps use their local development API configuration and demo behavior in debug builds; release builds use the shared live HTTPS API and disable demo behavior.
+
+### Local OTP testing APK
+
+For a physical phone, set `EXPO_PUBLIC_API_URL` in `.env.demo` to `http://<computer-LAN-IP>:3000` (the phone and computer must share Wi-Fi). Configure the local backend with `NODE_ENV=development`, `DEMO_MODE_ENABLED=true`, `ENABLE_DEV_MAILBOX=true`, `SMS_PROVIDER=dev`, and `HOST=0.0.0.0`, then restart it. Build the demo APK from `android` with `.\gradlew.bat assembleDemo "-PreactNativeArchitectures=armeabi-v7a,arm64-v8a"`; install `app\build\outputs\apk\demo\app-demo.apk`. The local OTP is returned by the development backend and shown on the verification screen. Do not enable the development mailbox or demo mode on production servers.
 
 Rebuild the native app after pulling or changing `.env`. Site GPS uses `@react-native-community/geolocation`, linked through React Native autolinking.
 
@@ -26,7 +30,7 @@ npm run typecheck
 npm run lint
 ```
 
-The OTP is never returned by the API and is never stored or prefilled in the app. Local development can use `DEV_FIXED_OTP` from the backend environment; retrieve locally delivered codes from `/api/dev/mailbox` only when enabled. Production email OTP delivery requires SMTP, and production SMS requires a configured provider.
+Production OTPs are not returned by the API or stored in the app. Local testing may show a development OTP when the local backend development mailbox is enabled; see the local OTP testing instructions above. Production email OTP delivery requires SMTP, and production SMS requires a configured provider.
 
 Company, site, and profile onboarding fields start from the authenticated account and backend records; sample data is never prefilled by the app. The optional backend seed command stores local sample records in PostgreSQL, which the app then loads through the normal API.
 
