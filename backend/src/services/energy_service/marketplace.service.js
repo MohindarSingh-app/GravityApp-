@@ -1,5 +1,7 @@
 const AppError = require('../../utils/energy_service/AppError');
 const marketplaceModel = require('../../models/energy_service/marketplace.model');
+const customerPayments = require('./customer/service-payment.service');
+const { isDemoModeEnabled } = require('../../utils/demo-mode');
 const { can, canAccessCompany } = require('./rbac.service');
 const { withTransaction } = require('../../utils/energy_service/transaction');
 
@@ -54,6 +56,9 @@ function presentProduct(row) {
 function presentCart(items) {
   const currencyConflict = new Set(items.map((item) => item.currency)).size > 1;
   const currency = currencyConflict ? null : items[0] ? items[0].currency : 'INR';
+  const hasUnavailableItems = items.some(
+    (item) => !item.active || Number(item.quantity) > Number(item.stock_quantity),
+  );
   const totalMinor = items.reduce(
     (sum, item) => sum + amountToMinor(item.price) * item.quantity,
     0,
@@ -70,6 +75,8 @@ function presentCart(items) {
       currency: item.currency,
       quantity: item.quantity,
       stockQuantity: item.stock_quantity,
+      active: item.active,
+      available: item.active && Number(item.quantity) <= Number(item.stock_quantity),
       imageUrl: item.image_url,
       lineTotal: Number(item.line_total),
     })),
@@ -77,6 +84,7 @@ function presentCart(items) {
     subtotal: currencyConflict ? null : Number(majorAmount(totalMinor)),
     currency,
     currencyConflict,
+    hasUnavailableItems,
   };
 }
 
@@ -143,12 +151,13 @@ async function setCartItemQuantity(user, productId, quantity) {
   requireCompany(user, 'marketplace.write');
   return withTransaction(async (client) => {
     const cart = await marketplaceModel.getOrCreateCart(user.id, user.company_id, client);
-    if (quantity > 0) {
+    const items = await marketplaceModel.listCartItems(cart.id, client);
+    const existingItem = items.find((item) => item.product_id === productId);
+    if (quantity > 0 && (!existingItem || quantity > Number(existingItem.quantity))) {
       const product = await marketplaceModel.getCartProduct(productId, client);
       if (!product || !product.active) {
         throw new AppError('Product is unavailable.', 409, 'PRODUCT_UNAVAILABLE');
       }
-      const items = await marketplaceModel.listCartItems(cart.id, client);
       if (items.some((item) => item.currency !== product.currency)) {
         throw new AppError('All items in a cart must use the same currency.', 409, 'MIXED_CURRENCY');
       }
@@ -164,14 +173,15 @@ async function setCartItemQuantity(user, productId, quantity) {
 
 async function checkout(user, input) {
   requireCompany(user, 'marketplace.write');
-  if (input.paymentMode === 'provider') {
-    throw new AppError(
-      'A real payment provider is not configured. Use the clearly labelled sandbox checkout for testing.',
-      501,
-      'PAYMENT_PROVIDER_NOT_CONFIGURED',
-    );
+  if (input.paymentMode === 'sandbox') {
+    if (!isDemoModeEnabled()) {
+      throw new AppError('Sandbox checkout is disabled outside demo mode.', 404, 'DEMO_PAYMENTS_DISABLED');
+    }
+  } else {
+    customerPayments.assertMarketplacePaymentsEnabled();
   }
   const client = await marketplaceModel.db().connect();
+  let createdOrder;
   try {
     await client.query('BEGIN');
     const site = await marketplaceModel.findSite(input.siteId, user.company_id, client);
@@ -183,12 +193,18 @@ async function checkout(user, input) {
     if (!rows.length) {
       throw new AppError('Add at least one available product before checkout.', 400, 'EMPTY_CART');
     }
+    if (rows.some((item) => !item.active)) {
+      throw new AppError('Remove unavailable products from the cart before checkout.', 409, 'PRODUCT_UNAVAILABLE');
+    }
     if (rows.some((item) => item.quantity > item.stock_quantity)) {
       throw new AppError('One or more products no longer have enough stock.', 409, 'INSUFFICIENT_STOCK');
     }
     const currencies = new Set(rows.map((item) => item.currency));
     if (currencies.size !== 1) {
       throw new AppError('Cart products must use the same currency.', 409, 'MIXED_CURRENCY');
+    }
+    if (input.paymentMode === 'provider' && String(rows[0].currency).toUpperCase() !== 'INR') {
+      throw new AppError('Razorpay marketplace checkout currently supports INR orders only.', 409, 'MARKETPLACE_CURRENCY_UNSUPPORTED');
     }
     const items = rows.map((item) => {
       const priceMinor = amountToMinor(item.price);
@@ -211,6 +227,7 @@ async function checkout(user, input) {
       userId: user.id,
       companyId: user.company_id,
       siteId: site.id,
+      paymentMode: input.paymentMode,
       currency: rows[0].currency,
       subtotal: majorAmount(subtotalMinor),
       deliveryFee: majorAmount(deliveryFeeMinor),
@@ -228,28 +245,46 @@ async function checkout(user, input) {
     if (!stockUpdated) {
       throw new AppError('Stock changed while checkout was in progress.', 409, 'INSUFFICIENT_STOCK');
     }
-    const settled = await marketplaceModel.settleSandbox(order.id, order.total, client);
+    let orderRecord = order;
+    let payment = null;
+    if (input.paymentMode === 'sandbox') {
+      const settled = await marketplaceModel.settleSandbox(order.id, order.total, client);
+      orderRecord = settled.order;
+      payment = settled.payment;
+    } else {
+      await marketplaceModel.addOrderStatus(
+        order.id,
+        'payment_pending',
+        'Order reserved while awaiting Razorpay payment.',
+        null,
+        client,
+      );
+    }
+    createdOrder = orderRecord;
     await marketplaceModel.clearCart(cart.id, client);
     await client.query('COMMIT');
-    return {
-      order: {
-        id: settled.order.id,
-        orderNumber: String(settled.order.order_number),
-        status: settled.order.status,
-        total: Number(settled.order.total),
-        currency: settled.order.currency,
-        paymentMode: settled.order.payment_mode,
-        createdAt: settled.order.created_at,
-      },
-      payment: {
-        provider: settled.payment.provider,
-        reference: settled.payment.provider_reference,
-        status: settled.payment.status,
-        charged: false,
-      },
-      sandbox: true,
-      message: 'Sandbox order saved. No real payment was collected.',
-    };
+    if (input.paymentMode === 'sandbox') {
+      return {
+        order: {
+          id: createdOrder.id,
+          orderNumber: String(createdOrder.order_number),
+          status: createdOrder.status,
+          total: Number(createdOrder.total),
+          currency: createdOrder.currency,
+          paymentMode: createdOrder.payment_mode,
+          createdAt: createdOrder.created_at,
+        },
+        payment: {
+          provider: payment.provider,
+          reference: payment.provider_reference,
+          status: payment.status,
+          sandbox: true,
+          charged: false,
+        },
+        sandbox: true,
+        message: 'Sandbox order saved. No real payment was collected.',
+      };
+    }
   } catch (error) {
     try {
       await client.query('ROLLBACK');
@@ -260,6 +295,54 @@ async function checkout(user, input) {
   } finally {
     client.release();
   }
+
+  let paymentResult;
+  try {
+    paymentResult = await customerPayments.createMarketplacePaymentLink(user, createdOrder.id);
+  } catch (error) {
+    const paymentFailed = error.code === 'SERVICE_PAYMENT_PROVIDER_REJECTED';
+    if (paymentFailed) {
+      await withTransaction((tx) =>
+        marketplaceModel.failPendingOrder(
+          createdOrder.id,
+          'Razorpay rejected the payment-link request; reserved stock was released.',
+          tx,
+        ));
+    }
+    throw new AppError(
+      error.message || 'Marketplace payment could not be prepared.',
+      error.statusCode || 502,
+      error.code || 'MARKETPLACE_PAYMENT_ERROR',
+      {
+        orderId: createdOrder.id,
+        orderNumber: String(createdOrder.order_number),
+        status: paymentFailed ? 'payment_failed' : 'payment_pending',
+      },
+    );
+  }
+  const payment = paymentResult.payment;
+  return {
+    order: {
+      id: createdOrder.id,
+      orderNumber: String(createdOrder.order_number),
+      status: payment.status === 'paid'
+        ? 'confirmed'
+        : payment.status === 'failed' ? 'payment_failed' : 'payment_pending',
+      total: Number(createdOrder.total),
+      currency: createdOrder.currency,
+      paymentMode: createdOrder.payment_mode,
+      createdAt: createdOrder.created_at,
+    },
+    payment,
+    sandbox: false,
+    message: payment.status === 'paid'
+      ? 'Payment received and order confirmed.'
+      : payment.status === 'failed'
+        ? 'Payment failed or expired. Add the products to your cart and try again.'
+        : payment.paymentUrl
+          ? 'Secure payment link created. The order will be confirmed after payment is captured.'
+          : 'Payment-link creation is still being reconciled. Check My Orders before retrying.',
+  };
 }
 
 function presentOrder(row) {
@@ -284,6 +367,7 @@ async function listOrders(user) {
 
 async function getOrder(user, id) {
   requireCompany(user, 'marketplace.read');
+  await customerPayments.getMarketplacePaymentState(user, id);
   const order = await marketplaceModel.getOrder(id, user.id, user.company_id);
   if (!order) throw new AppError('Order was not found.', 404, 'ORDER_NOT_FOUND');
   return {
@@ -311,7 +395,9 @@ async function getOrder(user, id) {
       amount: Number(order.payment.amount),
       currency: order.payment.currency,
       sandbox: Boolean(order.payment.metadata.sandbox),
-      charged: false,
+      paymentUrl: order.payment.short_url || null,
+      paidAt: order.payment.paid_at || null,
+      charged: order.payment.status === 'succeeded' && !order.payment.metadata.sandbox,
     },
   };
 }
@@ -325,6 +411,15 @@ async function changeOrderStatus(user, id, input) {
     if (!order) throw new AppError('Order was not found.', 404, 'ORDER_NOT_FOUND');
     if (!transitions[order.status] || !transitions[order.status].includes(input.status)) {
       throw new AppError(`Order cannot move from ${order.status} to ${input.status}.`, 409, 'INVALID_ORDER_TRANSITION');
+    }
+    if (input.status === 'cancelled' &&
+        order.payment_mode === 'provider' &&
+        order.payment_status === 'succeeded') {
+      throw new AppError(
+        'A provider-paid order cannot be cancelled until its payment has been refunded.',
+        409,
+        'MARKETPLACE_REFUND_REQUIRED',
+      );
     }
     await marketplaceModel.updateOrderStatus(
       id,

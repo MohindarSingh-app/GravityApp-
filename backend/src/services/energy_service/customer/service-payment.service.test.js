@@ -41,14 +41,71 @@ function createPaymentPool() {
     partner_tax_bps: null,
     customer_tax_bps: null,
   };
+  const marketplaceOrder = {
+    id: 'market-order',
+    order_number: 52,
+    user_id: 'customer-id',
+    company_id: 'company-id',
+    status: 'payment_pending',
+    payment_mode: 'provider',
+    currency: 'INR',
+    total: '125.50',
+  };
+  let marketplacePayment = null;
+  let restoredMarketplaceStock = 0;
+  let marketplaceHistory = 0;
   const client = {
     async query(sql, params = []) {
       const statement = sql.replace(/\s+/g, ' ').trim();
       if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(statement)) return { rows: [] };
       if (statement.startsWith('SELECT r.id AS request_id')) return { rows: [job] };
       if (statement.startsWith('SELECT request.id AS request_id')) return { rows: [milestone] };
+      if (statement.startsWith('SELECT id, order_number, user_id, company_id')) return { rows: [marketplaceOrder] };
       if (statement.startsWith('SELECT * FROM service_job_payments')) return { rows: [] };
       if (statement.startsWith('INSERT INTO service_job_payments')) return { rows: [payment] };
+      if (statement.startsWith('SELECT * FROM payments WHERE order_id')) return { rows: marketplacePayment ? [marketplacePayment] : [] };
+      if (statement.startsWith('INSERT INTO payments')) {
+        marketplacePayment = {
+          id: 'market-payment-row',
+          order_id: params[0],
+          provider: 'razorpay',
+          provider_reference: params[1],
+          status: 'pending',
+          amount: params[2],
+          currency: params[3],
+        };
+        return { rows: [marketplacePayment] };
+      }
+      if (statement.startsWith('SELECT * FROM payments WHERE id')) return { rows: marketplacePayment ? [marketplacePayment] : [] };
+      if (statement.startsWith('UPDATE payments')) {
+        if (statement.includes('SET status = $2')) {
+          Object.assign(marketplacePayment, {
+            status: params[1],
+            razorpay_payment_link_id: params[2] || marketplacePayment.razorpay_payment_link_id,
+            razorpay_payment_id: params[3] || marketplacePayment.razorpay_payment_id,
+            short_url: params[4] || marketplacePayment.short_url,
+            provider_status: params[5],
+            ...(params[1] === 'succeeded' ? { paid_at: new Date().toISOString() } : {}),
+          });
+        }
+        return { rows: [marketplacePayment], rowCount: 1 };
+      }
+      if (statement.startsWith('UPDATE orders')) {
+        const nextStatus = statement.includes("SET status = 'confirmed'")
+          ? 'confirmed'
+          : statement.includes("SET status = 'payment_failed'") ? 'payment_failed' : marketplaceOrder.status;
+        const changed = marketplaceOrder.status === 'payment_pending';
+        if (changed) marketplaceOrder.status = nextStatus;
+        return { rows: changed ? [{ id: marketplaceOrder.id }] : [], rowCount: changed ? 1 : 0 };
+      }
+      if (statement.startsWith('UPDATE products')) {
+        restoredMarketplaceStock += 1;
+        return { rows: [], rowCount: 1 };
+      }
+      if (statement.startsWith('INSERT INTO order_status_history')) {
+        marketplaceHistory += 1;
+        return { rows: [], rowCount: 1 };
+      }
       if (statement.startsWith('SELECT * FROM service_milestone_payments')) {
         return { rows: milestonePayment ? [milestonePayment] : [] };
       }
@@ -72,6 +129,24 @@ function createPaymentPool() {
     async connect() { return client; },
     async query(sql, params) {
       const statement = sql.replace(/\s+/g, ' ').trim();
+      if (statement.startsWith('UPDATE payments')) {
+        if (statement.includes('SET status = \'failed\'')) {
+          if (marketplacePayment) Object.assign(marketplacePayment, { status: 'failed', provider_status: 'rejected' });
+        } else {
+          Object.assign(marketplacePayment, {
+            razorpay_payment_link_id: params[1],
+            short_url: params[2],
+            provider_status: params[3],
+          });
+        }
+        return { rows: marketplacePayment ? [marketplacePayment] : [], rowCount: marketplacePayment ? 1 : 0 };
+      }
+      if (statement.startsWith('SELECT * FROM payments WHERE razorpay_payment_link_id')) {
+        return { rows: marketplacePayment && marketplacePayment.razorpay_payment_link_id === params[0] ? [marketplacePayment] : [] };
+      }
+      if (statement.startsWith('SELECT p.* FROM payments')) {
+        return { rows: marketplacePayment && marketplaceOrder.id === params[0] ? [marketplacePayment] : [] };
+      }
       if (statement.startsWith('UPDATE service_job_payments')) {
         if (statement.includes("SET status = 'paid'")) {
           Object.assign(payment, {
@@ -117,6 +192,11 @@ function createPaymentPool() {
       throw new Error(`Unexpected pool SQL: ${statement}`);
     },
     setMilestonePayment(row) { milestonePayment = row; },
+    setMarketplacePayment(row) { marketplacePayment = row; },
+    marketplaceOrder,
+    getMarketplacePayment() { return marketplacePayment; },
+    getMarketplaceHistoryCount() { return marketplaceHistory; },
+    getRestoredMarketplaceStockCount() { return restoredMarketplaceStock; },
   };
 }
 
@@ -151,6 +231,38 @@ test('payment link amount is taken from the completed job total, not a client-su
   assert.equal(providerBody.reference_id, 'QS-2026-000002-1');
   assert.equal(result.payment.status, 'pending');
   assert.equal(result.payment.paymentUrl, 'https://rzp.io/i/test');
+});
+
+test('marketplace checkout creates an INR payment link for the saved order total', async () => {
+  const pool = createPaymentPool();
+  let providerBody;
+  const payments = createServicePaymentService(pool, {
+    env: { RAZORPAY_KEY_ID: 'test-id', RAZORPAY_KEY_SECRET: 'test-secret' },
+    fetchImpl: async (_url, options) => {
+      providerBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        json: async () => ({
+          id: 'plink_market',
+          short_url: 'https://rzp.io/i/market',
+          reference_id: 'GH-52',
+          amount: 12550,
+          currency: 'INR',
+          status: 'created',
+        }),
+      };
+    },
+  });
+
+  const result = await payments.createMarketplacePaymentLink(
+    { id: 'customer-id', company_id: 'company-id' },
+    'market-order',
+  );
+  assert.equal(providerBody.amount, 12550);
+  assert.equal(providerBody.reference_id, 'GH-52');
+  assert.equal(providerBody.currency, 'INR');
+  assert.equal(result.payment.status, 'pending');
+  assert.equal(result.payment.paymentUrl, 'https://rzp.io/i/market');
 });
 
 test('demo payments never contact the provider and real links are disabled in demo mode', async () => {
@@ -230,6 +342,98 @@ test('payment webhook requires a valid HMAC and confirms the exact saved amount'
     { code: 'SERVICE_PAYMENT_AMOUNT_MISMATCH' },
   );
   assert.equal(mismatchPool.payment.status, 'created');
+});
+
+test('marketplace payment webhook confirms the order only for the exact captured total', async () => {
+  const secret = 'test-webhook-secret';
+  const pool = createPaymentPool();
+  pool.setMilestonePayment({
+    id: 'milestone-payment-row',
+    milestone_id: 29,
+    amount_paise: '12550',
+    razorpay_payment_link_id: 'other-link',
+    status: 'created',
+  });
+  const payment = {
+    id: 'market-payment-row',
+    order_id: 'market-order',
+    provider: 'razorpay',
+    provider_reference: 'GH-52',
+    razorpay_payment_link_id: 'plink_market',
+    amount: '125.50',
+    currency: 'INR',
+    status: 'pending',
+  };
+  pool.setMarketplacePayment(payment);
+  const body = Buffer.from(JSON.stringify({
+    event: 'payment_link.paid',
+    payload: {
+      payment_link: { entity: { id: 'plink_market', status: 'paid', amount: 12550, amount_paid: 12550, currency: 'INR' } },
+      payment: { entity: { id: 'pay_market' } },
+    },
+  }));
+  const signature = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  const payments = createServicePaymentService(pool, { env: { RAZORPAY_WEBHOOK_SECRET: secret } });
+
+  assert.deepEqual(await payments.processWebhook(body, signature), {
+    processed: true,
+    status: 'succeeded',
+    orderId: 'market-order',
+  });
+  assert.equal(payment.status, 'succeeded');
+  assert.equal(payment.razorpay_payment_id, 'pay_market');
+  assert.equal(pool.marketplaceOrder.status, 'confirmed');
+  assert.equal(pool.getMarketplaceHistoryCount(), 1);
+  assert.equal(pool.getRestoredMarketplaceStockCount(), 0);
+
+  const mismatchPool = createPaymentPool();
+  mismatchPool.setMarketplacePayment({ ...payment, status: 'pending' });
+  const mismatchBody = Buffer.from(JSON.stringify({
+    event: 'payment_link.paid',
+    payload: {
+      payment_link: { entity: { id: 'plink_market', status: 'paid', amount: 12550, amount_paid: 10000, currency: 'INR' } },
+    },
+  }));
+  const mismatchSignature = crypto.createHmac('sha256', secret).update(mismatchBody).digest('hex');
+  const mismatchPayments = createServicePaymentService(mismatchPool, { env: { RAZORPAY_WEBHOOK_SECRET: secret } });
+  await assert.rejects(
+    mismatchPayments.processWebhook(mismatchBody, mismatchSignature),
+    { code: 'MARKETPLACE_PAYMENT_AMOUNT_MISMATCH' },
+  );
+  assert.equal(mismatchPool.marketplaceOrder.status, 'payment_pending');
+  assert.equal(mismatchPool.getRestoredMarketplaceStockCount(), 0);
+});
+
+test('expired marketplace payment links fail the order and release reserved stock once', async () => {
+  const secret = 'test-webhook-secret';
+  const pool = createPaymentPool();
+  pool.setMarketplacePayment({
+    id: 'market-payment-row',
+    order_id: 'market-order',
+    provider: 'razorpay',
+    provider_reference: 'GH-52',
+    razorpay_payment_link_id: 'plink_market',
+    amount: '125.50',
+    currency: 'INR',
+    status: 'pending',
+  });
+  const body = Buffer.from(JSON.stringify({
+    event: 'payment_link.expired',
+    payload: {
+      payment_link: { entity: { id: 'plink_market', status: 'expired', amount: 12550, currency: 'INR' } },
+    },
+  }));
+  const signature = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  const payments = createServicePaymentService(pool, { env: { RAZORPAY_WEBHOOK_SECRET: secret } });
+
+  assert.deepEqual(await payments.processWebhook(body, signature), {
+    processed: true,
+    status: 'failed',
+    orderId: 'market-order',
+  });
+  assert.equal(pool.marketplaceOrder.status, 'payment_failed');
+  assert.equal(pool.getRestoredMarketplaceStockCount(), 1);
+  assert.equal(pool.getMarketplaceHistoryCount(), 1);
 });
 
 test('milestone payment webhook updates only the matching saved milestone capture', async () => {

@@ -110,20 +110,27 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
         refreshToken: refreshToken || '',
       }, nextRoute);
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.message || 'Verification failed. Please try again.');
+      const message = err.response?.data?.message || 'Verification failed. Please try again.';
+      if (message.includes('Too many incorrect attempts')) setOtp('');
+      setErrorMessage(message);
     } finally {
       setLoading(false);
     }
   };
 
   const handleResendOtp = async () => {
+    if (loading || !canResend) return;
     setLoading(true);
+    setError('');
+    setErrorMessage(null);
     try {
       const response = await apiService.loginRequestOtp(mobile, purpose);
       if (response.success) {
         setResendTimer(30);
         setCanResend(false);
         setOtp('');
+        setError('');
+        setErrorMessage(null);
         setDevOtp(response.data?.devOtp ? String(response.data.devOtp) : '');
       } else {
         setError(response.message || 'Failed to resend OTP');

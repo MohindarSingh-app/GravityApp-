@@ -22,7 +22,7 @@ const updateCartItem = requestSchema(z.object({
 
 const checkout = requestSchema(z.object({
   siteId: z.string().uuid(),
-  paymentMode: z.enum(['sandbox', 'provider']).default('sandbox'),
+  paymentMode: z.enum(['sandbox', 'provider']).default('provider'),
 }).strict());
 
 const orderListQuery = requestSchema(

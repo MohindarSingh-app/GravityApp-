@@ -27,7 +27,7 @@ const { isDemoModeEnabled } = require('../../utils/demo-mode');
 
 const JobService = {
   /** Open requests filtered by role and approved expertise, if configured. */
-  async listOpenJobs(user) {
+  async listEligibleOpenJobs(user) {
     const registrations = await RegistrationModel.findByMobile(user.mobile);
     const application = registrations.find((record) => record.partner_role === user.role && record.status !== 'draft')
       || await RegistrationModel.findLatestByUserAndRole(user.id, user.role);
@@ -186,6 +186,32 @@ const JobService = {
     });
   },
 
+  /** Service requests are visible only to the current unexpired recipient. */
+  async listOpenJobs(user) {
+    const eligibleJobs = await this.listEligibleOpenJobs(user);
+    if (user.role !== 'service_partner') return eligibleJobs;
+    const serviceJobs = eligibleJobs.filter((job) => job.jobType === 'service');
+    if (!serviceJobs.length) return eligibleJobs;
+
+    const activeOffers = user.is_online && !user.is_busy
+      ? await PartnerResponseModel.findActiveOfferForPartner(user.id, nowIso())
+      : [];
+    const offeredJobIds = new Set(activeOffers.map((offer) => String(offer.job_id)));
+    return eligibleJobs.map((job) => {
+      if (job.jobType !== 'service') return job;
+      const isCurrentOffer = offeredJobIds.has(String(job.id));
+      if (isCurrentOffer) return { ...job, offerState: 'offered' };
+      return {
+        ...job,
+        offerState: 'waiting',
+        customerName: 'Hidden',
+        customerCompany: 'Hidden',
+        customerPhoneMasked: null,
+        siteAddress: '',
+      };
+    });
+  },
+
   /** Panel makers and workshop partners must not see customer contact data. */
   canSeePii(user) {
     return !['panel_maker', 'repairing_partner'].includes(user.role);
@@ -208,13 +234,18 @@ const JobService = {
     if (!job) throw ApiError.notFound('Job not found');
 
     const isAssigned = String(job.assigned_partner_id) === String(user.id);
+    let offerState = null;
     if (!isAssigned) {
       if (job.status !== 'open') {
         throw ApiError.forbidden('You are not assigned to this job');
       }
       const visibleOpenJobs = await this.listOpenJobs(user);
-      if (!visibleOpenJobs.some((visible) => String(visible.id) === String(job.id))) {
+      const visibleJob = visibleOpenJobs.find((visible) => String(visible.id) === String(job.id));
+      if (!visibleJob) {
         throw ApiError.forbidden('This job is not available for your role and approved expertise');
+      }
+      if (job.job_type === 'service' && user.role === 'service_partner') {
+        offerState = visibleJob.offerState || 'waiting';
       }
     }
 
@@ -224,6 +255,14 @@ const JobService = {
     const history = await StageHistoryModel.findByJob(job.id);
 
     const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
+    if (offerState) {
+      api.offerState = offerState;
+      if (offerState !== 'offered') {
+        api.customerName = 'Hidden';
+        api.customerCompany = 'Hidden';
+        api.siteAddress = '';
+      }
+    }
     api.workflow = FIELD_WORKFLOW_STEPS.map((definition) => {
       const record = steps.find((step) => step.step_number === definition.stepNumber);
       return {
@@ -258,7 +297,9 @@ const JobService = {
       note: entry.note,
       createdAt: entry.created_at,
     }));
-    api.customerPhoneMasked = maskPhone(job.customer_phone);
+    api.customerPhoneMasked = offerState && offerState !== 'offered'
+      ? null
+      : maskPhone(job.customer_phone);
     api.issueTagOptions = ISSUE_TAGS;
 
     return api;

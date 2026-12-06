@@ -53,6 +53,10 @@ const tables = {
       is_online: { type: 'bool', default: 0 },
       // 0 = not busy, 1 = busy (blocks further offers until completion)
       is_busy: { type: 'bool', default: 0 },
+      current_latitude: { type: 'real' },
+      current_longitude: { type: 'real' },
+      location_accuracy_m: { type: 'real' },
+      location_updated_at: { type: 'datetime' },
       partner_since: { type: 'datetime' },
       reference_id: { type: 'text' },
       created_at: { type: 'datetime' },
@@ -64,6 +68,7 @@ const tables = {
       { name: 'role', columns: ['role'] },
       { name: 'status', columns: ['status'] },
       { name: 'availability', columns: ['role', 'status', 'is_online', 'is_busy'] },
+      { name: 'availability_location', columns: ['role', 'status', 'is_online', 'is_busy', 'location_updated_at'] },
     ],
   },
 
@@ -502,15 +507,17 @@ const tables = {
       id: { type: 'id' },
       job_id: { type: 'int', references: { table: 'jobs', column: 'id' } },
       partner_id: { type: 'int', references: { table: 'users', column: 'id' } },
-      // accepted | declined
+      // offered | accepted | declined | expired
       response: { type: 'text' },
       decline_reason: { type: 'text' },
+      offer_expires_at: { type: 'datetime' },
       created_at: { type: 'datetime' },
     },
     indexes: [
       { name: 'job', columns: ['job_id'] },
       { name: 'job_partner', columns: ['job_id', 'partner_id'], unique: true },
       { name: 'partner', columns: ['partner_id', 'id'] },
+      { name: 'response_offer_expiry', columns: ['response', 'offer_expires_at'] },
     ],
   },
 

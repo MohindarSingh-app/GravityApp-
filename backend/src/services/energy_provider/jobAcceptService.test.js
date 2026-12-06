@@ -13,6 +13,7 @@ test('a concurrent losing acceptance cannot clear the winning partner busy flag'
   const originalDriver = db.driver;
   const originalTransaction = db.transaction;
   const originalFindById = JobModel.findById;
+  const originalLockOpenJob = JobModel.lockOpenJob;
   const originalToApi = JobModel.toApi;
   const originalListOpenJobs = JobCoreService.listOpenJobs;
   const originalNotificationCreate = NotificationModel.create;
@@ -38,7 +39,7 @@ test('a concurrent losing acceptance cannot clear the winning partner busy flag'
       const previousJobs = new Map([...jobs].map(([id, job]) => [id, { ...job }]));
       const handle = {
         async run(sql, params) {
-          if (sql.includes('UPDATE `users` SET `is_busy` = 1')) {
+          if (sql.includes('UPDATE `users`') && sql.includes('`is_busy` = 1')) {
             if (partnerBusy || !partner.is_online) return { affectedRows: 0 };
             partnerBusy = true;
             return { affectedRows: 1 };
@@ -70,6 +71,10 @@ test('a concurrent losing acceptance cannot clear the winning partner busy flag'
     return execution;
   };
   JobModel.findById = async (id) => jobs.get(Number(id)) || null;
+  JobModel.lockOpenJob = async (id) => {
+    const job = jobs.get(Number(id));
+    return job && job.status === 'open' ? job : null;
+  };
   JobModel.toApi = (job) => ({
     id: job.id,
     status: job.status,
@@ -83,6 +88,7 @@ test('a concurrent losing acceptance cannot clear the winning partner busy flag'
     db.driver = originalDriver;
     db.transaction = originalTransaction;
     JobModel.findById = originalFindById;
+    JobModel.lockOpenJob = originalLockOpenJob;
     JobModel.toApi = originalToApi;
     JobCoreService.listOpenJobs = originalListOpenJobs;
     NotificationModel.create = originalNotificationCreate;
