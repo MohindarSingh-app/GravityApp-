@@ -25,8 +25,8 @@ const getProfile = asyncHandler(async (req, res) => {
   const applicationApi = application ? RegistrationModel.toApi(application) : null;
   const specializationStatus = [applicationApi?.specializations?.approvalStatus, applicationApi?.specializationStatus, user.specialization_status]
     .find((status) => status && status !== 'unsubmitted') || 'unsubmitted';
-  const approvedRoleAccounts = roleAccounts.filter((account) => account.status === 'approved' && account.role !== 'admin');
-  const availableRoles = [...new Map(approvedRoleAccounts.map((account) => [account.role, {
+  const partnerRoleAccounts = roleAccounts.filter((account) => account.role !== 'admin');
+  const availableRoles = [...new Map(partnerRoleAccounts.map((account) => [account.role, {
     role: account.role,
     status: account.status,
     userId: account.id,

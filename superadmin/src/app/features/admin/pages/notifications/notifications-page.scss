@@ -30,8 +30,7 @@
 .inbox-heading,
 .list-heading,
 .mail-sender-line,
-.mail-subject-line,
-.detail-heading {
+.mail-subject-line {
   justify-content: space-between;
 }
 
@@ -221,7 +220,8 @@
 .action-button:focus-visible,
 .mark-read-button:focus-visible,
 .filter-chip:focus-visible,
-.mail-row-main:focus-visible {
+.mail-row-main:focus-visible,
+.detail-back-button:focus-visible {
   outline: 2px solid var(--theme-1);
   outline-offset: 2px;
 }
@@ -392,6 +392,28 @@
   font-weight: 750;
 }
 
+.detail-back-button { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--t-2); cursor: pointer; }
+.detail-heading-copy { min-width: 0; flex: 1; }
+.notification-detail-view { display: grid; min-width: 0; gap: 14px; padding: 20px; }
+.dialog-intro { margin: 0; }
+.dialog-summary-grid, .event-context-grid, .detail-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.summary-cell, .context-card, .detail-field { min-width: 0; padding: 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.summary-cell, .context-card { display: grid; align-content: start; gap: 6px; }
+.summary-cell > span, .context-label, .detail-field dt { color: var(--t-3); font-size: 9px; font-weight: 750; letter-spacing: .04em; }
+.summary-cell time, .summary-cell strong, .context-card strong { color: var(--t); font-size: 11px; font-weight: 750; overflow-wrap: anywhere; }
+.explanation-card { display: grid; gap: 6px; padding: 12px; border: 1px solid rgba(var(--theme-1-rgb), .16); border-radius: 9px; background: rgba(var(--theme-1-rgb), .045); }
+.explanation-card h3, .audit-details-heading h3 { margin: 0; color: var(--t); font-size: 11px; }
+.explanation-card p, .audit-details-heading p { margin: 0; color: var(--t-2); font-size: 10px; overflow-wrap: anywhere; }
+.audit-details { display: grid; gap: 10px; }
+.audit-details-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.audit-details-heading p { margin-top: 4px; }
+.detail-fields { margin: 0; gap: 7px; }
+.detail-field { background: var(--surface); }
+.detail-field dd { margin: 4px 0 0; color: var(--t); font-size: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.audit-provenance { color: var(--t-3); font-size: 9px; }
+.detail-footer { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.detail-footer .action-button { gap: 7px; }
+
 .list-heading h2 span {
   display: inline-grid;
   min-width: 20px;
@@ -542,61 +564,8 @@
   box-shadow: 0 0 0 3px rgba(var(--theme-1-rgb), .1);
 }
 
-.message-detail {
-  margin: 0 17px 16px 65px;
-  padding: 16px 18px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 3px 10px rgba(15, 23, 42, .035);
-}
-
-.detail-heading {
-  gap: 10px;
-}
-
-.detail-heading time {
-  color: var(--t-3);
-  font-size: 9px;
-}
-
-.message-detail h3 {
-  margin: 10px 0 9px;
-  color: var(--t);
-  font-size: 14px;
-}
-
-.message-detail p {
-  margin: 5px 0;
-  color: var(--t-2);
-  font-size: 10px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.message-detail p strong {
-  color: var(--t);
-}
-
-.message-detail .detail-body {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  color: var(--t-2);
-  font-size: 11px;
-}
-
-.mark-read-button {
-  min-height: 30px;
-  margin-top: 10px;
-  padding: 6px 9px;
-  border-color: rgba(var(--theme-1-rgb), .2);
-  color: var(--theme-1);
-}
-
 .read-indicator {
   display: inline-block;
-  margin-top: 12px;
   color: var(--t-3);
   font-size: 9px;
   font-weight: 700;
@@ -735,6 +704,9 @@
     padding: 6px;
   }
 
+  .notification-detail-view { padding: 14px; }
+  .dialog-summary-grid, .event-context-grid, .detail-fields { grid-template-columns: 1fr; }
+
   .filter-chip {
     flex-direction: column;
     min-height: 54px;
@@ -769,11 +741,6 @@
   .mail-sender-line strong,
   .mail-subject-line > strong {
     max-width: 100%;
-  }
-
-  .message-detail {
-    margin: 0 10px 12px 50px;
-    padding: 12px;
   }
 
   .list-heading {

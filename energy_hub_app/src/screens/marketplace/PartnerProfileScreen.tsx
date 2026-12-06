@@ -7,13 +7,13 @@ import { useAuth } from '../../providers/AuthProvider';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { AppButton } from '../../components/AppButton';
 import { AppTextInput } from '../../components/AppTextInput';
-import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
+import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { apiService } from '../../services/api';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { UserRole } from '../../types';
 import { registerThemeStyles, theme } from '../../components/theme';
-import { AppearanceSwitch } from '../../components/AppearanceSwitch';
 import { categorySkills, readSpecializationState, SpecializationCategoryMap } from './specializationProfile';
+import { normalizeDateOfBirth, normalizeDateOfBirthInput } from '../../utils/dateOfBirth';
 
 /* Profile colors follow the active light or dark theme. */
 const build_UI = () => ({
@@ -185,6 +185,9 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
   const approvedIds = new Set(approvedItems.map((item) => item.id));
   const pendingItems = expertiseItems(pendingExpertise).filter((item) => !approvedIds.has(item.id));
   const savedItems = expertiseItems(savedExpertise).filter((item) => !approvedIds.has(item.id));
+  const approvedPreview = approvedItems.slice(0, 3);
+  const pendingPreview = pendingItems.slice(0, 3);
+  const savedPreview = savedItems.slice(0, 3);
   const activeSpecializationCount = Object.values(approvedExpertise).filter((value) => value.enabled || categorySkills(value).length).length
     || Object.values(savedExpertise).filter((value) => value.enabled || categorySkills(value).length).length;
   const documents: Array<{ type?: string; fileName?: string; status?: string }> = profile?.documents || [];
@@ -221,6 +224,19 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     setProfileError('');
   };
   const savePersonal = async () => {
+    if (personalDraft.fullName.trim().length < 2) {
+      setProfileError('Enter a valid full name.');
+      return;
+    }
+    if (personalDraft.address.trim().length < 5) {
+      setProfileError('Enter a complete address.');
+      return;
+    }
+    const dateOfBirth = normalizeDateOfBirth(personalDraft.dateOfBirth);
+    if (!dateOfBirth) {
+      setProfileError('Enter a valid date of birth in YYYY-MM-DD or DD/MM/YYYY format.');
+      return;
+    }
     const emergencyContact = normalizeIndianMobileInput(personalDraft.emergencyContact);
     if (!isValidIndianMobile(emergencyContact)) {
       setProfileError('Enter a valid 10-digit Indian emergency contact mobile number.');
@@ -229,7 +245,7 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     setSaving(true);
     setProfileError('');
     try {
-      await apiService.updatePartnerProfile({ ...personalDraft, emergencyContact });
+      await apiService.updatePartnerProfile({ ...personalDraft, dateOfBirth, emergencyContact });
       const refreshed = await apiService.getProfile();
       setProfile(refreshed.data || {});
       setEditingPersonal(false);
@@ -308,12 +324,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
           <View style={styles.roleAccountRow}>
             {availableRoleAccounts.map((account: { role: string; status: string; registrationId?: number | null }) => {
               const active = account.role === currentRole;
+              const approved = account.status === 'approved';
               return (
                 <TouchableOpacity
                   key={account.role}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  disabled={active || saving}
+                  disabled={active || saving || !approved}
                   onPress={async () => {
                     setSaving(true);
                     try {
@@ -324,9 +341,11 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                       setProfileError(switchError.response?.data?.message || 'Could not switch role.');
                     } finally { setSaving(false); }
                   }}
-                  style={[styles.roleAccountButton, active && styles.roleAccountButtonActive]}
+                  style={[styles.roleAccountButton, active && styles.roleAccountButtonActive, !approved && styles.roleAccountButtonDisabled]}
                 >
-                  <Text style={[styles.roleAccountText, active && styles.roleAccountTextActive]}>{theme_roleLabel(account.role)}</Text>
+                  <Text style={[styles.roleAccountText, active && styles.roleAccountTextActive, !approved && styles.roleAccountTextDisabled]}>
+                    {theme_roleLabel(account.role)}{!approved ? ` · ${account.status}` : ''}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -393,11 +412,14 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                 <Text style={[styles.expertiseHeadingText, { color: UI.greenText }]}>Approved · active for matching</Text>
               </View>
               <View style={styles.chipWrap}>
-                {approvedItems.map((item) => (
+                {approvedPreview.map((item) => (
                   <View key={item.id} style={styles.approvedTag}>
                     <Text style={styles.approvedTagText}>{item.label}</Text>
                   </View>
                 ))}
+                {approvedItems.length > approvedPreview.length ? (
+                  <View style={styles.approvedTag}><Text style={styles.approvedTagText}>+{approvedItems.length - approvedPreview.length} more</Text></View>
+                ) : null}
               </View>
             </View>
           ) : null}
@@ -408,21 +430,27 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                 <Text style={[styles.expertiseHeadingText, { color: UI.amberText2 }]}>Waiting for approval</Text>
               </View>
               <View style={styles.chipWrap}>
-                {pendingItems.map((item) => (
+                {pendingPreview.map((item) => (
                   <View key={item.id} style={styles.pendingTag}>
                     <Text style={styles.pendingTagText}>{item.label}</Text>
                   </View>
                 ))}
+                {pendingItems.length > pendingPreview.length ? (
+                  <View style={styles.pendingTag}><Text style={styles.pendingTagText}>+{pendingItems.length - pendingPreview.length} more</Text></View>
+                ) : null}
               </View>
             </View>
           ) : null}
           {savedItems.length ? (
             <View style={styles.chipWrap}>
-              {savedItems.map((item) => (
+              {savedPreview.map((item) => (
                 <View key={item.id} style={styles.approvedTag}>
                   <Text style={styles.approvedTagText}>{item.label}</Text>
                 </View>
               ))}
+              {savedItems.length > savedPreview.length ? (
+                <View style={styles.approvedTag}><Text style={styles.approvedTagText}>+{savedItems.length - savedPreview.length} more</Text></View>
+              ) : null}
             </View>
           ) : null}
           {!approvedItems.length && !pendingItems.length && !savedItems.length ? (
@@ -461,9 +489,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
               {editingPersonal ? (
                 <>
                   <AppTextInput label="Full name" value={personalDraft.fullName} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, fullName: value }))} />
-                  <AppTextInput label="Date of birth (YYYY-MM-DD)" value={personalDraft.dateOfBirth} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, dateOfBirth: value }))} />
+                  <AppTextInput label="Date of birth (YYYY-MM-DD)" value={personalDraft.dateOfBirth} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, dateOfBirth: normalizeDateOfBirthInput(value) }))} maxLength={10} />
                   <AppTextInput label="Address" value={personalDraft.address} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, address: value }))} multiline />
-                  <AppTextInput label="Emergency contact" value={personalDraft.emergencyContact} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, emergencyContact: normalizeIndianMobileInput(value) }))} keyboardType="phone-pad" maxLength={16} />
+                  <PhoneNumberInput
+                    label="Emergency contact"
+                    value={personalDraft.emergencyContact}
+                    onChangeText={(value) => setPersonalDraft((current) => ({ ...current, emergencyContact: normalizeIndianMobileInput(value) }))}
+                  />
                   <AppTextInput label="Qualification details" value={personalDraft.qualificationDetails} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, qualificationDetails: value }))} />
                   <AppButton title="Save personal details" onPress={savePersonal} loading={saving} />
                 </>
@@ -554,10 +586,15 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
           ) : null}
         </TouchableOpacity>
 
-        <AppearanceSwitch />
-
         {/* ══ Menu — Help + Edit + Logout ══ */}
         <View style={[styles.menuBlock, { marginTop: 18 }]}>
+          <MenuRow
+            emoji="🔗"
+            bg={UI.purpleLight}
+            label="Referral program"
+            sub="Share your link · 20% on up to 3 accepted services"
+            onPress={() => navigation.navigate('Referrals')}
+          />
           <MenuRow
             emoji="🎧"
             bg={UI.blueLight}
@@ -699,8 +736,10 @@ const build_styles = () => StyleSheet.create({
   roleAccountRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 18, marginTop: 12 },
   roleAccountButton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: UI.bd2, backgroundColor: UI.surface },
   roleAccountButtonActive: { backgroundColor: UI.blueLight, borderColor: UI.blue, borderWidth: 1.5 },
+  roleAccountButtonDisabled: { opacity: 0.55 },
   roleAccountText: { fontSize: 11.5, fontWeight: '700', color: UI.text2 },
   roleAccountTextActive: { color: UI.blueText },
+  roleAccountTextDisabled: { color: UI.text3 },
   profileError: { fontSize: 11.5, fontWeight: '600', color: UI.red, marginHorizontal: 18, marginTop: 10 },
 
   areaEditRow: { gap: 8, marginBottom: 12 },

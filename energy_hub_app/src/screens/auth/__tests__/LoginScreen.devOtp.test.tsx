@@ -16,7 +16,7 @@ jest.mock('../../../services/api', () => ({
   },
 }));
 
-jest.mock('../../../../../shared/api-config', () => ({ DEMO_MODE_ENABLED: false }));
+jest.mock('../../../config/demoBuild', () => ({ DEMO_MODE_ENABLED: false }));
 
 describe('LoginScreen development OTP', () => {
   it('passes the server-provided OTP to verification on a non-demo build', async () => {

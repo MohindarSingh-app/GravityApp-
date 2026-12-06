@@ -23,6 +23,7 @@ import { WorkshopJobDetailScreen } from '../screens/marketplace/WorkshopJobDetai
 import { SupplierCatalogScreen } from '../screens/marketplace/SupplierCatalogScreen';
 import { ScheduleScreen } from '../screens/marketplace/ScheduleScreen';
 import { PartnerProfileScreen } from '../screens/marketplace/PartnerProfileScreen';
+import { ReferralsScreen } from '../screens/marketplace/ReferralsScreen';
 import { EarningsScreen } from '../screens/marketplace/EarningsScreen';
 import { SpecializationsScreen } from '../screens/marketplace/SpecializationsScreen';
 import { JobCompletedScreen } from '../screens/marketplace/JobCompletedScreen';
@@ -56,6 +57,7 @@ export type RootStackParamList = {
   Schedule: undefined;
   AdminSchedule: undefined;
   PartnerProfile: undefined;
+  Referrals: undefined;
   Notifications: undefined;
   HelpSupport: undefined;
   Specializations: undefined;
@@ -111,6 +113,7 @@ const AuthenticatedScreens = (
     <Stack.Screen name="Earnings" component={EarningsScreen} />
     <Stack.Screen name="Schedule" component={ScheduleScreen} />
     <Stack.Screen name="PartnerProfile" component={PartnerProfileScreen} />
+    <Stack.Screen name="Referrals" component={ReferralsScreen} />
     <Stack.Screen name="Notifications" component={NotificationsScreen} />
     <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
     <Stack.Screen name="Specializations" component={SpecializationsScreen} />

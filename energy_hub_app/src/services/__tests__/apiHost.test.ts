@@ -1,21 +1,14 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import {
-  API_MODE,
-  DEMO_MODE_ENABLED,
-  LIVE_API_URL,
-  resolveApiUrl,
-} from '../../../../shared/api-config';
+import { API_URL } from '../../config/apiConfig';
+import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 import { resolveApiHost } from '../apiHost';
 
 describe('resolveApiHost', () => {
   it('uses local API and demo behavior only in development builds', () => {
     const developmentBuild = typeof __DEV__ !== 'undefined' && __DEV__;
 
-    expect(API_MODE).toBe(developmentBuild ? 'local' : 'live');
     expect(DEMO_MODE_ENABLED).toBe(developmentBuild);
-    expect(resolveApiUrl('http://localhost:3000', true)).toBe('http://localhost:3000');
-    expect(resolveApiUrl(undefined, true)).toBeUndefined();
-    expect(resolveApiUrl('http://localhost:3000', false)).toBe(LIVE_API_URL);
+    expect(API_URL).toBe(developmentBuild ? 'http://localhost:3000' : 'https://gravityapp.onrender.com');
   });
 
   it('enables demo behavior in a demo release while retaining the live API URL', () => {
@@ -25,9 +18,8 @@ describe('resolveApiHost', () => {
 
     try {
       jest.isolateModules(() => {
-        const demoConfig = require('../../../../shared/api-config');
+        const demoConfig = require('../../config/demoBuild');
         expect(demoConfig.DEMO_MODE_ENABLED).toBe(true);
-        expect(demoConfig.resolveApiUrl(undefined, false)).toBe(demoConfig.LIVE_API_URL);
       });
     } finally {
       if (originalDemoBuild === undefined) {

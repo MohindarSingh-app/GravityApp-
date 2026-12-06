@@ -276,7 +276,6 @@ export function ProfileScreen() {
             ))}
           </View>
         ) : null}
-        <ListItem compact glyph="sun" title="Appearance" onPress={() => navigation.navigate('Appearance')} />
         <ListItem compact glyph="bell" title="Notifications" onPress={() => navigation.navigate('Notifications')} />
         <ListItem compact glyph="cover" title="Help & Support" onPress={() => navigation.navigate('HelpSupport')} />
         <Button title="Logout" variant="danger" onPress={logout} />

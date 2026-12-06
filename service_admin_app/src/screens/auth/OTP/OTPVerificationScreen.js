@@ -9,7 +9,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { otpFailureMessage, retryAfterSeconds } from '../../../utils/errors';
 import { validateOtp } from '../../../utils/validators';
-import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 
 export function OTPVerificationScreen() {
   const navigation = useNavigation();

@@ -20,7 +20,7 @@ jest.mock('../../../services/api', () => ({
   },
 }));
 
-jest.mock('../../../../../shared/api-config', () => ({ DEMO_MODE_ENABLED: false }));
+jest.mock('../../../config/demoBuild', () => ({ DEMO_MODE_ENABLED: false }));
 
 describe('RegisterScreen', () => {
   it('accepts valid 10-digit Indian mobile numbers and normalizes common prefixes', () => {

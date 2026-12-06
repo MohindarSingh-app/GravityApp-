@@ -4,8 +4,7 @@ import { customerApi } from '../../api/resources';
 import { Button } from '../Button';
 import { useTheme } from '../../theme/ThemeContext';
 import { getErrorMessage } from '../../utils/errors';
-
-const { DEMO_MODE_ENABLED } = require('../../../../shared/api-config');
+import { DEMO_MODE_ENABLED } from '../../config/demoMode';
 
 export function CustomerSchedulePanel({ requestId }) {
   const { colors } = useTheme();

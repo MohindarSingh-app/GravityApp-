@@ -1,10 +1,10 @@
 import { config } from '../config/env';
+import { DEMO_MODE_ENABLED } from '../config/demoMode';
 import { getDeviceMeta } from '../storage/preferences';
 import { secureStorage } from '../storage/secureStorage';
 import { ApiError } from '../utils/errors';
 import { getMockForPath } from './mockData';
 import Config from 'react-native-config';
-const { DEMO_MODE_ENABLED } = require('../../../shared/api-config');
 
 let accessToken = null;
 let refreshPromise = null;

@@ -19,7 +19,7 @@ import { apiService } from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
 import { ScheduleBody } from './ScheduleScreen';
 import { firstNewOpenJob } from './jobFeed';
-import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 
 /* Semantic aliases keep urgency-specific styling readable while sourcing every
    value from the shared EnergyHub design system. */

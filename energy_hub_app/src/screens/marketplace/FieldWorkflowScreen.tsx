@@ -9,7 +9,7 @@ import { SignaturePad } from '../../components/SignaturePad';
 import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { captureJobLocation, watchActiveJobLocation } from '../../services/jobLocation';
-import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 
