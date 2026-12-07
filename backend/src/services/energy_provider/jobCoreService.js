@@ -196,11 +196,17 @@ const JobService = {
     const activeOffers = user.is_online && !user.is_busy
       ? await PartnerResponseModel.findActiveOfferForPartner(user.id, nowIso())
       : [];
-    const offeredJobIds = new Set(activeOffers.map((offer) => String(offer.job_id)));
+    const activeOfferByJobId = new Map(activeOffers.map((offer) => [String(offer.job_id), offer]));
     return eligibleJobs.map((job) => {
       if (job.jobType !== 'service') return job;
-      const isCurrentOffer = offeredJobIds.has(String(job.id));
-      if (isCurrentOffer) return { ...job, offerState: 'offered' };
+      const activeOffer = activeOfferByJobId.get(String(job.id));
+      if (activeOffer) {
+        return {
+          ...job,
+          offerState: 'offered',
+          offerExpiresAt: activeOffer.offer_expires_at,
+        };
+      }
       return {
         ...job,
         offerState: 'waiting',
@@ -235,6 +241,7 @@ const JobService = {
 
     const isAssigned = String(job.assigned_partner_id) === String(user.id);
     let offerState = null;
+    let offerExpiresAt = null;
     if (!isAssigned) {
       if (job.status !== 'open') {
         throw ApiError.forbidden('You are not assigned to this job');
@@ -246,6 +253,7 @@ const JobService = {
       }
       if (job.job_type === 'service' && user.role === 'service_partner') {
         offerState = visibleJob.offerState || 'waiting';
+        offerExpiresAt = visibleJob.offerExpiresAt || null;
       }
     }
 
@@ -257,6 +265,9 @@ const JobService = {
     const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
     if (offerState) {
       api.offerState = offerState;
+      if (offerState === 'offered') {
+        api.offerExpiresAt = offerExpiresAt;
+      }
       if (offerState !== 'offered') {
         api.customerName = 'Hidden';
         api.customerCompany = 'Hidden';

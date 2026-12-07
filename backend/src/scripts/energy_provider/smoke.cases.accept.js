@@ -58,6 +58,13 @@ module.exports = async function acceptanceCases() {
   check('current offer recipient sees the offered state', openJobs[0]?.offerState === 'offered');
   const queuedJobs = await JobService.listOpenJobs(partnerB);
   const queuedJob = queuedJobs.find((item) => String(item.id) === String(job.id));
+  const offeredDetail = await JobService.getJobDetail(partnerA, job.id);
+  check(
+    'current offer deadline is visible only to its recipient',
+    Boolean(openJobs[0]?.offerExpiresAt)
+      && offeredDetail.offerExpiresAt === openJobs[0].offerExpiresAt
+      && !('offerExpiresAt' in (queuedJob || {})),
+  );
   check('other eligible partners can see a queued service job', Boolean(queuedJob));
   check(
     'queued service job hides customer name, phone, and exact address',

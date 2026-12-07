@@ -48,6 +48,33 @@ describe('JobDetailScreen', () => {
     getJob.mockRestore();
   });
 
+  it('disables acceptance and refreshes the UI when the service offer deadline has passed', async () => {
+    const expiredOffer = {
+      id: 10,
+      jobType: 'service',
+      status: 'open',
+      offerState: 'offered' as const,
+      offerExpiresAt: '2026-01-01T00:00:00.000Z',
+      referenceId: 'JOB-10',
+    };
+    const getJob = jest.spyOn(apiService, 'getJob').mockResolvedValue({ data: expiredOffer });
+    const navigation = { canGoBack: () => true, goBack: jest.fn(), navigate: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <JobDetailScreen
+          navigation={navigation}
+          route={{ params: { jobId: 10, job: expiredOffer } }}
+        />
+      </UserPreferencesProvider>
+    );
+
+    expect(await screen.findByText('Offer expired')).toBeTruthy();
+    expect(screen.queryByText('Accept request')).toBeNull();
+    expect(await screen.findByText('Checking availability for the next partner offer.')).toBeTruthy();
+
+    getJob.mockRestore();
+  });
+
   it('lets an assigned partner file a database-backed dispute against the job', async () => {
     const getJob = jest.spyOn(apiService, 'getJob')
       .mockResolvedValue({ data: { id: 8, status: 'accepted', stage: 'accepted', referenceId: 'JOB-8' } });

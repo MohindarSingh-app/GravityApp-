@@ -252,7 +252,7 @@ PartnerResponseModel.findActiveOfferForJob = async (jobId, timestamp = nowIso(),
 
 PartnerResponseModel.findActiveOfferForPartner = async (partnerId, timestamp = nowIso(), handle = db) =>
   handle.query(
-    `SELECT \`job_id\` FROM \`job_partner_responses\`
+    `SELECT \`job_id\`, \`offer_expires_at\` FROM \`job_partner_responses\`
       WHERE \`partner_id\` = ? AND \`response\` = 'offered' AND \`offer_expires_at\` > ?`,
     [partnerId, timestamp]
   );
