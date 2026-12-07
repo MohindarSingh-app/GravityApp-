@@ -34,6 +34,8 @@ const {
 } = require('../../utils/energy_provider/constants');
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 const customerOtpService = require('../energy_service/otp.service');
+const { distanceKm } = require('./serviceOfferDispatch');
+const { presentTripEstimate, roundedKm, visitAmount } = require('./tripFees');
 
 /** Platform commission taken from every completed service job. */
 const PLATFORM_COMMISSION_RATE = 0.1;
@@ -104,7 +106,15 @@ const WorkflowService = {
       : this.validateCoordinates(payload.location);
 
     const checkedInAt = nowIso();
+    let tripEstimate = null;
     await db.transaction(async (handle) => {
+      const currentJob = await handle.get(
+        `SELECT * FROM \`jobs\` WHERE \`id\` = ?${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+        [job.id],
+      );
+      if (!currentJob || String(currentJob.assigned_partner_id) !== String(user.id)) {
+        throw ApiError.forbidden('You are not assigned to this job');
+      }
       await this.updateStep(job.id, 1, {
         status: 'done',
         checkedInAt,
@@ -114,6 +124,45 @@ const WorkflowService = {
 
       if (coordinates) {
         await LiveLocationModel.upsert(job.id, coordinates, handle);
+      }
+      if (currentJob.job_type === 'service' && currentJob.trip_tracking_status !== 'arrived') {
+        let latestTrip = currentJob;
+        if (currentJob.stage === 'accepted' && coordinates && coordinates.accuracyM <= 100) {
+          latestTrip = await this.appendTripPoint(currentJob, coordinates, handle);
+        }
+        const hasSiteCoordinates = currentJob.latitude != null && currentJob.longitude != null;
+        const validSiteCoordinates = hasSiteCoordinates
+          && Number.isFinite(Number(currentJob.latitude))
+          && Number(currentJob.latitude) >= -90 && Number(currentJob.latitude) <= 90
+          && Number.isFinite(Number(currentJob.longitude))
+          && Number(currentJob.longitude) >= -180 && Number(currentJob.longitude) <= 180;
+        const distanceToSiteKm = coordinates && validSiteCoordinates && coordinates.accuracyM <= 100
+          ? distanceKm(
+            coordinates.latitude,
+            coordinates.longitude,
+            Number(currentJob.latitude),
+            Number(currentJob.longitude),
+          )
+          : null;
+        if (Number.isFinite(distanceToSiteKm) && distanceToSiteKm > 0.3) {
+          throw ApiError.conflict('Your GPS location is not near the service site. Check in after reaching the pinned location.');
+        }
+        const isAtSite = Number.isFinite(distanceToSiteKm) && distanceToSiteKm <= 0.3;
+        const trackingQuality = latestTrip.trip_tracking_quality === 'verified'
+          && isAtSite
+          ? 'verified'
+          : 'incomplete';
+        const travelledKm = roundedKm(latestTrip.trip_distance_km);
+        await JobModel.updateById(job.id, {
+          trip_tracking_status: 'arrived',
+          trip_tracking_quality: trackingQuality,
+          trip_tracking_stopped_at: checkedInAt,
+          trip_tracking_updated_at: checkedInAt,
+          trip_tracking_accuracy_m: coordinates ? coordinates.accuracyM : null,
+          trip_fee_amount: visitAmount(travelledKm),
+          trip_fee_status: trackingQuality === 'verified' ? 'estimate' : 'unverified_estimate',
+        }, handle);
+        tripEstimate = presentTripEstimate(await JobModel.findById(job.id, handle));
       }
       await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
         fromStatuses: ['assigned', 'scheduled'],
@@ -127,6 +176,7 @@ const WorkflowService = {
       status: 'done',
       checkedInAt,
       liveTracking: !!coordinates,
+      trip: tripEstimate,
     };
   },
 
@@ -170,6 +220,73 @@ const WorkflowService = {
       updatedAt: record.updated_at,
       accuracyM: record.accuracy_m,
     };
+  },
+
+  async appendTripPoint(job, coordinates, handle) {
+    const timestamp = nowIso();
+    const accuracy = coordinates.accuracyM;
+    const updates = {
+      trip_last_latitude: coordinates.latitude,
+      trip_last_longitude: coordinates.longitude,
+      trip_tracking_accuracy_m: accuracy,
+      trip_tracking_updated_at: timestamp,
+      trip_tracking_status: 'tracking',
+    };
+    const hasLastPoint = job.trip_last_latitude != null && job.trip_last_longitude != null;
+
+    if (!hasLastPoint) {
+      updates.trip_start_latitude = coordinates.latitude;
+      updates.trip_start_longitude = coordinates.longitude;
+      updates.trip_distance_km = 0;
+      const locationWasAlreadyAvailableAtAcceptance = job.trip_tracking_status === 'tracking';
+      updates.trip_tracking_quality = locationWasAlreadyAvailableAtAcceptance && accuracy <= 100
+        ? 'verified'
+        : 'incomplete';
+      updates.trip_tracking_gap_detected = !locationWasAlreadyAvailableAtAcceptance || accuracy > 100;
+      await JobModel.updateById(job.id, updates, handle);
+      return { ...job, ...updates };
+    }
+
+    const elapsedMs = Date.now() - new Date(job.trip_tracking_updated_at).getTime();
+    const segmentKm = distanceKm(
+      Number(job.trip_last_latitude),
+      Number(job.trip_last_longitude),
+      coordinates.latitude,
+      coordinates.longitude,
+    );
+    const plausible = accuracy <= 100
+      && Number.isFinite(elapsedMs)
+      && elapsedMs > 0
+      && elapsedMs <= 2 * 60 * 1000
+      && segmentKm <= Math.max(0.1, (elapsedMs / 1000) * 0.06);
+    const existingQuality = job.trip_tracking_quality || 'unverified';
+    const previousAccuracy = Number(job.trip_tracking_accuracy_m || accuracy);
+    const noiseAllowanceKm = (previousAccuracy + accuracy) / 2000;
+    const measuredSegmentKm = plausible ? Math.max(0, segmentKm - noiseAllowanceKm) : 0;
+    updates.trip_distance_km = roundedKm(Number(job.trip_distance_km || 0) + measuredSegmentKm);
+    updates.trip_tracking_quality = plausible && existingQuality === 'verified'
+      ? 'verified'
+      : 'incomplete';
+    updates.trip_tracking_gap_detected = plausible && !job.trip_tracking_gap_detected ? 0 : 1;
+    await JobModel.updateById(job.id, updates, handle);
+    return { ...job, ...updates };
+  },
+
+  async recordTripLocation(user, jobId, location) {
+    const coordinates = this.validateCoordinates(location);
+    if (coordinates.accuracyM == null) {
+      throw ApiError.badRequest('Location accuracy is required for trip tracking');
+    }
+    return db.transaction(async (handle) => {
+      const job = await JobModel.lockAssignedServiceJob(jobId, user.id, handle);
+      if (!job) throw ApiError.conflict('Trip tracking is only available before site check-in');
+      await this.appendTripPoint(job, coordinates, handle);
+      const saved = await JobModel.findById(job.id, handle);
+      return {
+        jobId: job.id,
+        trip: presentTripEstimate(saved),
+      };
+    });
   },
 
   /** Step 2 - diagnosis with issue tags. */

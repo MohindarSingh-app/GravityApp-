@@ -97,32 +97,64 @@ export function JobTrackingScreen() {
     }
   }
 
-  function cancelRequest() {
+  async function submitCancellation(estimate) {
     if (!job) return;
-    Alert.alert('Cancel request', 'Cancel this live request? The specialist will be notified.', [
+    setBusy(true);
+    setError('');
+    try {
+      if (requestId) {
+        await customerApi.cancelServiceRequest(requestId, {
+          note: 'Cancelled by customer from job tracking.',
+          confirmCancellationFee: true,
+          expectedCancellationFee: estimate.amount,
+        });
+      } else {
+        await fieldApi.setJobStatus(job.id, { status: 'cancelled' });
+      }
+      setNotice('Request cancelled. No payment was collected in the app.');
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmCancellation(estimate) {
+    const amount = Number(estimate.amount || 0);
+    const distance = Number(estimate.totalBillableDistanceKm || 0);
+    const detail = amount > 0
+      ? `Estimated travel: ${distance.toFixed(2)} km · ₹${amount.toLocaleString('en-IN')}. This is an estimate only; no payment is collected in the app.`
+      : 'No partner travel fee is currently estimated. No payment is collected in the app.';
+    const quality = estimate.trackingQuality === 'verified'
+      ? ''
+      : '\nGPS tracking was incomplete, so the estimate may need manual review.';
+    Alert.alert('Review cancellation estimate', `${detail}${quality}`, [
       { text: 'Keep request', style: 'cancel' },
       {
-        text: 'Cancel request',
+        text: 'Confirm cancellation',
         style: 'destructive',
-        onPress: async () => {
-          setBusy(true);
-          setError('');
-          try {
-            if (requestId) {
-              await customerApi.cancelServiceRequest(requestId, { note: 'Cancelled by customer from job tracking.' });
-            } else {
-              await fieldApi.setJobStatus(job.id, { status: 'cancelled' });
-            }
-            setNotice('Request cancelled.');
-            await load();
-          } catch (err) {
-            setError(getErrorMessage(err));
-          } finally {
-            setBusy(false);
-          }
-        },
+        onPress: () => submitCancellation(estimate),
       },
     ]);
+  }
+
+  async function cancelRequest() {
+    if (!job) return;
+    if (!requestId) {
+      confirmCancellation({ amount: 0 });
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const result = await customerApi.serviceCancellationEstimate(requestId);
+      confirmCancellation(result.cancellationEstimate || { amount: 0 });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function openJobMap() {

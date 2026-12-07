@@ -214,6 +214,8 @@ const JobService = {
         customerCompany: 'Hidden',
         customerPhoneMasked: null,
         siteAddress: '',
+        siteLatitude: null,
+        siteLongitude: null,
       };
     });
   },
@@ -272,6 +274,8 @@ const JobService = {
         api.customerName = 'Hidden';
         api.customerCompany = 'Hidden';
         api.siteAddress = '';
+        api.siteLatitude = null;
+        api.siteLongitude = null;
       }
     }
     api.workflow = FIELD_WORKFLOW_STEPS.map((definition) => {

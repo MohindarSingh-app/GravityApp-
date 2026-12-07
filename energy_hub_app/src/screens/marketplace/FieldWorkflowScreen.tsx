@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { isAxiosError } from 'axios';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -77,6 +77,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   );
   const [appIsActive, setAppIsActive] = useState(AppState.currentState === 'active');
   const [completion, setCompletion] = useState<any>(null);
+  const tripLocationUpload = useRef(false);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -146,6 +147,73 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     }, 8000);
     return () => clearInterval(timer);
   }, [appIsActive, job?.quote?.status, jobId]);
+
+  useEffect(() => {
+    const travelling = job?.jobType === 'service'
+      && job?.status === 'accepted'
+      && job?.stage === 'accepted';
+    if (!travelling || !appIsActive || locationTrackingAllowed === false) {
+      if (travelling && !appIsActive) {
+        setTrackingNotice('Trip GPS pauses while the app is in the background; the distance estimate may be incomplete.');
+      }
+      return;
+    }
+
+    let disposed = false;
+    let stopWatching: (() => void) | null = null;
+    setTrackingNotice('Trip GPS is active only while this app is open.');
+    void watchActiveJobLocation(
+      async (location) => {
+        if (disposed || tripLocationUpload.current) return;
+        tripLocationUpload.current = true;
+        try {
+          const response = await apiService.recordTripLocation(jobId, location);
+          const trip = response.data?.trip;
+          if (trip && !disposed) {
+            setJob((current: any) => current ? { ...current, trip } : current);
+            if (job) onJobChange?.({ ...job, trip });
+            setTrackingNotice('Trip distance is being estimated from foreground GPS. No payment is collected automatically.');
+          }
+        } catch (locationError: unknown) {
+          if (isAxiosError(locationError) && locationError.response?.status === 409) {
+            stopWatching?.();
+            setTrackingNotice('Trip tracking has stopped because the job is no longer travelling to the site.');
+          } else {
+            setTrackingNotice('Trip GPS could not update. The travel estimate may be incomplete.');
+          }
+        } finally {
+          tripLocationUpload.current = false;
+        }
+      },
+      (permissionDenied) => {
+        if (permissionDenied) {
+          setLocationTrackingAllowed(false);
+          setTrackingNotice('Location permission is off. Trip distance cannot be verified.');
+        } else {
+          setTrackingNotice('GPS is temporarily unavailable; trip distance may be incomplete.');
+        }
+      },
+    ).then((watch) => {
+      if (disposed) {
+        watch.stop();
+        return;
+      }
+      if (watch.status === 'denied') {
+        setLocationTrackingAllowed(false);
+        setTrackingNotice('Location permission is off. Trip distance cannot be verified.');
+      } else {
+        stopWatching = watch.stop;
+        setLocationTrackingAllowed(true);
+      }
+    }).catch(() => {
+      if (!disposed) setTrackingNotice('GPS could not start. Trip distance may be incomplete.');
+    });
+
+    return () => {
+      disposed = true;
+      stopWatching?.();
+    };
+  }, [appIsActive, job?.jobType, job?.stage, job?.status, jobId, locationTrackingAllowed, onJobChange]);
 
   useEffect(() => {
     const activeStages = ['checked_in', 'diagnosed', 'parts_used', 'photos_done'];
@@ -221,6 +289,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
         const updatedJob = job
           ? {
             ...job,
+            ...(response.data?.trip ? { trip: response.data.trip } : {}),
             stage: ['accepted', 'checked_in', 'diagnosed', 'parts_used', 'photos_done', 'completed'][nextStep - 1],
             status: nextStep >= 2 ? 'in_progress' : job.status,
           }
@@ -407,6 +476,24 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
         </View>
         {jobLocation ? <Text style={styles.locationText} numberOfLines={2}>{jobLocation}</Text> : null}
         {trackingNotice ? <Text style={styles.notice}>{trackingNotice}</Text> : null}
+        {job?.jobType === 'service' && job?.trip ? (
+          <View style={styles.progressCard}>
+            <Text style={styles.progressTitle}>Travel estimate · ₹{job.trip.perKmRate}/km</Text>
+            <Text style={styles.notice}>Travelled {Number(job.trip.travelledKm || 0).toFixed(2)} km</Text>
+            <Text style={styles.notice}>
+              Visit after arrival: {job.trip.visitEstimateAmount == null
+                ? `₹${job.trip.minimumVisitFee} minimum + ₹${job.trip.perKmRate}/km`
+                : `₹${Number(job.trip.visitEstimateAmount).toLocaleString('en-IN')}`}
+            </Text>
+            <Text style={styles.notice}>
+              Cancellation now (outbound + estimated return): ₹{Number(job.trip.cancellationEstimateAmount || 0).toLocaleString('en-IN')}
+            </Text>
+            {job.trip.trackingQuality !== 'verified' ? (
+              <Text style={styles.notice}>GPS distance is incomplete and requires review; these amounts are estimates only.</Text>
+            ) : null}
+            <Text style={styles.notice}>Foreground GPS only. No automatic payment or charge is made in this app.</Text>
+          </View>
+        ) : null}
         {isTrackingJobActive && locationTrackingAllowed === false ? (
           <AppButton title="Enable live location" onPress={enableLiveLocation} style={styles.finishButton} />
         ) : null}

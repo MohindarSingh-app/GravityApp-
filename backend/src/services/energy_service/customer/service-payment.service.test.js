@@ -11,6 +11,7 @@ const requestId = 'c2f5c955-b40a-49e1-9cb8-c4c06b4f8e98';
 
 function createPaymentPool() {
   const payment = { id: 'payment-row', amount_paise: '12550', attempt_number: 1, job_id: 11, reference_id: 'QS-2026-000002-1', status: 'creating' };
+  let servicePaymentAmountInserted = null;
   let milestonePayment = null;
   const job = {
     request_id: requestId,
@@ -62,7 +63,11 @@ function createPaymentPool() {
       if (statement.startsWith('SELECT request.id AS request_id')) return { rows: [milestone] };
       if (statement.startsWith('SELECT id, order_number, user_id, company_id')) return { rows: [marketplaceOrder] };
       if (statement.startsWith('SELECT * FROM service_job_payments')) return { rows: [] };
-      if (statement.startsWith('INSERT INTO service_job_payments')) return { rows: [payment] };
+      if (statement.startsWith('INSERT INTO service_job_payments')) {
+        servicePaymentAmountInserted = params[4];
+        payment.amount_paise = String(params[4]);
+        return { rows: [payment] };
+      }
       if (statement.startsWith('SELECT * FROM payments WHERE order_id')) return { rows: marketplacePayment ? [marketplacePayment] : [] };
       if (statement.startsWith('INSERT INTO payments')) {
         marketplacePayment = {
@@ -126,6 +131,7 @@ function createPaymentPool() {
   };
   return {
     payment,
+    getServicePaymentAmountInserted() { return servicePaymentAmountInserted; },
     async connect() { return client; },
     async query(sql, params) {
       const statement = sql.replace(/\s+/g, ' ').trim();
@@ -281,6 +287,7 @@ test('demo payments never contact the provider and real links are disabled in de
   assert.equal(result.payment.demo, true);
   assert.equal(result.payment.paymentUrl, null);
   assert.equal(pool.payment.provider_status, 'demo_paid');
+  assert.equal(pool.getServicePaymentAmountInserted(), 12550);
   assert.equal(providerCalled, false);
   await assert.rejects(
     payments.createPaymentLink({ company_id: 'company-id' }, requestId),

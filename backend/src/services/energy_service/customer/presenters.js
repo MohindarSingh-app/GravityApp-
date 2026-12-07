@@ -259,6 +259,7 @@ function serviceRequest(row, extras = {}) {
     marketplaceJobStatus: extras.marketplaceJobStatus || null,
     marketplacePartnerAssigned: !!extras.marketplacePartnerAssigned,
     quote: extras.quote || null,
+    tripEstimate: extras.tripEstimate || null,
     ...(extras.attachments ? { attachments: extras.attachments.map(attachment) } : {}),
     statusHistory: extras.history
       ? extras.history.map((event) => ({

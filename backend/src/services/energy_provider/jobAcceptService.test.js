@@ -45,7 +45,7 @@ test('a concurrent losing acceptance cannot clear the winning partner busy flag'
             return { affectedRows: 1 };
           }
           if (sql.includes("UPDATE `jobs`") && sql.includes("SET `status` = 'accepted'")) {
-            const job = jobs.get(params[4]);
+            const job = jobs.get(params[params.length - 1]);
             if (!job || job.status !== 'open' || job.assigned_partner_id != null) {
               return { affectedRows: 0 };
             }

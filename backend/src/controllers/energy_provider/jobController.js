@@ -53,6 +53,10 @@ const recordLiveLocation = asyncHandler(async (req, res) =>
   ok(res, 'Live location updated', await JobService.recordLiveLocation(req.user, req.params.id, req.body || {}))
 );
 
+const recordTripLocation = asyncHandler(async (req, res) =>
+  ok(res, 'Trip location updated', await JobService.recordTripLocation(req.user, req.params.id, req.body || {}))
+);
+
 /** POST /api/v1/jobs/:id/workflow/diagnosis */
 const saveDiagnosis = asyncHandler(async (req, res) =>
   ok(res, 'Diagnosis saved', await JobService.saveDiagnosis(req.user, req.params.id, req.body || {}))
@@ -191,6 +195,7 @@ module.exports = {
   listWorkflowSteps,
   checkIn,
   recordLiveLocation,
+  recordTripLocation,
   saveDiagnosis,
   saveParts,
   submitEstimate,

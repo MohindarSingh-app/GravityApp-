@@ -152,6 +152,31 @@ test('open job value uses stored customer quote or stored base and service charg
   assert.equal(quoted.amount, 1250);
   assert.equal(quoted.amountSource, 'customer quote');
 
+  const serviceDetails = mapJob({
+    ...baseRow,
+    total_bill: 1250,
+    service_quote_revision: 2,
+    service_quote_status: 'pending_customer',
+    service_quote_service_charge: 800,
+    service_quote_parts_total: 450,
+    service_quote_total_amount: 1250,
+    trip_distance_km: '3.2',
+    trip_tracking_status: 'tracking',
+    trip_tracking_quality: 'verified',
+    trip_fee_status: 'not_calculated',
+    trip_fee_amount: 0,
+  }, activity);
+  assert.deepEqual(serviceDetails.serviceQuote, {
+    revision: 2,
+    status: 'pending_customer',
+    serviceCharge: 800,
+    partsTotal: 450,
+    totalAmount: 1250,
+  });
+  assert.equal(serviceDetails.tripEstimate.travelledKm, 3.2);
+  assert.equal(serviceDetails.tripEstimate.cancellationEstimateAmount, 77);
+  assert.equal(serviceDetails.tripEstimate.visitEstimateAmount, null);
+
   const unpriced = mapJob({ ...baseRow, base_pay: 0, service_charge: 0 }, activity);
   assert.equal(unpriced.amount, 0);
   assert.equal(unpriced.amountSource, null);

@@ -328,6 +328,14 @@ export class ApiService {
     return response.data;
   }
 
+  async recordTripLocation(
+    jobId: number | string,
+    location: { latitude: number; longitude: number; accuracyM?: number; speedMps?: number },
+  ) {
+    const response = await this.client.post(`/jobs/${jobId}/trip-location`, location);
+    return response.data;
+  }
+
   async saveDiagnosis(jobId: number | string, data: any) {
     const response = await this.client.post(`/jobs/${jobId}/workflow/diagnosis`, data);
     return response.data;
