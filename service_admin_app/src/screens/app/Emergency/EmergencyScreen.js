@@ -278,6 +278,8 @@ export function EmergencyScreen() {
         onChange={setProblem}
         options={problemOptions}
         placeholder={catalog.loading && !problemOptions.length ? 'Loading issues…' : 'Select the issue…'}
+        loading={catalog.loading}
+        emptyMessage={catalog.error || undefined}
       />
       {isCustomProblem ? (
         <TextField

@@ -18,7 +18,7 @@ export function ManufacturerPicker({
   onManufacturerSaved,
 }) {
   const { type, colors } = useTheme();
-  const { groups, error: catalogError, reload } = useCatalog('manufacturer');
+  const { groups, loading, error: catalogError, reload } = useCatalog('manufacturer');
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -71,6 +71,8 @@ export function ManufacturerPicker({
         options={selectOptions}
         onChange={onChange}
         error={error}
+        loading={loading}
+        emptyMessage={catalogError || undefined}
       />
       {!adding && !otherSelected ? (
         <Button
@@ -110,7 +112,7 @@ export function ManufacturerPicker({
           ) : null}
         </>
       )}
-      {catalogError ? (
+      {catalogError && selectOptions.length > 0 ? (
         <Text style={[type.small, { color: colors.danger }]}>{catalogError}</Text>
       ) : null}
     </View>

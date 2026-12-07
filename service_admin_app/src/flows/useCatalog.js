@@ -10,6 +10,24 @@ export function cachedCatalog(group) {
   return entry ? entry.items : null;
 }
 
+export function normalizeCatalogGroups(data, groups) {
+  const loaded = data && data.groups;
+  if (!loaded || typeof loaded !== 'object' || Array.isArray(loaded)) {
+    throw new Error('The catalog service returned an invalid options response.');
+  }
+
+  return groups.reduce((result, group) => {
+    const items = loaded[group];
+    if (!Array.isArray(items) || items.some((item) => (
+      !item || typeof item.code !== 'string' || typeof item.label !== 'string'
+    ))) {
+      throw new Error(`The catalog service returned invalid "${group}" options.`);
+    }
+    result[group] = items;
+    return result;
+  }, {});
+}
+
 function fresh(groups) {
   const now = Date.now();
   return groups.every((group) => {
@@ -27,9 +45,9 @@ function snapshot(groups) {
 export async function loadCatalog(groups, force = false) {
   if (!force && fresh(groups)) return snapshot(groups);
   const data = await catalogApi.groups(groups);
-  const loaded = (data && data.groups) || {};
+  const loaded = normalizeCatalogGroups(data, groups);
   const at = Date.now();
-  groups.forEach((group) => cache.set(group, { items: loaded[group] || [], at }));
+  groups.forEach((group) => cache.set(group, { items: loaded[group], at }));
   return snapshot(groups);
 }
 
