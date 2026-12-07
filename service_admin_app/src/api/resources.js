@@ -126,6 +126,7 @@ export const customerApi = {
   serviceRating: (id) => request(`/api/customer/service-requests/${id}/rating`),
   submitServiceRating: (id, body) => request(`/api/customer/service-requests/${id}/rating`, { method: 'POST', body }),
   serviceLiveLocation: (id) => request(`/api/customer/service-requests/${id}/live-location`),
+  serviceNearbyPartners: (id) => request(`/api/customer/service-requests/${id}/nearby-partners`),
   serviceSchedule: (id) => request(`/api/customer/service-requests/${id}/schedule`),
   decideServiceSchedule: (id, proposalId, body) => request(`/api/customer/service-requests/${id}/schedule/${proposalId}/decision`, { method: 'POST', body }),
   serviceMilestonePayment: (id, milestoneId) => request(`/api/customer/service-requests/${id}/milestones/${milestoneId}/payment`),
@@ -138,6 +139,7 @@ export const customerApi = {
   servicePayment: (id) => request(`/api/customer/service-requests/${id}/payment`),
   createServicePaymentLink: (id) => request(`/api/customer/service-requests/${id}/payment-link`, { method: 'POST' }),
   completeDemoServicePayment: (id) => request(`/api/customer/service-requests/${id}/demo-payment`, { method: 'POST' }),
+  completeDemoServiceTravelPayment: (id) => request(`/api/customer/service-requests/${id}/travel-demo-payment`, { method: 'POST' }),
   completeDemoServiceMilestonePayment: (id, milestoneId) => request(
     `/api/customer/service-requests/${id}/milestones/${milestoneId}/demo-payment`,
     { method: 'POST' },

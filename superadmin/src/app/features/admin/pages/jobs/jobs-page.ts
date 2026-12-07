@@ -311,6 +311,7 @@ export class JobsPage {
 
   customerPaymentLabel(job: Job): string {
     if (job.jobType !== 'service') return 'Not applicable';
+    if (job.customerPaymentDemo && job.customerPaymentStatus === 'paid') return 'Demo paid';
     const labels: Record<string, string> = {
       paid: 'Paid',
       pending: 'Payment due',
@@ -318,9 +319,21 @@ export class JobsPage {
       due: 'Payment due',
       expired: 'Link expired',
       failed: 'Link failed',
-      not_due: 'Due after completion',
+      not_due: 'Not due yet',
     };
     return labels[job.customerPaymentStatus || 'not_due'] || 'Status unavailable';
+  }
+
+  travelFeePaymentLabel(job: Job): string {
+    if (job.jobType !== 'service') return 'Not applicable';
+    if (job.travelFeePaymentDemo && job.travelFeePaymentStatus === 'paid') return 'Demo paid';
+    const labels: Record<string, string> = {
+      paid: 'Paid',
+      due: 'Payment due',
+      estimate_only: 'Estimate only',
+      not_due: 'Not due',
+    };
+    return labels[job.travelFeePaymentStatus || 'not_due'] || 'Status unavailable';
   }
 
   formatDate(value: string | null | undefined): string {

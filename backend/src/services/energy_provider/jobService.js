@@ -28,6 +28,7 @@ const JobService = {
   dispatchOpenJobOffersForPartner: (...args) => serviceOfferDispatch.forAvailablePartner(...args),
   processExpiredServiceOffers: (...args) => serviceOfferDispatch.processExpiredOffers(...args),
   dispatchAfterPartnerUnavailable: (...args) => serviceOfferDispatch.partnerUnavailable(...args),
+  listNearbyServicePartners: (...args) => serviceOfferDispatch.listNearbyCandidatesForJob(...args),
   getJobDetail: (...args) => JobCoreService.getJobDetail(...args),
   canSeePii: (...args) => JobCoreService.canSeePii(...args),
   listMyJobs: (...args) => JobCoreService.listMyJobs(...args),
@@ -59,6 +60,7 @@ const JobService = {
   submitEstimate: (...args) => WorkflowService.submitEstimate(...args),
   savePhotos: (...args) => WorkflowService.savePhotos(...args),
   requestCompletionOtp: (...args) => WorkflowService.requestCompletionOtp(...args),
+  customerPaymentStatus: (...args) => WorkflowService.customerPaymentStatus(...args),
   completeJob: (...args) => WorkflowService.completeJob(...args),
 };
 

@@ -9,6 +9,7 @@ const {
 } = require('../../models/energy_provider/MarketplaceModels');
 const WorkflowService = require('./workflowService');
 const customerOtpService = require('../energy_service/otp.service');
+const servicePaymentService = require('../energy_service/customer/service-payment.service');
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 
 test('check-in uses the latest GPS quality after recording the arrival point', async () => {
@@ -170,6 +171,7 @@ test('linked service estimates are calculated and held for customer approval', a
 test('linked service jobs cannot record unapproved parts and receive job-specific OTPs', async () => {
   const originalFindById = JobModel.findById;
   const originalSendOtp = customerOtpService.sendOtp;
+  const originalGetPartnerPaymentStatus = servicePaymentService.getPartnerPaymentStatus;
   const job = {
     id: 502,
     reference_id: 'QS-2026-000124',
@@ -182,6 +184,8 @@ test('linked service jobs cannot record unapproved parts and receive job-specifi
 
   try {
     JobModel.findById = async () => job;
+    let paymentStatus = 'due';
+    servicePaymentService.getPartnerPaymentStatus = async () => ({ status: paymentStatus, amount: 1250 });
     await assert.rejects(
       WorkflowService.saveParts({ id: 17 }, 502, {
         parts: [{ name: 'Fuse', quantity: 1, unitCost: 10 }],
@@ -194,6 +198,12 @@ test('linked service jobs cannot record unapproved parts and receive job-specifi
       otpRequest = input;
       return { expiresIn: 300, cooldownSeconds: 30 };
     };
+    await assert.rejects(
+      WorkflowService.requestCompletionOtp({ id: 17 }, 502),
+      { status: 409 },
+    );
+    assert.equal(otpRequest, undefined);
+    paymentStatus = 'paid';
     const result = await WorkflowService.requestCompletionOtp({ id: 17 }, 502);
     assert.equal(otpRequest.identifier, job.customer_phone);
     assert.equal(otpRequest.channel, 'sms');
@@ -203,5 +213,6 @@ test('linked service jobs cannot record unapproved parts and receive job-specifi
   } finally {
     JobModel.findById = originalFindById;
     customerOtpService.sendOtp = originalSendOtp;
+    servicePaymentService.getPartnerPaymentStatus = originalGetPartnerPaymentStatus;
   }
 });

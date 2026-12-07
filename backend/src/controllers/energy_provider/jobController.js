@@ -82,6 +82,10 @@ const requestCompletionOtp = asyncHandler(async (req, res) =>
   ok(res, 'Customer sign-off code requested', await JobService.requestCompletionOtp(req.user, req.params.id, req))
 );
 
+const customerPaymentStatus = asyncHandler(async (req, res) =>
+  ok(res, 'Customer payment status fetched', await JobService.customerPaymentStatus(req.user, req.params.id))
+);
+
 /** POST /api/v1/jobs/:id/workflow/complete - sign off and close the job. */
 const completeJob = asyncHandler(async (req, res) =>
   ok(res, 'Job completed', await JobService.completeJob(req.user, req.params.id, req.body || {}, req))
@@ -201,6 +205,7 @@ module.exports = {
   submitEstimate,
   savePhotos,
   requestCompletionOtp,
+  customerPaymentStatus,
   completeJob,
   listOpenDeliveryJobs,
   acceptDelivery,

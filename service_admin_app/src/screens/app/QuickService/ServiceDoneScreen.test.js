@@ -18,9 +18,11 @@ jest.mock('../../../api/resources', () => ({
     cancelServiceRequest: jest.fn(),
     serviceRequest: jest.fn(),
     servicePayment: jest.fn(),
+    serviceNearbyPartners: jest.fn(),
     serviceRating: jest.fn(),
     decideServiceQuote: jest.fn(),
     completeDemoServicePayment: jest.fn(),
+    completeDemoServiceTravelPayment: jest.fn(),
     createServicePaymentLink: jest.fn(),
     submitServiceRating: jest.fn(),
   },
@@ -49,6 +51,20 @@ jest.mock('../../../components/FlowScreen', () => ({
 jest.mock('../../../components/EmptyState', () => ({ EmptyState: () => null }));
 jest.mock('../../../components/Facts', () => ({ Facts: () => null }));
 jest.mock('../../../components/ui/StatusBadge', () => ({ StatusBadge: () => null }));
+jest.mock('../../../components/tracking/ServicePartnerMap', () => ({
+  ServicePartnerMap: () => {
+    const ReactModule = require('react');
+    const { Text: TextComponent } = require('react-native');
+    return ReactModule.createElement(TextComponent, null, 'Energy Hub map');
+  },
+}));
+jest.mock('../../../components/tracking/JobMessagesPanel', () => ({
+  JobMessagesPanel: () => {
+    const ReactModule = require('react');
+    const { Text: TextComponent } = require('react-native');
+    return ReactModule.createElement(TextComponent, null, 'Private job messages');
+  },
+}));
 jest.mock('../../../theme/ThemeContext', () => ({
   useTheme: () => ({
     type: { display: {}, muted: {}, body: {} },
@@ -61,6 +77,7 @@ const request = {
   requestNumber: 'QS-1',
   status: 'assigned',
   statusLabel: 'Specialist assigned',
+  marketplacePartnerAssigned: true,
   siteName: 'Plant 1',
   companyName: 'Example Industries',
   selections: [],
@@ -102,6 +119,10 @@ describe('ServiceDoneScreen cancellation', () => {
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const tree = renderScreen();
     const cancelAction = tree.root.findByProps({ accessibilityLabel: 'Cancel request' });
+    expect(tree.root.findAllByType(Text).some((node) =>
+      node.props.children === 'Private job messages')).toBe(true);
+    expect(tree.root.findAllByType(Text).some((node) =>
+      node.props.children === 'Energy Hub map')).toBe(true);
 
     await act(async () => {
       await cancelAction.props.onPress();
@@ -166,6 +187,34 @@ describe('ServiceDoneScreen cancellation', () => {
       confirmCancellationFee: true,
       expectedCancellationFee: 36,
     });
+    act(() => tree.unmount());
+  });
+
+  it('lets the customer decline the estimate as a service cancellation', async () => {
+    mockRouteParams.serviceRequest = {
+      ...request,
+      status: 'in_progress',
+      quote: { revision: 1, status: 'pending_customer', parts: [] },
+    };
+    customerApi.decideServiceQuote.mockResolvedValue({
+      serviceRequest: {
+        ...mockRouteParams.serviceRequest,
+        marketplaceJobStage: 'customer_declined',
+        tripFeeStatus: 'payment_due',
+        tripFeeAmount: 224,
+        quote: { revision: 1, status: 'rejected', parts: [] },
+      },
+    });
+    const tree = renderScreen();
+    const decline = tree.root.findByProps({
+      accessibilityLabel: 'Decline service and pay visit fee',
+    });
+
+    await act(async () => decline.props.onPress());
+
+    expect(customerApi.decideServiceQuote).toHaveBeenCalledWith('request-1', { decision: 'reject' });
+    expect(tree.root.findAllByType(Text).some((node) =>
+      String(node.props.children).includes('server calculated a visit and travel fee'))).toBe(true);
     act(() => tree.unmount());
   });
 });

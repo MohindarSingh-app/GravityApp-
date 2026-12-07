@@ -160,6 +160,39 @@ function createServiceOfferDispatch({
     });
   }
 
+  async function listNearbyCandidatesForJob(jobId) {
+    const job = await jobModel.findById(jobId);
+    if (!job || job.job_type !== 'service' || job.target_role !== 'service_partner'
+      || job.status !== 'open') return [];
+
+    const partners = await userModel.findAvailableWithFreshLocation(
+      job.target_role,
+      new Date(Date.now() - locationFreshnessMs).toISOString(),
+    );
+    const ranked = rankPartnersForJob(partners, job);
+    const eligible = await Promise.all(ranked.map(async (partner) => {
+      const jobs = await listEligibleJobs(partner);
+      return jobs.some((candidate) => String(candidate.id) === String(job.id))
+        ? partner
+        : null;
+    }));
+
+    return eligible.filter(Boolean).map((partner, index) => {
+      const distance = distanceKm(
+        Number(job.latitude),
+        Number(job.longitude),
+        Number(partner.current_latitude),
+        Number(partner.current_longitude),
+      );
+      return {
+        markerId: index + 1,
+        latitude: Math.round(Number(partner.current_latitude) * 100) / 100,
+        longitude: Math.round(Number(partner.current_longitude) * 100) / 100,
+        distanceKm: Math.round(distance * 10) / 10,
+      };
+    });
+  }
+
   async function processExpiredOffers(limit = 100) {
     const expiredOffers = await responseModel.findExpiredOffers(nowIso(), limit);
     let offeredCount = 0;
@@ -237,6 +270,7 @@ function createServiceOfferDispatch({
 
     processExpiredOffers,
     partnerUnavailable,
+    listNearbyCandidatesForJob,
   };
 }
 

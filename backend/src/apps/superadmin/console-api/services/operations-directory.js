@@ -233,12 +233,26 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
   const totalBill = numeric(row.total_bill);
   const basePay = numeric(row.base_pay);
   const serviceCharge = numeric(row.service_charge);
+  const servicePaymentAmount = optionalNumeric(row.customer_payment_amount_paise);
+  const quoteTotal = optionalNumeric(row.service_quote_total_amount);
+  const fallbackServicePaymentAmount = row.status === 'completed' && totalBill > 0
+    ? totalBill
+    : quoteTotal ?? serviceCharge + numeric(row.parts_total);
   const paymentStatus = text(row.customer_payment_status).toLowerCase();
+  const servicePaymentDue = row.job_type === 'service'
+    && ((row.stage === 'photos_done' && row.service_quote_status === 'approved')
+      || row.status === 'completed');
   const customerPaymentStatus = row.job_type === 'service'
     ? ({ creating: 'processing', created: 'pending' }[paymentStatus]
       || paymentStatus
-      || (row.status === 'completed' ? 'due' : 'not_due'))
+      || (servicePaymentDue ? 'due' : 'not_due'))
     : null;
+  const travelFeePaymentStatus = row.job_type !== 'service'
+    ? null
+    : text(row.travel_fee_payment_status).toLowerCase()
+      || (row.trip_fee_status === 'payment_due' ? 'due'
+        : row.trip_fee_status === 'paid' ? 'paid'
+          : row.trip_fee_status === 'cancellation_estimate' ? 'estimate_only' : 'not_due');
   const lastLocationAt = isoDate(row.live_location_updated_at);
   const locationAge = lastLocationAt ? Date.now() - Date.parse(lastLocationAt) : Infinity;
   const liveLocation = optionalNumeric(row.live_latitude) !== null &&
@@ -317,9 +331,17 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
     payoutAmount: optionalNumeric(row.payout_amount),
     partsTotal: optionalNumeric(row.parts_total),
     customerPaymentStatus,
-    customerPaymentAmount: optionalNumeric(row.customer_payment_amount_paise) === null
-      ? null
-      : Number(row.customer_payment_amount_paise) / 100,
+    customerPaymentDemo: row.customer_payment_provider_status === 'demo_paid',
+    customerPaymentAmount: servicePaymentAmount === null
+      ? servicePaymentDue ? fallbackServicePaymentAmount : null
+      : servicePaymentAmount / 100,
+    travelFeePaymentStatus,
+    travelFeePaymentAmount: optionalNumeric(row.travel_fee_payment_amount_paise) === null
+      ? (['due', 'paid', 'estimate_only'].includes(travelFeePaymentStatus)
+        ? optionalNumeric(row.trip_fee_amount)
+        : null)
+      : Number(row.travel_fee_payment_amount_paise) / 100,
+    travelFeePaymentDemo: row.travel_fee_payment_provider_status === 'demo_paid',
     beforePhotoCount: numeric(row.before_photo_count),
     afterPhotoCount: numeric(row.after_photo_count),
     rawStage: text(row.stage) || null,
@@ -352,6 +374,10 @@ async function getJobs() {
               service_quote.total_amount AS service_quote_total_amount,
               customer_payment.status AS customer_payment_status,
               customer_payment.amount_paise AS customer_payment_amount_paise,
+              customer_payment.provider_status AS customer_payment_provider_status,
+              travel_fee_payment.status AS travel_fee_payment_status,
+              travel_fee_payment.amount_paise AS travel_fee_payment_amount_paise,
+              travel_fee_payment.provider_status AS travel_fee_payment_provider_status,
               job.status, job.stage, job.assigned_partner_id, job.assigned_at,
               job.scheduled_at, job.estimated_duration_hours, job.schedule_revision,
               job.schedule_status, job.work_paused_at, job.pause_reason,
@@ -413,12 +439,19 @@ async function getJobs() {
          LEFT JOIN energy_provider.users partner ON partner.id = job.assigned_partner_id
          LEFT JOIN energy_provider.job_live_locations live ON live.job_id = job.id
          LEFT JOIN LATERAL (
-           SELECT payment.status, payment.amount_paise
+           SELECT payment.status, payment.amount_paise, payment.provider_status
              FROM public.service_job_payments payment
             WHERE payment.job_id = job.id
             ORDER BY payment.attempt_number DESC
             LIMIT 1
          ) customer_payment ON job.job_type = 'service'
+         LEFT JOIN LATERAL (
+           SELECT payment.status, payment.amount_paise, payment.provider_status
+             FROM public.service_travel_fee_payments payment
+            WHERE payment.job_id = job.id
+            ORDER BY payment.paid_at DESC
+            LIMIT 1
+         ) travel_fee_payment ON job.job_type = 'service'
          LEFT JOIN LATERAL (
            SELECT quote.revision, quote.status, quote.service_charge,
                   quote.parts_total, quote.total_amount

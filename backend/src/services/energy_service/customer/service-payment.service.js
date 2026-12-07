@@ -53,10 +53,10 @@ function isRazorpayPaymentUrl(value) {
 function publicPayment(row, job) {
   const amountPaise = row
     ? Number(row.amount_paise)
-    : (Number(job.total_bill) > 0 ? Math.round(Number(job.total_bill) * 100) : 0);
+    : serviceTotalPaise(job);
   const status = row
     ? ({ creating: 'processing', created: 'pending', paid: 'paid', expired: 'expired', failed: 'failed' }[row.status] || 'due')
-    : (job.status === 'completed' ? 'due' : 'not_due');
+    : (amountPaise > 0 ? 'due' : 'not_due');
   return {
     status,
     amount: amountPaise / 100,
@@ -64,6 +64,36 @@ function publicPayment(row, job) {
     paymentUrl: row && row.short_url ? row.short_url : null,
     paidAt: row && row.paid_at ? new Date(row.paid_at).toISOString() : null,
     ...(row && row.provider_status === 'demo_paid' ? { demo: true } : {}),
+  };
+}
+
+function serviceTotalPaise(job) {
+  const completed = job && job.job_status === 'completed';
+  const quoteApproved = job && job.quote_status === 'approved';
+  const photosReady = job && job.job_stage === 'photos_done';
+  const amount = completed
+    ? Number(job.total_bill)
+    : (quoteApproved && photosReady
+      ? Number(job.service_charge || 0) + Number(job.parts_total || 0)
+      : 0);
+  return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) : 0;
+}
+
+function publicTravelFeePayment(row, job) {
+  const amountPaise = row ? Number(row.amount_paise) : Math.round(Number(job.trip_fee_amount || 0) * 100);
+  const status = row && row.status === 'paid'
+    ? 'paid'
+    : job.trip_fee_status === 'payment_due'
+      ? 'due'
+      : job.trip_fee_status === 'paid'
+        ? 'paid'
+        : 'not_due';
+  return {
+    status,
+    amount: amountPaise / 100,
+    currency: 'INR',
+    ...(row && row.provider_status === 'demo_paid' ? { demo: true } : {}),
+    ...(row && row.paid_at ? { paidAt: new Date(row.paid_at).toISOString() } : {}),
   };
 }
 
@@ -486,9 +516,15 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
     const requestResult = await pool.query(
       `SELECT r.id, r.request_number, r.status AS request_status,
-              j.id AS job_id, j.status AS job_status, j.total_bill
+              j.id AS job_id, j.status AS job_status, j.stage AS job_stage,
+              j.total_bill, j.service_charge, j.parts_total,
+              j.trip_fee_amount, j.trip_fee_status, q.status AS quote_status
          FROM service_requests r
          LEFT JOIN energy_provider.jobs j ON j.reference_id = r.request_number
+         LEFT JOIN LATERAL (
+           SELECT status FROM energy_provider.job_quotes
+            WHERE job_id = j.id ORDER BY revision DESC LIMIT 1
+         ) q ON TRUE
         WHERE r.id = $1 AND r.company_id = $2`,
       [requestId, user.company_id],
     );
@@ -503,6 +539,12 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
         LIMIT 1`,
       [requestId],
     );
+    const travelResult = await pool.query(
+      `SELECT * FROM service_travel_fee_payments
+        WHERE request_id = $1
+        LIMIT 1`,
+      [requestId],
+    );
     let row = paymentResult.rows[0] || null;
     if (!isDemoModeEnabled(env) && row && ['creating', 'created'].includes(row.status)) {
       row = await reconcilePayment(row, getCredentials(env));
@@ -510,7 +552,71 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     return {
       requestStatus: job.request_status,
       payment: publicPayment(row, job),
+      travelFee: publicTravelFeePayment(travelResult.rows[0] || null, job),
     };
+  }
+
+  async function getPartnerPaymentStatus(user, jobId) {
+    const result = await pool.query(
+      `SELECT j.id AS job_id, j.reference_id, j.assigned_partner_id,
+              j.status AS job_status, j.stage AS job_stage, j.total_bill,
+              j.service_charge, j.parts_total, q.status AS quote_status,
+              p.status AS payment_status, p.amount_paise, p.provider_status, p.paid_at
+         FROM energy_provider.jobs j
+         LEFT JOIN LATERAL (
+           SELECT status FROM energy_provider.job_quotes
+            WHERE job_id = j.id ORDER BY revision DESC LIMIT 1
+         ) q ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT status, amount_paise, provider_status, paid_at
+             FROM service_job_payments
+            WHERE job_id = j.id ORDER BY attempt_number DESC LIMIT 1
+         ) p ON TRUE
+        WHERE j.id = $1 AND j.assigned_partner_id = $2`,
+      [jobId, user.id],
+    );
+    const job = result.rows[0];
+    if (!job) throw paymentError('Assigned service job was not found.', 404, 'SERVICE_JOB_NOT_FOUND');
+    const amountPaise = serviceTotalPaise(job);
+    const isPaid = amountPaise > 0
+      && job.payment_status === 'paid'
+      && Number(job.amount_paise) === amountPaise;
+    return {
+      status: isPaid ? 'paid' : amountPaise > 0 ? 'due' : 'not_due',
+      amount: amountPaise / 100,
+      currency: 'INR',
+      ...(isPaid && job.provider_status === 'demo_paid' ? { demo: true } : {}),
+      ...(isPaid && job.paid_at ? { paidAt: new Date(job.paid_at).toISOString() } : {}),
+    };
+  }
+
+  async function recordDemoTravelFeePayment(user, requestId, job, client) {
+    if (!isDemoModeEnabled(env)) {
+      throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
+    }
+    if (!client) throw paymentError('A transaction is required to record the visit-fee payment.', 500, 'SERVICE_PAYMENT_TRANSACTION_REQUIRED');
+    const amountPaise = amountToPaise(job.trip_fee_amount);
+    const existing = await client.query(
+      `SELECT * FROM service_travel_fee_payments
+        WHERE request_id = $1
+        FOR UPDATE`,
+      [requestId],
+    );
+    if (existing.rows[0]) {
+      if (Number(existing.rows[0].amount_paise) !== amountPaise) {
+        throw paymentError('The visit-fee estimate changed. Refresh the request before paying.', 409, 'SERVICE_TRAVEL_FEE_AMOUNT_CHANGED');
+      }
+      return publicTravelFeePayment(existing.rows[0], job);
+    }
+    const referenceId = `VISIT-${requestId}`;
+    const saved = await client.query(
+      `INSERT INTO service_travel_fee_payments
+         (request_id, job_id, reference_id, amount_paise, provider_status, status)
+       VALUES ($1, $2, $3, $4, 'demo_paid', 'paid')
+       RETURNING *`,
+      [requestId, job.id, referenceId, amountPaise],
+    );
+    return publicTravelFeePayment(saved.rows[0], job);
   }
 
   async function createPaymentLink(user, requestId, demoPayment = false) {
@@ -530,10 +636,16 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       await client.query('BEGIN');
       const result = await client.query(
         `SELECT r.id AS request_id, r.request_number, r.status AS request_status,
-                j.id AS job_id, j.status AS job_status, j.total_bill, j.schedule_status,
+                j.id AS job_id, j.status AS job_status, j.stage AS job_stage,
+                j.total_bill, j.service_charge, j.parts_total, j.schedule_status,
+                q.status AS quote_status,
                 j.customer_name, j.customer_email, j.customer_phone
            FROM service_requests r
            JOIN energy_provider.jobs j ON j.reference_id = r.request_number
+           LEFT JOIN LATERAL (
+             SELECT status FROM energy_provider.job_quotes
+              WHERE job_id = j.id ORDER BY revision DESC LIMIT 1
+           ) q ON TRUE
           WHERE r.id = $1 AND r.company_id = $2
           FOR UPDATE OF r, j`,
         [requestId, user.company_id],
@@ -543,10 +655,17 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       if (job.schedule_status === 'approved') {
         throw paymentError('This job uses approved milestones. Pay each milestone from the schedule instead of using the final-service payment link.', 409, 'MILESTONE_PAYMENT_REQUIRED');
       }
-      if (job.job_status !== 'completed') {
-        throw paymentError('Customer payment is available after the partner completes the service.', 409, 'SERVICE_NOT_COMPLETED');
+      if (job.request_status !== 'in_progress' && job.request_status !== 'completed') {
+        throw paymentError('Customer payment is not available for this request status.', 409, 'SERVICE_PAYMENT_NOT_READY');
       }
-      const amountPaise = amountToPaise(job.total_bill);
+      if (job.job_status !== 'completed'
+        && !(job.job_stage === 'photos_done' && job.quote_status === 'approved')) {
+        throw paymentError('Customer payment is available after the partner uploads the work photos and the approved estimate is ready.', 409, 'SERVICE_PAYMENT_NOT_READY');
+      }
+      const amountPaise = serviceTotalPaise(job);
+      if (!amountPaise) {
+        throw paymentError('A positive approved service total is required before payment.', 409, 'SERVICE_PAYMENT_AMOUNT_INVALID');
+      }
       const existing = await client.query(
         `SELECT * FROM service_job_payments
           WHERE request_id = $1
@@ -1076,6 +1195,8 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
     createPaymentLink,
     completeDemoPayment: (user, requestId) => createPaymentLink(user, requestId, true),
     getPaymentState,
+    getPartnerPaymentStatus,
+    recordDemoTravelFeePayment,
     createMilestonePaymentLink,
     completeDemoMilestonePayment: (user, requestId, milestoneId) =>
       createMilestonePaymentLink(user, requestId, milestoneId, true),

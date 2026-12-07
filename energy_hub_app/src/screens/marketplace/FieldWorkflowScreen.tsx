@@ -77,6 +77,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   );
   const [appIsActive, setAppIsActive] = useState(AppState.currentState === 'active');
   const [completion, setCompletion] = useState<any>(null);
+  const [customerPayment, setCustomerPayment] = useState<any>(null);
   const tripLocationUpload = useRef(false);
 
   useEffect(() => {
@@ -93,6 +94,12 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       const nextJob = response.data;
       setJob(nextJob);
       onJobChange?.(nextJob);
+      if (nextJob.stage === 'photos_done' && /^QS-\d{4}-\d{6}$/.test(String(nextJob.referenceId || ''))) {
+        const paymentResponse = await apiService.getCustomerPaymentStatus(jobId);
+        setCustomerPayment(paymentResponse.data || null);
+      } else {
+        setCustomerPayment(null);
+      }
       if (nextJob.quote?.status === 'rejected') {
         setServiceCharge(String(nextJob.quote.serviceCharge || 0));
         setParts((nextJob.quote.parts || []).length
@@ -108,6 +115,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
         checked_in: 2,
         diagnosed: 3,
         parts_used: 4,
+        customer_declined: 3,
         photos_done: 5,
         completed: 6,
       };
@@ -147,6 +155,14 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     }, 8000);
     return () => clearInterval(timer);
   }, [appIsActive, job?.quote?.status, jobId]);
+
+  useEffect(() => {
+    if (job?.stage !== 'photos_done' || job?.status !== 'in_progress' || !appIsActive) return undefined;
+    const timer = setInterval(() => {
+      void loadJob(true);
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [appIsActive, job?.stage, job?.status, jobId]);
 
   useEffect(() => {
     const travelling = job?.jobType === 'service'
@@ -411,6 +427,10 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   };
 
   const requestCustomerOtp = async () => {
+    if (customerPayment?.status !== 'paid') {
+      setError('The customer must pay the approved service amount before sign-off.');
+      return;
+    }
     setOtpDeliveryMessage('');
     setDevelopmentOtp('');
     const response = await runAction(() => apiService.requestCompletionOtp(jobId));
@@ -573,7 +593,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 ) : null}
                 {number === 3 ? (
                   <>
-                    {job?.quote?.status === 'approved' ? (
+                    {job?.stage === 'customer_declined' ? (
+                      <Text style={styles.notice}>The customer declined the estimate. Do not continue repair work; the customer is completing the visit-fee flow.</Text>
+                    ) : job?.quote?.status === 'approved' ? (
                       <Text style={styles.notice}>The customer approved this estimate. Continue with the agreed work.</Text>
                     ) : job?.quote?.status === 'pending_customer' ? (
                       <>
@@ -620,15 +642,21 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 ) : null}
                 {number === 5 ? (
                   <>
-                    <Text style={styles.body}>Confirm each item with the customer and enter their sign-off OTP to complete the job.</Text>
+                    <Text style={styles.body}>The customer pays the approved amount after photos are uploaded. Then request their sign-off OTP to complete the job.</Text>
                     {/^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || '')) ? (
                       <>
+                        <Text style={styles.notice}>
+                          Customer payment: {customerPayment?.status || 'checking'} · ₹{Number(customerPayment?.amount || 0).toLocaleString('en-IN')}
+                        </Text>
+                        {customerPayment?.status !== 'paid' ? (
+                          <Text style={styles.notice}>Waiting for the customer to complete payment. Sign-off OTP is locked until payment is confirmed.</Text>
+                        ) : null}
                         <AppButton
                           title="Send customer sign-off OTP"
                           variant="outline"
                           onPress={requestCustomerOtp}
                           loading={working}
-                          disabled={!active}
+                          disabled={!active || customerPayment?.status !== 'paid'}
                         />
                         {otpDeliveryMessage ? <Text style={styles.notice}>{otpDeliveryMessage}</Text> : null}
                         {developmentOtp ? (
@@ -647,7 +675,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                     <AppTextInput label="Customer OTP" value={customerOtp} onChangeText={(value) => setCustomerOtp(value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit OTP" keyboardType="number-pad" maxLength={6} />
                     <Text style={styles.sigLabel}>Customer signature</Text>
                     <SignaturePad onChange={setCustomerSigned} />
-                    <AppButton title="Complete job" onPress={complete} loading={working} disabled={!active || !customerOtp || !customerSigned || CHECKLIST.some((item) => !checklist[item.id])} />
+                    <AppButton title="Complete job" onPress={complete} loading={working} disabled={!active || ( /^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || '')) && customerPayment?.status !== 'paid') || !customerOtp || !customerSigned || CHECKLIST.some((item) => !checklist[item.id])} />
                   </>
                 ) : null}
                 {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

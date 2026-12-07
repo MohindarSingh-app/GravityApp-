@@ -16,6 +16,7 @@ const {
   submitEstimate,
   savePhotos,
   requestCompletionOtp,
+  customerPaymentStatus,
   completeJob,
   advanceStage,
   completeWorkshopJob,
@@ -36,6 +37,7 @@ router.get('/open', listOpenJobs);
 router.get('/mine', listMyJobs);
 router.get('/workflow/steps', listWorkflowSteps);
 router.get('/:id', getJob);
+router.get('/:id/customer-payment', customerPaymentStatus);
 // Acceptance
 router.post('/:id/accept', acceptJob);
 router.post('/:id/decline', declineJob);

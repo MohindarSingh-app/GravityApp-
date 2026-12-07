@@ -19,7 +19,9 @@ const {
   roundedKm,
   TRAVEL_RATE_INR_PER_KM,
   VISIT_MINIMUM_INR,
+  visitAmount,
 } = require('../../energy_provider/tripFees');
+const servicePayments = require('./service-payment.service');
 
 const MANAGE = 'customer.services.manage';
 const MARKETPLACE_CATEGORIES = {
@@ -291,7 +293,10 @@ async function presentRequest(companyId, row, client, withHistory) {
     ...shaped,
     answers,
     marketplaceJobStatus: marketplaceJob ? marketplaceJob.job_status : null,
+    marketplaceJobStage: marketplaceJob ? marketplaceJob.job_stage : null,
     marketplacePartnerAssigned: !!(marketplaceJob && marketplaceJob.assigned_partner_id),
+    tripFeeAmount: marketplaceJob ? marketplaceJob.trip_fee_amount : null,
+    tripFeeStatus: marketplaceJob ? marketplaceJob.trip_fee_status : null,
     quote: marketplaceQuote(marketplaceJob),
     tripEstimate: presentTripEstimate(marketplaceJob),
     attachments,
@@ -492,6 +497,16 @@ async function transitionRequest(user, id, toStatus, req, body) {
       assertStatusChange('service_request', current.status, toStatus, actor);
       const marketplaceJob = await serviceModel.findMarketplaceJob(current.request_number, client);
       let cancellation = null;
+      if (toStatus === 'cancelled'
+        && marketplaceJob
+        && marketplaceJob.job_stage === 'customer_declined'
+        && marketplaceJob.trip_fee_status !== 'paid') {
+        throw new AppError(
+          'Pay the declined-service visit fee to close this request.',
+          409,
+          'SERVICE_TRAVEL_FEE_REQUIRED',
+        );
+      }
       if (toStatus === 'cancelled' && marketplaceJob) {
         await assertCanCancelServiceRequest(user, companyId, current);
         cancellation = cancellationEstimate(marketplaceJob);
@@ -573,6 +588,58 @@ function cancelRequest(user, id, body, req) {
   return transitionRequest(user, id, 'cancelled', req, body);
 }
 
+async function completeTravelFeePayment(user, id, req) {
+  const companyId = support.companyIdOf(user);
+  const actor = support.actorKind(user, MANAGE);
+  try {
+    return await withTransaction(async (client) => {
+      const unlocked = await serviceModel.findRequest(id, companyId, client);
+      if (!unlocked) support.notFound('Service request');
+      await serviceModel.findMarketplaceJobForUpdate(unlocked.request_number, client);
+      const current = await serviceModel.findRequest(id, companyId, client, true);
+      if (!current) support.notFound('Service request');
+      assertStatusChange('service_request', current.status, 'cancelled', actor);
+      await assertCanCancelServiceRequest(user, companyId, current);
+      const job = await serviceModel.findMarketplaceJob(current.request_number, client);
+      if (!job || job.job_stage !== 'customer_declined' || job.trip_fee_status !== 'payment_due') {
+        throw new AppError('There is no declined-service visit fee due for this request.', 409, 'SERVICE_TRAVEL_FEE_NOT_DUE');
+      }
+      const travelFee = await servicePayments.recordDemoTravelFeePayment(user, current.id, job, client);
+      const row = await serviceModel.setStatus(id, companyId, {
+        status: 'cancelled',
+        setEngineer: false,
+      }, client);
+      await serviceModel.cancelMarketplaceJob(current.request_number, client, Number(job.trip_fee_amount));
+      await serviceModel.markMarketplaceTripFeePaid(current.request_number, client);
+      await support.recordStatus(client, {
+        companyId,
+        entityType: 'service_request',
+        entityId: id,
+        fromStatus: current.status,
+        toStatus: 'cancelled',
+        user,
+        note: 'Customer paid the declined-service visit and travel fee.',
+      });
+      await support.audit(
+        req,
+        user,
+        'customer.service.travel_fee.paid',
+        'service_request',
+        id,
+        row.site_id,
+        'Demo visit and travel fee recorded; service request closed.',
+        client,
+      );
+      return {
+        serviceRequest: await presentRequest(companyId, row, client, true),
+        travelFee,
+      };
+    });
+  } catch (err) {
+    support.mapDbError(err);
+  }
+}
+
 function changeStatus(user, id, body, req) {
   return transitionRequest(user, id, body.status, req, body);
 }
@@ -609,6 +676,7 @@ async function decideQuote(user, id, body, req) {
         quote,
         decision: body.decision,
         note: body.note,
+        tripFeeAmount: body.decision === 'reject' ? visitAmount(job.trip_distance_km) : null,
       }, client);
       await support.audit(
         req,
@@ -694,6 +762,49 @@ async function getLiveLocation(user, id) {
   };
 }
 
+async function getNearbyPartners(user, id) {
+  const companyId = support.companyIdOf(user);
+  const request = await serviceModel.findRequest(id, companyId);
+  if (!request) support.notFound('Service request');
+  if (support.actorKind(user, MANAGE) !== 'manage') {
+    const customer = await customerModel.findByUserAndCompany(user.id, companyId);
+    if (!customer || customer.id !== request.customer_id) {
+      throw new AppError('Only the requester or a company manager can view nearby specialists.', 403, 'FORBIDDEN');
+    }
+  }
+
+  const job = await serviceModel.findMarketplaceJob(request.request_number);
+  const site = {
+    latitude: job && job.site_latitude != null
+      ? Number(job.site_latitude)
+      : (request.site_latitude == null ? null : Number(request.site_latitude)),
+    longitude: job && job.site_longitude != null
+      ? Number(job.site_longitude)
+      : (request.site_longitude == null ? null : Number(request.site_longitude)),
+  };
+  if (!job) return { nearbyCount: 0, nearbyPartners: [], assigned: null, site };
+
+  if (job.assigned_partner_id) {
+    const live = await getLiveLocation(user, id);
+    return {
+      nearbyCount: 0,
+      nearbyPartners: [],
+      assigned: live.available ? live : null,
+      site,
+    };
+  }
+
+  const nearbyPartners = job.job_status === 'open' && request.status === 'searching'
+    ? await JobService.listNearbyServicePartners(job.id)
+    : [];
+  return {
+    nearbyCount: nearbyPartners.length,
+    nearbyPartners,
+    assigned: null,
+    site,
+  };
+}
+
 async function customerConversationJob(user, requestId) {
   const companyId = support.companyIdOf(user);
   const request = await serviceModel.findRequest(requestId, companyId);
@@ -758,10 +869,12 @@ module.exports = {
   getCancellationEstimate,
   createRequest,
   cancelRequest,
+  completeTravelFeePayment,
   changeStatus,
   decideQuote,
   requestHistory,
   getLiveLocation,
+  getNearbyPartners,
   listJobMessages,
   sendJobMessage,
   setJobConversationBlock,

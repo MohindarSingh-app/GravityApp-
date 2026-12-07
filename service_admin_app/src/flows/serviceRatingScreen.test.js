@@ -62,6 +62,8 @@ jest.mock('../components/FlowScreen', () => ({
 jest.mock('../components/EmptyState', () => ({ EmptyState: () => null }));
 jest.mock('../components/Facts', () => ({ Facts: () => null }));
 jest.mock('../components/ui/StatusBadge', () => ({ StatusBadge: () => null }));
+jest.mock('../components/tracking/ServicePartnerMap', () => ({ ServicePartnerMap: () => null }));
+jest.mock('../components/tracking/JobMessagesPanel', () => ({ JobMessagesPanel: () => null }));
 
 const { ServiceDoneScreen } = require('../screens/app/QuickService/ServiceDoneScreen');
 
