@@ -53,6 +53,7 @@ const JobService = {
   workflowSteps: (...args) => WorkflowService.steps(...args),
   checkIn: (...args) => WorkflowService.checkIn(...args),
   recordLiveLocation: (...args) => WorkflowService.recordLiveLocation(...args),
+  recordTripLocation: (...args) => WorkflowService.recordTripLocation(...args),
   saveDiagnosis: (...args) => WorkflowService.saveDiagnosis(...args),
   saveParts: (...args) => WorkflowService.saveParts(...args),
   submitEstimate: (...args) => WorkflowService.submitEstimate(...args),

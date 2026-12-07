@@ -71,7 +71,9 @@ module.exports = async function acceptanceCases() {
     queuedJob?.offerState === 'waiting'
       && queuedJob.customerName === 'Hidden'
       && queuedJob.customerPhoneMasked === null
-      && queuedJob.siteAddress === '',
+      && queuedJob.siteAddress === ''
+      && queuedJob.siteLatitude === null
+      && queuedJob.siteLongitude === null,
   );
   const queuedDetail = await JobService.getJobDetail(partnerB, job.id);
   check(
@@ -79,7 +81,16 @@ module.exports = async function acceptanceCases() {
     queuedDetail.offerState === 'waiting'
       && queuedDetail.customerName === 'Hidden'
       && queuedDetail.customerPhoneMasked === null
-      && queuedDetail.siteAddress === '',
+      && queuedDetail.siteAddress === ''
+      && queuedDetail.siteLatitude === null
+      && queuedDetail.siteLongitude === null,
+  );
+  check(
+    'only the current offer recipient sees the exact site coordinates',
+    openJobs[0]?.siteLatitude === job.latitude
+      && openJobs[0]?.siteLongitude === job.longitude
+      && offeredDetail.siteLatitude === job.latitude
+      && offeredDetail.siteLongitude === job.longitude,
   );
   await expectError(
     'a partner cannot accept a service job before its offer turn',
@@ -92,6 +103,10 @@ module.exports = async function acceptanceCases() {
   check(
     'job is assigned to the partner',
     String(accepted.assignedPartnerId) === String(partnerA.id)
+  );
+  check(
+    'assigned partner keeps access to the site coordinates',
+    accepted.siteLatitude === job.latitude && accepted.siteLongitude === job.longitude,
   );
   check('job assignment time is persisted', Boolean((await JobModel.findById(job.id)).assigned_at));
   await expectError(

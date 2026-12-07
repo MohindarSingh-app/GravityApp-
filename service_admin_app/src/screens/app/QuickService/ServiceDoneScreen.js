@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Alert, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
@@ -14,6 +14,7 @@ import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 const ACTION_ROUTES = {
   repair_center: 'RepairCenter',
 };
+const CANCELLABLE_STATUSES = ['searching', 'assigned', 'scheduled', 'in_progress'];
 
 function whenLabel(value) {
   if (!value) return '';
@@ -43,6 +44,7 @@ export function ServiceDoneScreen() {
   const [error, setError] = useState('');
   const [quoteWorking, setQuoteWorking] = useState(false);
   const [paymentWorking, setPaymentWorking] = useState(false);
+  const [cancellationWorking, setCancellationWorking] = useState(false);
   const [ratingInfo, setRatingInfo] = useState(null);
   const [selectedRating, setSelectedRating] = useState(0);
   const [ratingFeedback, setRatingFeedback] = useState('');
@@ -52,6 +54,7 @@ export function ServiceDoneScreen() {
   const requestStatus = request && request.status;
   const paymentStatus = payment && payment.status;
   const ok = acceptedRequest(request, confirmation);
+  const previousStatus = useRef(requestStatus);
 
   const loadRating = useCallback(async () => {
     if (!ok || !requestId) return;
@@ -74,6 +77,13 @@ export function ServiceDoneScreen() {
       const data = await customerApi.serviceRequest(requestId);
       if (data && data.serviceRequest && data.serviceRequest.requestNumber) {
         const nextRequest = data.serviceRequest;
+        if (previousStatus.current === 'searching' && nextRequest.status === 'assigned') {
+          Alert.alert(
+            'Specialist accepted your request',
+            `${nextRequest.assignedEngineerName || 'An Energy Hub specialist'} accepted request ${nextRequest.requestNumber}.`,
+          );
+        }
+        previousStatus.current = nextRequest.status;
         setRequest(nextRequest);
         if (nextRequest.status === 'completed') {
           const paymentData = await customerApi.servicePayment(requestId);
@@ -139,6 +149,71 @@ export function ServiceDoneScreen() {
       setError(getErrorMessage(err));
     } finally {
       setQuoteWorking(false);
+    }
+  }
+
+  function confirmCancellation(estimate) {
+    const amount = Number(estimate.amount || 0);
+    const distance = Number(estimate.totalBillableDistanceKm || 0);
+    const detail = amount > 0
+      ? `Estimated travel: ${distance.toFixed(2)} km · ₹${amount.toLocaleString('en-IN')}. This is an estimate only; no payment is collected in the app.`
+      : 'No partner travel fee is currently estimated. No payment is collected in the app.';
+    const quality = estimate.trackingQuality === 'verified'
+      ? ''
+      : '\nGPS tracking was incomplete, so the estimate may need manual review.';
+    Alert.alert('Review cancellation estimate', `${detail}${quality}`, [
+      { text: 'Keep request', style: 'cancel' },
+      {
+        text: 'Confirm cancellation',
+        style: 'destructive',
+        onPress: () => submitCancellation(estimate),
+      },
+    ]);
+  }
+
+  async function submitCancellation(estimate) {
+    setCancellationWorking(true);
+    setError('');
+    try {
+      const data = await customerApi.cancelServiceRequest(requestId, {
+        note: 'Cancelled by customer from Quick Service.',
+        confirmCancellationFee: true,
+        expectedCancellationFee: estimate.amount,
+      });
+      if (data && data.serviceRequest) {
+        setRequest(data.serviceRequest);
+      } else {
+        await refresh();
+      }
+    } catch (err) {
+      if (['CANCELLATION_FEE_CHANGED', 'CANCELLATION_FEE_CONFIRMATION_REQUIRED'].includes(err && err.code)) {
+        try {
+          const updatedEstimate = err.details && typeof err.details.amount === 'number'
+            ? err.details
+            : (await customerApi.serviceCancellationEstimate(requestId)).cancellationEstimate;
+          setError('The travel estimate changed. Review the updated amount before cancelling.');
+          confirmCancellation(updatedEstimate);
+        } catch (estimateError) {
+          setError(getErrorMessage(estimateError));
+        }
+      } else {
+        setError(getErrorMessage(err));
+      }
+    } finally {
+      setCancellationWorking(false);
+    }
+  }
+
+  async function cancelRequest() {
+    setCancellationWorking(true);
+    setError('');
+    try {
+      const data = await customerApi.serviceCancellationEstimate(requestId);
+      confirmCancellation(data.cancellationEstimate || { amount: 0 });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setCancellationWorking(false);
     }
   }
 
@@ -214,10 +289,18 @@ export function ServiceDoneScreen() {
               title={paymentWorking
                 ? (DEMO_MODE_ENABLED ? 'Completing demo payment…' : 'Preparing secure payment…')
                 : DEMO_MODE_ENABLED
-                  ? `Complete demo payment · ₹${Number(payment.amount || 0).toLocaleString('en-IN')}`
+                  ? 'Simulate payment success'
                   : `Pay ₹${Number(payment.amount || 0).toLocaleString('en-IN')} online`}
               loading={paymentWorking}
               onPress={payOnline}
+            />
+          ) : null}
+          {CANCELLABLE_STATUSES.includes(request.status) ? (
+            <Button
+              title="Cancel request"
+              variant="danger"
+              loading={cancellationWorking}
+              onPress={cancelRequest}
             />
           ) : null}
           <Button title="Back to dashboard" onPress={dashboard} />
@@ -228,7 +311,13 @@ export function ServiceDoneScreen() {
       <Text style={type.muted}>
         {request.statusLabel || request.status}
         {request.status === 'searching' ? ' A specialist is shown here after the service assigns one.' : ''}
+        {request.status === 'cancelled' ? ' No payment was collected in the app.' : ''}
       </Text>
+      {request.assignedEngineerName ? (
+        <Text style={[type.muted, { fontWeight: '700' }]}>
+          Accepted by {request.assignedEngineerName}
+        </Text>
+      ) : null}
       {confirmation.offerDispatchStatus === 'offers_created' ? (
         <Text style={type.muted}>Matching online specialists have been notified about this request.</Text>
       ) : confirmation.offerDispatchStatus === 'no_matching_online_partners' ? (
@@ -237,12 +326,33 @@ export function ServiceDoneScreen() {
         <Text style={type.muted}>The request was saved, but partner offers could not be sent yet. It remains visible in the service queue.</Text>
       ) : null}
       <StatusBadge label={request.statusLabel || request.status} status={request.status} />
+      {request.tripEstimate && request.marketplacePartnerAssigned ? (
+        <View style={{ gap: 6, padding: 12, borderWidth: 1, borderRadius: 12 }}>
+          <Text style={[type.display, { fontSize: 17 }]}>Travel estimate</Text>
+          <Facts rows={[
+            { label: 'Distance tracked', value: `${Number(request.tripEstimate.travelledKm || 0).toFixed(2)} km` },
+            { label: 'Visit after arrival', value: request.tripEstimate.visitEstimateAmount == null
+              ? `₹${request.tripEstimate.minimumVisitFee} minimum + ₹${request.tripEstimate.perKmRate}/km`
+              : `₹${Number(request.tripEstimate.visitEstimateAmount).toLocaleString('en-IN')}` },
+            { label: 'Cancel now', value: `₹${Number(request.tripEstimate.cancellationEstimateAmount || 0).toLocaleString('en-IN')} estimated` },
+            { label: 'GPS status', value: request.tripEstimate.trackingQuality === 'verified'
+              ? request.tripEstimate.trackingStatus
+              : 'Incomplete; manual review may be needed' },
+          ]} />
+          <Text style={type.muted}>Travel GPS is foreground-only. These are estimates; no payment is collected automatically.</Text>
+        </View>
+      ) : null}
       <Text style={type.muted}>
         Completion OTP: after the partner finishes the work and requests sign-off, a 6-digit code is sent to your registered phone (or email if no phone is available). Share it with the partner; it is entered in the Energy Hub app, not on this screen.
       </Text>
       {request.status === 'completed' && payment ? (
         <View style={{ gap: 8 }}>
           <Text style={[type.display, { fontSize: 18 }]}>Customer payment</Text>
+          {DEMO_MODE_ENABLED && payment.status !== 'paid' ? (
+            <Text style={type.muted}>
+              Demo only: this marks the completed service total as simulated paid. No real money is charged or transferred.
+            </Text>
+          ) : null}
           {payment.demo ? (
             <Text style={[type.muted, { color: colors.success }]}>
               Demo payment completed. No real money was charged.

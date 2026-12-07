@@ -106,6 +106,11 @@ test('email OTP registers an account and signs in existing accounts', async () =
   });
   assert.equal(company.status, 201, company.text);
   assert.equal(company.payload.data.onboardingStatus, 'SITES_PENDING');
+  assert.equal(company.payload.data.company.approvalStatus, 'approved');
+  const serviceCategories = await api(harness.base, '/api/customer/service-categories', {
+    token: registered.payload.data.accessToken,
+  });
+  assert.equal(serviceCategories.status, 200, serviceCategories.text);
   const companyId = company.payload.data.company.id;
 
   const site = await api(harness.base, `/api/companies/${companyId}/sites`, {

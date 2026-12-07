@@ -10,6 +10,7 @@ const {
   listWorkflowSteps,
   checkIn,
   recordLiveLocation,
+  recordTripLocation,
   saveDiagnosis,
   saveParts,
   submitEstimate,
@@ -41,6 +42,7 @@ router.post('/:id/decline', declineJob);
 // Five step field workflow
 router.post('/:id/workflow/check-in', checkIn);
 router.post('/:id/workflow/location', recordLiveLocation);
+router.post('/:id/trip-location', recordTripLocation);
 router.post('/:id/workflow/diagnosis', saveDiagnosis);
 router.post('/:id/workflow/parts', saveParts);
 router.post('/:id/workflow/estimate', submitEstimate);

@@ -27,6 +27,8 @@ interface Job {
   checkedInAt?: string;
   siteArea?: string;
   siteAddress?: string;
+  siteLatitude?: number | null;
+  siteLongitude?: number | null;
   customerName?: string;
   distanceKm?: number;
   estimatedDriveMinutes?: number;
@@ -73,12 +75,16 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
 
   const navigateToSite = async () => {
     const address = [job?.siteAddress, job?.siteArea].filter(Boolean).join(', ');
-    if (!address) {
+    const hasCoordinates = Number.isFinite(job?.siteLatitude) && Number.isFinite(job?.siteLongitude);
+    if (!hasCoordinates && !address) {
       setError('A site address is not available for this request.');
       return;
     }
     try {
-      await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
+      const url = hasCoordinates
+        ? `https://www.google.com/maps/dir/?api=1&destination=${job?.siteLatitude},${job?.siteLongitude}`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+      await Linking.openURL(url);
     } catch {
       setError('Could not open maps on this device.');
     }

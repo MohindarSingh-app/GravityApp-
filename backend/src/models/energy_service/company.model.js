@@ -28,7 +28,7 @@ async function create(record, client) {
       record.pincode || null,
       record.address || null,
       record.status || 'active',
-      record.approvalStatus || 'pending',
+      record.approvalStatus || 'approved',
       record.ownerUserId || null,
     ],
   );

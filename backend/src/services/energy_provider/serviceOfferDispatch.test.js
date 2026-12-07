@@ -122,9 +122,14 @@ test('nearest eligible partner is first, with deterministic tie breaking and rad
   const nearest = partner(2, 18.52, 73.851, 5);
   const tied = partner(1, 18.52, 73.851, 5);
   const outsideRadius = partner(3, 18.52, 74, 5);
+  const outsideDispatchLimit = partner(5, 18.62, 73.85);
   const wrongArea = { ...partner(4, 18.52, 73.8501), service_areas: 'Mumbai' };
   assert.ok(distanceKm(18.52, 73.85, 18.52, 73.851) > 0);
-  assert.deepEqual(rankPartnersForJob([nearest, tied, outsideRadius, wrongArea], job).map((item) => item.id), [1, 2]);
+  assert.deepEqual(
+    rankPartnersForJob([nearest, tied, outsideRadius, outsideDispatchLimit, wrongArea], job)
+      .map((item) => item.id),
+    [1, 2],
+  );
   assert.deepEqual(rankPartnersForJob([partner(5, 18.52, 73.85)], { ...job, latitude: null }), []);
 });
 

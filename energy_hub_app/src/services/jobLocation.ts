@@ -25,7 +25,7 @@ async function requestForegroundPermission(): Promise<boolean> {
 
   const result = await PermissionsAndroid.request(permission, {
     title: 'Share foreground location',
-    message: 'Your location is shared only while this app is open and you are online for nearby job matching, or during a checked-in job. It is not tracked in the background.',
+    message: 'Your location is shared only while this app is open and you are online, travelling to an accepted service job, or checked in at a job. It is not tracked in the background.',
     buttonPositive: 'Allow',
     buttonNegative: 'Not now',
   });

@@ -61,6 +61,23 @@ const ServiceRequestSyncModel = {
         nowIso(),
       ],
     );
+    if (toStatus === 'assigned') {
+      await handle.run(
+        `INSERT INTO public.audit_logs
+           (user_id, company_id, site_id, action, entity_type, entity_id, description, metadata)
+         SELECT j.customer_user_id::uuid, r.company_id, r.site_id,
+                'customer.service.accepted', 'service_request', r.id,
+                'An Energy Hub specialist accepted your service request.',
+                jsonb_build_object(
+                  'requestNumber', r.request_number,
+                  'assignedEngineerName', COALESCE($2, 'Service partner')
+                )
+         FROM public.service_requests r
+         JOIN energy_provider.jobs j ON j.reference_id = r.request_number
+         WHERE r.id = $1::uuid AND j.customer_user_id IS NOT NULL`,
+        [request.id, assignedEngineerName || null],
+      );
+    }
     return { id: request.id, status: toStatus };
   },
 };

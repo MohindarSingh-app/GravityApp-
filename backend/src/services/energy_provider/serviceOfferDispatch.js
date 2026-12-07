@@ -4,6 +4,7 @@ const OFFER_WINDOW_MS = 20 * 1000;
 const OFFER_RETRY_COOLDOWN_MS = 60 * 1000;
 const LOCATION_FRESHNESS_MS = 2 * 60 * 1000;
 const EARTH_RADIUS_KM = 6371;
+const MAX_SERVICE_DISPATCH_RADIUS_KM = 10;
 
 function normalizeArea(value) {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -65,7 +66,7 @@ function rankPartnersForJob(partners, job) {
     }))
     .filter(({ partner, distanceKm: distance }) => {
       const radius = Number(partner.travel_radius_km || 0);
-      return !radius || distance <= radius;
+      return distance <= MAX_SERVICE_DISPATCH_RADIUS_KM && (!radius || distance <= radius);
     })
     .sort((left, right) =>
       left.distanceKm - right.distanceKm
@@ -244,4 +245,5 @@ module.exports = {
   distanceKm,
   isWithinServiceArea,
   rankPartnersForJob,
+  MAX_SERVICE_DISPATCH_RADIUS_KM,
 };

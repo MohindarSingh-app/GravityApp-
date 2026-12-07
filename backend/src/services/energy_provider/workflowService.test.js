@@ -3,9 +3,105 @@ const assert = require('node:assert/strict');
 
 const { db } = require('../../db/energy_provider');
 const JobModel = require('../../models/energy_provider/JobModel');
-const { JobQuoteModel } = require('../../models/energy_provider/MarketplaceModels');
+const {
+  JobQuoteModel,
+  LiveLocationModel,
+} = require('../../models/energy_provider/MarketplaceModels');
 const WorkflowService = require('./workflowService');
 const customerOtpService = require('../energy_service/otp.service');
+const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
+
+test('check-in uses the latest GPS quality after recording the arrival point', async () => {
+  const originals = {
+    findById: JobModel.findById,
+    updateById: JobModel.updateById,
+    transaction: db.transaction,
+    assertAssigned: WorkflowService.assertAssigned,
+    updateStep: WorkflowService.updateStep,
+    advanceStage: WorkflowService.advanceStage,
+    appendTripPoint: WorkflowService.appendTripPoint,
+    upsertLocation: LiveLocationModel.upsert,
+    syncRequest: ServiceRequestSyncModel.transitionByReference,
+  };
+  const job = {
+    id: 500,
+    reference_id: 'QS-2026-000122',
+    job_type: 'service',
+    assigned_partner_id: 17,
+    status: 'accepted',
+    stage: 'accepted',
+    latitude: 18.52,
+    longitude: 73.85,
+    trip_distance_km: 3.2,
+    trip_tracking_status: 'tracking',
+    trip_tracking_quality: 'incomplete',
+  };
+  let saved = { ...job };
+
+  try {
+    JobModel.findById = async () => saved;
+    JobModel.updateById = async (_id, updates) => {
+      saved = { ...saved, ...updates };
+      return saved;
+    };
+    db.transaction = async (callback) => callback({
+      get: async () => job,
+    });
+    WorkflowService.assertAssigned = async () => job;
+    WorkflowService.updateStep = async () => {};
+    WorkflowService.advanceStage = async () => {};
+    WorkflowService.appendTripPoint = async () => ({
+      ...job,
+      trip_tracking_quality: 'verified',
+      trip_distance_km: 3.2,
+    });
+    LiveLocationModel.upsert = async () => {};
+    ServiceRequestSyncModel.transitionByReference = async () => {};
+
+    const result = await WorkflowService.checkIn({ id: 17 }, 500, {
+      location: { latitude: 18.52, longitude: 73.85, accuracyM: 25 },
+    });
+
+    assert.equal(result.trip.trackingQuality, 'verified');
+    assert.equal(saved.trip_tracking_quality, 'verified');
+    assert.equal(saved.trip_fee_amount, 238);
+  } finally {
+    JobModel.findById = originals.findById;
+    JobModel.updateById = originals.updateById;
+    db.transaction = originals.transaction;
+    WorkflowService.assertAssigned = originals.assertAssigned;
+    WorkflowService.updateStep = originals.updateStep;
+    WorkflowService.advanceStage = originals.advanceStage;
+    WorkflowService.appendTripPoint = originals.appendTripPoint;
+    LiveLocationModel.upsert = originals.upsertLocation;
+    ServiceRequestSyncModel.transitionByReference = originals.syncRequest;
+  }
+});
+
+test('trip tracking started after acceptance remains unverified without a measured route', async () => {
+  const originalUpdateById = JobModel.updateById;
+  const job = {
+    id: 503,
+    trip_tracking_status: 'awaiting_location',
+    trip_tracking_quality: 'unverified',
+    trip_distance_km: 0,
+    trip_last_latitude: null,
+    trip_last_longitude: null,
+  };
+  try {
+    JobModel.updateById = async (_id, updates) => updates;
+    const updated = await WorkflowService.appendTripPoint(job, {
+      latitude: 18.52,
+      longitude: 73.85,
+      accuracyM: 25,
+    }, {});
+
+    assert.equal(updated.trip_tracking_quality, 'incomplete');
+    assert.equal(updated.trip_tracking_gap_detected, true);
+  } finally {
+    JobModel.updateById = originalUpdateById;
+  }
+});
 
 test('linked service estimates are calculated and held for customer approval', async () => {
   const originals = {

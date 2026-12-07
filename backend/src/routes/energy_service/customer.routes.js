@@ -74,6 +74,7 @@ router.get('/service-categories/:categoryId/services', requireAccess('customer.s
 router.get('/service-requests', requireAccess('customer.services.read'), validate(schemas.serviceListQuery), asyncHandler(customer.listServiceRequests));
 router.post('/service-requests', requireAccess('customer.services.write'), validate(schemas.createServiceRequestSchema), asyncHandler(customer.createServiceRequest));
 router.get('/service-requests/:id', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceRequest));
+router.get('/service-requests/:id/cancellation-estimate', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceCancellationEstimate));
 router.get('/service-requests/:id/rating', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceRating));
 router.post('/service-requests/:id/rating', requireAccess('customer.services.write'), validate(schemas.serviceRatingSchema), asyncHandler(customer.submitServiceRating));
 router.get('/service-requests/:id/live-location', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceLiveLocation));

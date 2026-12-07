@@ -20,6 +20,22 @@ const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const { FIELD_WORKFLOW_STEPS } = require('../../utils/energy_provider/constants');
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 
+const TRIP_LOCATION_FRESHNESS_MS = 2 * 60 * 1000;
+const MAX_TRIP_LOCATION_ACCURACY_M = 100;
+
+function acceptedTripOrigin(location) {
+  const updatedAt = new Date(location && location.location_updated_at).getTime();
+  const age = Date.now() - updatedAt;
+  const accuracy = Number(location && location.location_accuracy_m);
+  const latitude = Number(location && location.current_latitude);
+  const longitude = Number(location && location.current_longitude);
+  const available = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+    && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+    && Number.isFinite(age) && age >= 0 && age <= TRIP_LOCATION_FRESHNESS_MS
+    && Number.isFinite(accuracy) && accuracy > 0 && accuracy <= MAX_TRIP_LOCATION_ACCURACY_M;
+  return available ? { latitude, longitude, accuracy } : null;
+}
+
 const JobAcceptService = {
   /** Accept a job for the authenticated partner. */
   async acceptJob(user, jobId) {
@@ -60,6 +76,17 @@ const JobAcceptService = {
           throw ApiError.forbidden('This service offer has expired or belongs to another partner');
         }
 
+        const partnerLocation = job.job_type === 'service'
+          ? await handle.get(
+            `SELECT current_latitude, current_longitude, location_accuracy_m, location_updated_at
+             FROM \`users\` WHERE \`id\` = ?`,
+            [user.id],
+          )
+          : null;
+        const tripOrigin = acceptedTripOrigin(partnerLocation);
+        const tripTrackingStatus = job.job_type !== 'service'
+          ? 'not_started'
+          : tripOrigin ? 'tracking' : 'awaiting_location';
         const busy = await handle.run(
           `UPDATE \`users\`
               SET \`is_busy\` = 1,
@@ -83,9 +110,38 @@ const JobAcceptService = {
                   \`assigned_partner_id\` = ?,
                   \`stage\` = ?,
                   \`assigned_at\` = ?,
+                  \`trip_start_latitude\` = ?,
+                  \`trip_start_longitude\` = ?,
+                  \`trip_last_latitude\` = ?,
+                  \`trip_last_longitude\` = ?,
+                  \`trip_distance_km\` = 0,
+                  \`trip_tracking_status\` = ?,
+                  \`trip_tracking_quality\` = ?,
+                  \`trip_tracking_accuracy_m\` = ?,
+                  \`trip_tracking_gap_detected\` = 0,
+                  \`trip_tracking_started_at\` = ?,
+                  \`trip_tracking_updated_at\` = ?,
+                  \`trip_tracking_stopped_at\` = NULL,
+                  \`trip_fee_amount\` = 0,
+                  \`trip_fee_status\` = 'not_calculated',
                   \`updated_at\` = ?
             WHERE \`id\` = ? AND \`status\` = 'open' AND \`assigned_partner_id\` IS NULL`,
-          [user.id, firstStage, assignedAt, assignedAt, job.id]
+          [
+            user.id,
+            firstStage,
+            assignedAt,
+            tripOrigin ? tripOrigin.latitude : null,
+            tripOrigin ? tripOrigin.longitude : null,
+            tripOrigin ? tripOrigin.latitude : null,
+            tripOrigin ? tripOrigin.longitude : null,
+            tripTrackingStatus,
+            tripOrigin ? 'verified' : 'unverified',
+            tripOrigin ? tripOrigin.accuracy : null,
+            assignedAt,
+            tripOrigin ? assignedAt : null,
+            assignedAt,
+            job.id,
+          ]
         );
         if (!result.affectedRows) {
           throw ApiError.conflict('This job has already been taken');
