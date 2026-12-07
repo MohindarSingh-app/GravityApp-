@@ -174,6 +174,10 @@ export interface Job {
   partsTotal?: number | null;
   customerPaymentStatus?: string | null;
   customerPaymentAmount?: number | null;
+  customerPaymentDemo?: boolean;
+  travelFeePaymentStatus?: string | null;
+  travelFeePaymentAmount?: number | null;
+  travelFeePaymentDemo?: boolean;
   beforePhotoCount?: number;
   afterPhotoCount?: number;
   liveLocation?: { latitude: number; longitude: number; updatedAt: string | null } | null;

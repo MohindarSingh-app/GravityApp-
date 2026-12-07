@@ -34,6 +34,7 @@ const {
 } = require('../../utils/energy_provider/constants');
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 const customerOtpService = require('../energy_service/otp.service');
+const servicePaymentService = require('../energy_service/customer/service-payment.service');
 const { distanceKm } = require('./serviceOfferDispatch');
 const { presentTripEstimate, roundedKm, visitAmount } = require('./tripFees');
 
@@ -458,6 +459,12 @@ const WorkflowService = {
     if (job.status !== 'in_progress' || job.stage !== 'photos_done') {
       throw ApiError.conflict('Save the required work photos before requesting customer sign-off');
     }
+    const payment = await servicePaymentService.getPartnerPaymentStatus(user, job.id);
+    if (payment.status !== 'paid') {
+      throw ApiError.conflict(
+        'Wait for the customer to pay the approved service amount before requesting sign-off',
+      );
+    }
     const identifier = job.customer_phone || job.customer_email;
     if (!identifier) throw ApiError.badRequest('No customer phone number or email is available');
     const channel = job.customer_phone ? 'sms' : 'email';
@@ -560,8 +567,16 @@ const WorkflowService = {
 
     const parts = await PartModel.findByJob(job.id);
     const computedPartsTotal = parts.reduce((sum, part) => sum + Number(part.line_total || 0), 0);
+    const serviceCharge = Number(job.service_charge || 0);
+    const totalBill = serviceCharge + computedPartsTotal;
 
     if (linkedRequest) {
+      const payment = await servicePaymentService.getPartnerPaymentStatus(user, job.id);
+      if (payment.status !== 'paid' || Math.round(Number(payment.amount) * 100) !== Math.round(totalBill * 100)) {
+        throw ApiError.conflict(
+          'The approved service amount must be paid before customer sign-off',
+        );
+      }
       await customerOtpService.verifyOtp({
         identifier: job.customer_phone || job.customer_email,
         purpose: customerOtpService.serviceCompletionPurpose(job.reference_id),
@@ -570,8 +585,6 @@ const WorkflowService = {
       });
     }
 
-    const serviceCharge = Number(job.service_charge || 0);
-    const totalBill = serviceCharge + computedPartsTotal;
     const commission = Math.round(totalBill * PLATFORM_COMMISSION_RATE * 100) / 100;
     const payout = Math.round((totalBill - commission) * 100) / 100;
 
@@ -665,6 +678,14 @@ const WorkflowService = {
       commission,
       payoutAmount: payout,
     };
+  },
+
+  async customerPaymentStatus(user, jobId) {
+    const job = await this.assertAssigned(user, jobId);
+    if (!ServiceRequestSyncModel.isRequestReference(job.reference_id)) {
+      throw ApiError.badRequest('Customer payment status is only available for Quick Service jobs');
+    }
+    return servicePaymentService.getPartnerPaymentStatus(user, job.id);
   },
 };
 

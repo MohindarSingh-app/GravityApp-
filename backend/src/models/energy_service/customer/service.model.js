@@ -161,6 +161,7 @@ async function findMarketplaceJob(referenceId, client) {
   const result = await db(client).query(
     `SELECT j.id, j.status AS job_status, j.stage AS job_stage,
             j.assigned_partner_id, j.service_charge, j.parts_total,
+            j.total_bill, j.latitude AS site_latitude, j.longitude AS site_longitude,
             j.trip_distance_km, j.trip_tracking_status, j.trip_tracking_quality,
             j.trip_tracking_accuracy_m, j.trip_tracking_updated_at, j.trip_fee_amount,
             j.trip_fee_status,
@@ -185,7 +186,7 @@ async function findMarketplaceJob(referenceId, client) {
 
 async function findMarketplaceJobForUpdate(referenceId, client) {
   const result = await db(client).query(
-    `SELECT id, status, stage, assigned_partner_id,
+    `SELECT id, reference_id, status, stage, assigned_partner_id,
             trip_distance_km, trip_tracking_status, trip_tracking_quality,
             trip_tracking_accuracy_m, trip_tracking_updated_at, trip_fee_amount,
             trip_fee_status
@@ -229,7 +230,7 @@ async function findPendingMarketplaceQuote(jobId, client) {
   return result.rows[0] || null;
 }
 
-async function decideMarketplaceQuote({ job, quote, decision, note }, client) {
+async function decideMarketplaceQuote({ job, quote, decision, note, tripFeeAmount }, client) {
   const quoteStatus = decision === 'approve' ? 'approved' : 'rejected';
   await db(client).query(
     `UPDATE energy_provider.job_quotes
@@ -238,7 +239,30 @@ async function decideMarketplaceQuote({ job, quote, decision, note }, client) {
     [quote.id, quoteStatus, note || null],
   );
 
-  if (decision !== 'approve') return;
+  if (decision !== 'approve') {
+    await db(client).query(
+      `UPDATE energy_provider.jobs
+       SET stage = 'customer_declined',
+           trip_fee_amount = $2,
+           trip_fee_status = 'payment_due',
+           updated_at = NOW()
+       WHERE id = $1 AND stage = 'diagnosed'`,
+      [job.id, tripFeeAmount],
+    );
+    await db(client).query(
+      `INSERT INTO energy_provider.notifications
+         (partner_id, job_id, type, title, body, created_at)
+       VALUES ($1, $2, 'estimate_declined', 'Customer declined the estimate', $3, NOW())`,
+      [job.assigned_partner_id, job.id, `The customer declined the estimate for ${job.reference_id}. Complete the visit-fee payment flow before closing this job.`],
+    );
+    await db(client).query(
+      `INSERT INTO energy_provider.job_stage_history
+         (job_id, from_stage, to_stage, actor_id, note, created_at)
+       VALUES ($1, 'diagnosed', 'customer_declined', NULL, 'Customer declined the service estimate', NOW())`,
+      [job.id],
+    );
+    return;
+  }
 
   const parts = typeof quote.parts === 'string' ? JSON.parse(quote.parts) : quote.parts;
   for (const part of parts || []) {
@@ -324,6 +348,15 @@ async function cancelMarketplaceJob(referenceId, client, tripFeeAmount = 0) {
        (job_id, from_stage, to_stage, actor_id, note, created_at)
      VALUES ($1, $2, 'cancelled', NULL, 'Customer cancelled the request', NOW())`,
     [job.id, job.stage],
+  );
+}
+
+async function markMarketplaceTripFeePaid(referenceId, client) {
+  await db(client).query(
+    `UPDATE energy_provider.jobs
+     SET trip_fee_status = 'paid', updated_at = NOW()
+     WHERE reference_id = $1 AND status = 'cancelled' AND stage = 'cancelled'`,
+    [referenceId],
   );
 }
 
@@ -444,6 +477,7 @@ module.exports = {
   findPendingMarketplaceQuote,
   decideMarketplaceQuote,
   cancelMarketplaceJob,
+  markMarketplaceTripFeePaid,
   insertSelections,
   insertAnswers,
   findRequest,

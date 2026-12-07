@@ -75,5 +75,6 @@ function resolveApiBaseUrl() {
 
 export const config = {
   apiBaseUrl: resolveApiBaseUrl(),
+  mapTilerApiKey: Config.MAPTILER_API_KEY || '',
   isDev: __DEV__,
 };

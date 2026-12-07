@@ -75,6 +75,11 @@ describe('JobsPage', () => {
       totalBill: 4200,
       payoutAmount: 3000,
       partsTotal: 400,
+      customerPaymentStatus: 'due',
+      customerPaymentAmount: 1250,
+      travelFeePaymentStatus: 'paid',
+      travelFeePaymentAmount: 224,
+      travelFeePaymentDemo: true,
       beforePhotoCount: 1,
       afterPhotoCount: 0,
       stageHistory: [{
@@ -183,6 +188,7 @@ describe('JobsPage', () => {
     expect(element.textContent).toContain('pending customer · revision 2');
     expect(element.textContent).toContain('2.00 km · verified');
     expect(element.textContent).toContain('₹48');
-    expect(element.textContent).toContain('Travel and cancellation figures are estimates only');
+    expect(element.textContent).toContain('Demo paid · ₹224');
+    expect(element.textContent).toContain('Travel and cancellation figures are estimates');
   });
 });

@@ -74,6 +74,7 @@ function createHarness({ partners = [], offerWindowMs = 20000, retryCooldownMs =
   const dispatch = createServiceOfferDispatch({
     database,
     jobModel: {
+      findById: async (jobId) => String(jobId) === String(job.id) ? job : null,
       findByReference: async () => job,
       findOpenForRole: async () => [job],
       lockOpenServiceJob: async (jobId) => String(jobId) === String(job.id) && job.status === 'open' ? job : null,
@@ -131,6 +132,20 @@ test('nearest eligible partner is first, with deterministic tie breaking and rad
     [1, 2],
   );
   assert.deepEqual(rankPartnersForJob([partner(5, 18.52, 73.85)], { ...job, latitude: null }), []);
+});
+
+test('nearby customer map data is anonymous and contains only approximate eligible locations', async () => {
+  const { dispatch } = createHarness({
+    partners: [
+      partner(1, 18.52, 73.86),
+      partner(2, 18.526, 73.851),
+    ],
+  });
+  const nearby = await dispatch.listNearbyCandidatesForJob(job.id);
+  assert.equal(nearby.length, 2);
+  assert.deepEqual(Object.keys(nearby[0]), ['markerId', 'latitude', 'longitude', 'distanceKm']);
+  assert.equal(nearby[0].latitude, 18.53);
+  assert.ok(nearby[0].distanceKm < nearby[1].distanceKm);
 });
 
 test('dispatch creates one expiring offer for the nearest partner, then advances after expiry', async () => {

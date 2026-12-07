@@ -527,7 +527,11 @@
                   <strong>{{ job.tripEstimate ? formatCurrency(job.tripEstimate.cancellationEstimateAmount) : 'Not available' }}</strong>
                 </div>
               </div>
-              <p class="workflow-hint">Travel and cancellation figures are estimates only; no automatic payment is collected.</p>
+              <div class="detail-block">
+                <span>Visit / travel fee payment</span>
+                <strong>{{ travelFeePaymentLabel(job) }}{{ job.travelFeePaymentAmount ? ' · ' + formatCurrency(job.travelFeePaymentAmount) : '' }}</strong>
+              </div>
+              <p class="workflow-hint">Travel and cancellation figures are estimates; payment status shows whether a declined-service visit fee was recorded.</p>
             </section>
           }
 

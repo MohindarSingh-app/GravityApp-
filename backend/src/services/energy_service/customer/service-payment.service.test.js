@@ -9,7 +9,7 @@ const {
 
 const requestId = 'c2f5c955-b40a-49e1-9cb8-c4c06b4f8e98';
 
-function createPaymentPool() {
+function createPaymentPool({ jobOverrides = {} } = {}) {
   const payment = { id: 'payment-row', amount_paise: '12550', attempt_number: 1, job_id: 11, reference_id: 'QS-2026-000002-1', status: 'creating' };
   let servicePaymentAmountInserted = null;
   let milestonePayment = null;
@@ -23,6 +23,7 @@ function createPaymentPool() {
     customer_name: 'Customer',
     customer_email: 'customer@example.com',
     customer_phone: '+919876543210',
+    ...jobOverrides,
   };
   const milestone = {
     request_id: requestId,
@@ -237,6 +238,93 @@ test('payment link amount is taken from the completed job total, not a client-su
   assert.equal(providerBody.reference_id, 'QS-2026-000002-1');
   assert.equal(result.payment.status, 'pending');
   assert.equal(result.payment.paymentUrl, 'https://rzp.io/i/test');
+});
+
+test('approved service amount can be paid after photos and before completion', async () => {
+  const pool = createPaymentPool({
+    jobOverrides: {
+      request_status: 'in_progress',
+      job_status: 'in_progress',
+      job_stage: 'photos_done',
+      total_bill: '0',
+      service_charge: '100',
+      parts_total: '25.50',
+      quote_status: 'approved',
+    },
+  });
+  const payments = createServicePaymentService(pool, {
+    env: { DEMO_MODE_ENABLED: 'true' },
+    fetchImpl: async () => {
+      throw new Error('Demo payments must not call the provider.');
+    },
+  });
+
+  const result = await payments.completeDemoPayment({ company_id: 'company-id' }, requestId);
+  assert.equal(result.payment.amount, 125.5);
+  assert.equal(result.payment.status, 'paid');
+  assert.equal(pool.getServicePaymentAmountInserted(), 12550);
+});
+
+test('partner payment status is paid only for the exact approved amount', async () => {
+  let amountPaise = 12550;
+  const pool = {
+    async query() {
+      return {
+        rows: [{
+          job_id: 11,
+          assigned_partner_id: 17,
+          job_status: 'in_progress',
+          job_stage: 'photos_done',
+          total_bill: '0',
+          service_charge: '100',
+          parts_total: '25.50',
+          quote_status: 'approved',
+          payment_status: 'paid',
+          amount_paise: String(amountPaise),
+          provider_status: 'demo_paid',
+        }],
+      };
+    },
+  };
+  const payments = createServicePaymentService(pool, { env: { DEMO_MODE_ENABLED: 'true' } });
+
+  assert.equal((await payments.getPartnerPaymentStatus({ id: 17 }, 11)).status, 'paid');
+  amountPaise = 12549;
+  assert.equal((await payments.getPartnerPaymentStatus({ id: 17 }, 11)).status, 'due');
+});
+
+test('declined-service travel payment is stored separately as a demo payment', async () => {
+  const payments = createServicePaymentService({ query: async () => ({ rows: [] }) }, {
+    env: { DEMO_MODE_ENABLED: 'true' },
+  });
+  let inserted;
+  const client = {
+    async query(sql, params) {
+      if (sql.includes('SELECT * FROM service_travel_fee_payments')) return { rows: [] };
+      if (sql.includes('INSERT INTO service_travel_fee_payments')) {
+        inserted = params;
+        return {
+          rows: [{
+            amount_paise: String(params[3]),
+            provider_status: 'demo_paid',
+            status: 'paid',
+            paid_at: new Date().toISOString(),
+          }],
+        };
+      }
+      throw new Error(`Unexpected SQL: ${sql}`);
+    },
+  };
+  const result = await payments.recordDemoTravelFeePayment(
+    { company_id: 'company-id' },
+    requestId,
+    { id: 11, trip_fee_amount: '224' },
+    client,
+  );
+  assert.equal(inserted[3], 22400);
+  assert.equal(result.status, 'paid');
+  assert.equal(result.amount, 224);
+  assert.equal(result.demo, true);
 });
 
 test('marketplace checkout creates an INR payment link for the saved order total', async () => {
