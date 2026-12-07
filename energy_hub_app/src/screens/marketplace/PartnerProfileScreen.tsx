@@ -18,6 +18,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../providers/AuthProvider';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { AppButton } from '../../components/AppButton';
+import { goBackOrHome } from '../../components/AppHeader';
 import { AppTextInput } from '../../components/AppTextInput';
 import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { apiService } from '../../services/api';
@@ -383,11 +384,19 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
       {/* ══ Sticky .tb header — red back chevron, bold title, gear ══ */}
       <SafeAreaView edges={['top']} style={[styles.headerWrap, { backgroundColor: UI.surface }]}>
         <View style={[styles.tb, { borderBottomColor: UI.bd }]}>
-          <TouchableOpacity accessibilityLabel="Go back" onPress={() => navigation.goBack()} style={styles.tbSide}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => goBackOrHome(navigation)} style={styles.tbSide}>
             <Text style={[styles.tbBack, { color: UI.red }]}>{'‹'}</Text>
           </TouchableOpacity>
           <Text style={[styles.tbTitle, { color: UI.text }]}>My Profile</Text>
+          <ProfileCompletionGauge
+            percentage={completion.percentage}
+            accessibilityLabel={`Profile ${completion.percentage}% complete. Tap to see the remaining items.`}
+            onPress={() => setCompletionModalVisible(true)}
+            size={42}
+            showCaption={false}
+          />
           <TouchableOpacity
+            accessibilityRole="button"
             accessibilityLabel="Edit profile"
             onPress={beginPersonalEdit}
             style={styles.tbSide}
@@ -424,11 +433,6 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
               📍 {location}{experience ? `  •  ${experience} yrs` : ''}
             </Text>
           </View>
-          <ProfileCompletionGauge
-            percentage={completion.percentage}
-            accessibilityLabel={`Profile ${completion.percentage}% complete. Tap to see the remaining items.`}
-            onPress={() => setCompletionModalVisible(true)}
-          />
         </View>
 
         {availableRoleAccounts.length > 0 ? (
@@ -780,8 +784,15 @@ const ProfileCompletionGauge: React.FC<{
   percentage: number;
   accessibilityLabel: string;
   onPress: () => void;
-}> = ({ percentage, accessibilityLabel, onPress }) => {
+  size?: number;
+  showCaption?: boolean;
+}> = ({ percentage, accessibilityLabel, onPress, size = 58, showCaption = true }) => {
   const activeDots = Math.round((percentage / 100) * PROFILE_GAUGE_DOTS);
+  const isComplete = percentage === 100;
+  const dotSize = Math.max(3, size * 0.07);
+  const center = size / 2;
+  const radius = center - dotSize * 1.5;
+  const activeColor = isComplete ? UI.green : UI.amber;
 
   return (
     <TouchableOpacity
@@ -789,31 +800,33 @@ const ProfileCompletionGauge: React.FC<{
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       activeOpacity={0.8}
-      style={styles.gaugeWrap}
+      style={[styles.gaugeWrap, { width: size, height: showCaption ? undefined : size }]}
     >
-      <View style={styles.gaugeCircle}>
+      <View style={[styles.gaugeCircle, { width: size, height: size }]}>
         {Array.from({ length: PROFILE_GAUGE_DOTS }, (_, index) => {
           const angle = (index / PROFILE_GAUGE_DOTS) * Math.PI * 2 - Math.PI / 2;
-          const radius = 25;
           return (
             <View
               key={index}
               style={[
                 styles.gaugeDot,
                 {
-                  left: 29 + Math.cos(angle) * radius - 2,
-                  top: 29 + Math.sin(angle) * radius - 2,
-                  backgroundColor: index < activeDots ? UI.green : UI.bd,
+                  width: dotSize,
+                  height: dotSize,
+                  borderRadius: dotSize / 2,
+                  left: center + Math.cos(angle) * radius - dotSize / 2,
+                  top: center + Math.sin(angle) * radius - dotSize / 2,
+                  backgroundColor: index < activeDots ? activeColor : UI.bd,
                 },
               ]}
             />
           );
         })}
-        <Text style={[styles.gaugeValue, { color: percentage === 100 ? UI.greenText : UI.text }]}>
-          {percentage === 100 ? '😄' : `${percentage}%`}
+        <Text style={[styles.gaugeValue, { color: isComplete ? UI.greenText : UI.text, fontSize: size * (isComplete ? 0.33 : 0.24) }]}>
+          {isComplete ? '😄' : `${percentage}%`}
         </Text>
       </View>
-      <Text style={[styles.gaugeCaption, { color: UI.text3 }]}>Profile</Text>
+      {showCaption ? <Text style={[styles.gaugeCaption, { color: UI.text3 }]}>Profile</Text> : null}
     </TouchableOpacity>
   );
 };
@@ -970,7 +983,7 @@ const build_styles = () => StyleSheet.create({
   flexOne: { flex: 1 },
 
   headerWrap: { backgroundColor: UI.surface },
-  tb: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 46, paddingHorizontal: 18, borderBottomWidth: 1 },
+  tb: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54, paddingHorizontal: 18, borderBottomWidth: 1 },
   tbSide: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center' },
   tbBack: { fontSize: 25, fontWeight: '700', marginTop: -3 },
   tbTitle: { fontSize: 15, fontWeight: '700' },
