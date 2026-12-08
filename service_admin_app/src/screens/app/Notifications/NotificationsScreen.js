@@ -8,11 +8,12 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { notificationApi } from '../../../api/resources';
+import { customerApi, notificationApi } from '../../../api/resources';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
 import { Button } from '../../../components/Button';
 import { EmptyState } from '../../../components/EmptyState';
+import { Facts } from '../../../components/Facts';
 import { Glyph } from '../../../components/Glyph';
 import { Screen } from '../../../components/Screen';
 import { Card } from '../../../components/ui/Card';
@@ -24,6 +25,17 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
 }
 
+function quoteRows(quote) {
+  return [
+    { label: 'Service charge', value: `₹${Number(quote.serviceCharge || 0).toLocaleString('en-IN')}` },
+    { label: 'Parts subtotal', value: `₹${Number(quote.partsTotal || 0).toLocaleString('en-IN')}` },
+    ...(quote.gstAmount === undefined
+      ? []
+      : [{ label: `GST (${quote.gstRate || 18}%)`, value: `₹${Number(quote.gstAmount || 0).toLocaleString('en-IN')}` }]),
+    { label: 'Estimated total', value: `₹${Number(quote.totalAmount || 0).toLocaleString('en-IN')}` },
+  ];
+}
+
 export function NotificationsScreen() {
   const navigation = useNavigation();
   const { colors, type } = useTheme();
@@ -31,6 +43,9 @@ export function NotificationsScreen() {
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState(false);
+  const [quoteRequest, setQuoteRequest] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteWorking, setQuoteWorking] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -52,9 +67,26 @@ export function NotificationsScreen() {
 
   async function openNotification(item) {
     setSelected(item);
+    setError('');
+    setQuoteRequest(null);
+    if (item.action === 'customer.service.quote.pending') {
+      setQuoteLoading(true);
+      try {
+        const result = await customerApi.serviceRequest(item.entityId);
+        const request = result && result.serviceRequest;
+        setQuoteRequest(request || null);
+        if (!request || !request.quote || request.quote.status !== 'pending_customer') {
+          setNotifications((current) => current.filter((entry) => entry.id !== item.id));
+        }
+      } catch (err) {
+        setError(getErrorMessage(err));
+      } finally {
+        setQuoteLoading(false);
+      }
+      return;
+    }
     if (item.isRead) return;
     setOpening(true);
-    setError('');
     try {
       await notificationApi.markRead(item.id);
       setNotifications((current) => current.map((entry) => (
@@ -69,6 +101,61 @@ export function NotificationsScreen() {
       setOpening(false);
     }
   }
+
+  async function decideQuote(decision) {
+    if (!quoteRequest || !selected) return;
+    setQuoteWorking(true);
+    setError('');
+    try {
+      const result = await customerApi.decideServiceQuote(quoteRequest.id, { decision });
+      let updatedRequest = result && result.serviceRequest;
+      if (!updatedRequest) {
+        const refreshed = await customerApi.serviceRequest(quoteRequest.id);
+        updatedRequest = refreshed && refreshed.serviceRequest;
+      }
+      if (updatedRequest) setQuoteRequest(updatedRequest);
+      setNotifications((current) => current.filter((entry) => entry.id !== selected.id));
+      setSelected((current) => current && current.id === selected.id
+        ? {
+          ...current,
+          title: decision === 'approve' ? 'Estimate approved' : 'Service declined',
+          message: decision === 'approve'
+            ? 'The estimate is approved. The specialist can continue the work.'
+            : 'The estimate was declined. The visit/travel fee is due for this request.',
+          action: 'customer.service.quote.decided',
+        }
+        : current);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setQuoteWorking(false);
+    }
+  }
+
+  function openServiceRequest() {
+    if (!quoteRequest) return;
+    const request = quoteRequest;
+    setSelected(null);
+    navigation.navigate('QuickServices', {
+      screen: 'ServiceDone',
+      params: {
+        serviceRequest: request,
+        confirmation: {
+          requestNumber: request.requestNumber,
+          serviceRequestId: request.id,
+        },
+      },
+    });
+  }
+
+  const selectedIsQuote = selected && (
+    selected.action === 'customer.service.quote.pending'
+    || selected.action === 'customer.service.quote.decided'
+  );
+  const pendingQuote = selectedIsQuote
+    && quoteRequest
+    && quoteRequest.quote
+    && quoteRequest.quote.status === 'pending_customer';
 
   return (
     <Screen header={<AppBar title="Notifications" onBack={() => navigation.goBack()} />}>
@@ -122,13 +209,52 @@ export function NotificationsScreen() {
             </View>
             <Text style={type.body}>{selected && selected.message}</Text>
             <Banner message={error} />
-            {selected && selected.entityType ? (
+            {selectedIsQuote ? (
+              quoteLoading ? <ActivityIndicator color={colors.primary} /> : null
+            ) : selected && selected.entityType ? (
               <Text style={type.small}>Related to: {selected.entityType}</Text>
+            ) : null}
+            {selectedIsQuote && quoteRequest && quoteRequest.quote ? (
+              <View style={styles.quoteDetails}>
+                <Text style={type.small}>
+                  Request {quoteRequest.requestNumber} · Revision {quoteRequest.quote.revision}
+                </Text>
+                <Facts rows={quoteRows(quoteRequest.quote)} />
+                {(quoteRequest.quote.parts || []).length ? (
+                  <Facts rows={quoteRequest.quote.parts.map((part) => ({
+                    label: `${part.name} × ${part.quantity}`,
+                    value: `₹${Number(part.lineTotal || 0).toLocaleString('en-IN')}`,
+                  }))} />
+                ) : null}
+                {quoteRequest.quote.status === 'approved' ? (
+                  <Text style={[type.small, { color: colors.primary }]}>Estimate approved.</Text>
+                ) : quoteRequest.quote.status === 'rejected' ? (
+                  <Text style={[type.small, { color: colors.primary }]}>Estimate declined; visit/travel fee applies.</Text>
+                ) : null}
+              </View>
             ) : null}
             <Text style={[type.small, { color: colors.textTertiary }]}>
               {selected ? formatDate(selected.createdAt) : ''}
             </Text>
             {opening ? <ActivityIndicator color={colors.primary} /> : null}
+            {pendingQuote ? (
+              <>
+                <Button
+                  title="Approve estimate"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('approve')}
+                />
+                <Button
+                  title="Decline service · visit fee applies"
+                  variant="danger"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('reject')}
+                />
+              </>
+            ) : null}
+            {selectedIsQuote && quoteRequest ? (
+              <Button title="Open request" variant="secondary" onPress={openServiceRequest} />
+            ) : null}
             <Button title="Close" variant="ghost" onPress={() => setSelected(null)} />
           </Card>
         </View>
@@ -176,6 +302,9 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     gap: 14,
+  },
+  quoteDetails: {
+    gap: 8,
   },
   modalHeader: {
     flexDirection: 'row',

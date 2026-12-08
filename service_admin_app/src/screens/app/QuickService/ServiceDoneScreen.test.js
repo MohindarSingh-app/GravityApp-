@@ -48,6 +48,21 @@ jest.mock('../../../components/FlowScreen', () => ({
   },
 }));
 
+jest.mock('../../../components/ui/BottomSheet', () => ({
+  BottomSheet: ({ visible, title, children, footer }) => {
+    if (!visible) return null;
+    const ReactModule = require('react');
+    const { Text: TextComponent, View: ViewComponent } = require('react-native');
+    return ReactModule.createElement(
+      ViewComponent,
+      null,
+      ReactModule.createElement(TextComponent, null, title),
+      children,
+      footer,
+    );
+  },
+}));
+
 jest.mock('../../../components/EmptyState', () => ({ EmptyState: () => null }));
 jest.mock('../../../components/Facts', () => ({ Facts: () => null }));
 jest.mock('../../../components/ui/StatusBadge', () => ({ StatusBadge: () => null }));
@@ -194,7 +209,15 @@ describe('ServiceDoneScreen cancellation', () => {
     mockRouteParams.serviceRequest = {
       ...request,
       status: 'in_progress',
-      quote: { revision: 1, status: 'pending_customer', parts: [] },
+      quote: {
+        id: 'quote-1',
+        revision: 1,
+        status: 'pending_customer',
+        serviceCharge: 200,
+        partsTotal: 24,
+        totalAmount: 224,
+        parts: [],
+      },
     };
     customerApi.decideServiceQuote.mockResolvedValue({
       serviceRequest: {
@@ -206,6 +229,8 @@ describe('ServiceDoneScreen cancellation', () => {
       },
     });
     const tree = renderScreen();
+    expect(tree.root.findAllByType(Text).some((node) =>
+      node.props.children === 'Review partner estimate')).toBe(true);
     const decline = tree.root.findByProps({
       accessibilityLabel: 'Decline service and pay visit fee',
     });

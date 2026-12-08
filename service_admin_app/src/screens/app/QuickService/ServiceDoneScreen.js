@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
@@ -7,6 +7,7 @@ import { EmptyState } from '../../../components/EmptyState';
 import { Facts } from '../../../components/Facts';
 import { FlowScreen } from '../../../components/FlowScreen';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
+import { BottomSheet } from '../../../components/ui/BottomSheet';
 import { ServicePartnerMap } from '../../../components/tracking/ServicePartnerMap';
 import { JobMessagesPanel } from '../../../components/tracking/JobMessagesPanel';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -54,11 +55,20 @@ export function ServiceDoneScreen() {
   const [ratingFeedback, setRatingFeedback] = useState('');
   const [ratingWorking, setRatingWorking] = useState(false);
   const [ratingError, setRatingError] = useState('');
+  const quote = request && request.quote;
+  const pendingQuoteKey = quote && quote.status === 'pending_customer'
+    ? `${quote.id || ''}:${quote.revision || ''}`
+    : '';
+  const [quoteSheetVisible, setQuoteSheetVisible] = useState(false);
   const requestId = request && request.id;
   const requestStatus = request && request.status;
   const paymentStatus = payment && payment.status;
   const ok = acceptedRequest(request, confirmation);
   const previousStatus = useRef(requestStatus);
+
+  useEffect(() => {
+    setQuoteSheetVisible(Boolean(pendingQuoteKey));
+  }, [pendingQuoteKey]);
 
   const refreshMap = useCallback(async () => {
     if (!ok || !requestId) return;
@@ -473,38 +483,76 @@ export function ServiceDoneScreen() {
         </View>
       ) : null}
       {request.quote ? (
-        <View style={{ gap: 8, padding: 14, borderRadius: 12, borderWidth: 1 }}>
-          <Text style={[type.display, { fontSize: 18 }]}>Partner estimate · Revision {request.quote.revision}</Text>
-          <Facts
-            rows={[
-              { label: 'Service charge', value: `₹${Number(request.quote.serviceCharge || 0).toLocaleString('en-IN')}` },
-              { label: 'Parts', value: `₹${Number(request.quote.partsTotal || 0).toLocaleString('en-IN')}` },
-              { label: 'Total', value: `₹${Number(request.quote.totalAmount || 0).toLocaleString('en-IN')}` },
-              { label: 'Decision', value: request.quote.status.replace(/_/g, ' ') },
-            ]}
-          />
-          {(request.quote.parts || []).length ? (
-            <Facts rows={request.quote.parts.map((part) => ({
-              label: `${part.name} × ${part.quantity}`,
-              value: `₹${Number(part.lineTotal || 0).toLocaleString('en-IN')}`,
-            }))} />
-          ) : null}
-          {request.quote.status === 'pending_customer' ? (
-            <>
-              <Text style={type.muted}>Review the estimate before the partner continues with parts and repair work.</Text>
-              <Button title="Approve estimate" loading={quoteWorking} onPress={() => decideQuote('approve')} />
-              <Button title="Decline service and pay visit fee" variant="danger" loading={quoteWorking} onPress={() => decideQuote('reject')} />
-            </>
-          ) : request.quote.status === 'approved' ? (
-            <Text style={type.muted}>Estimate approved. The partner can continue the work.</Text>
-          ) : request.quote.status === 'rejected' ? (
-            <Text style={type.muted}>
-              {request.tripFeeStatus === 'paid'
-                ? 'Service declined and the visit/travel fee was paid. The request is closed.'
-                : 'Service declined. The server calculated a visit and travel fee; pay it to close the request and release the specialist.'}
-            </Text>
-          ) : null}
-        </View>
+        <>
+          <View style={{ gap: 8, padding: 14, borderRadius: 12, borderWidth: 1 }}>
+            <Text style={[type.display, { fontSize: 18 }]}>Partner estimate · Revision {request.quote.revision}</Text>
+            <Facts
+              rows={[
+                { label: 'Service charge', value: `₹${Number(request.quote.serviceCharge || 0).toLocaleString('en-IN')}` },
+                { label: 'Parts', value: `₹${Number(request.quote.partsTotal || 0).toLocaleString('en-IN')}` },
+                ...(request.quote.gstAmount === undefined
+                  ? []
+                  : [{ label: `GST (${request.quote.gstRate || 18}%)`, value: `₹${Number(request.quote.gstAmount || 0).toLocaleString('en-IN')}` }]),
+                { label: 'Total', value: `₹${Number(request.quote.totalAmount || 0).toLocaleString('en-IN')}` },
+                { label: 'Decision', value: request.quote.status.replace(/_/g, ' ') },
+              ]}
+            />
+            {(request.quote.parts || []).length ? (
+              <Facts rows={request.quote.parts.map((part) => ({
+                label: `${part.name} × ${part.quantity}`,
+                value: `₹${Number(part.lineTotal || 0).toLocaleString('en-IN')}`,
+              }))} />
+            ) : null}
+            {request.quote.status === 'pending_customer' ? (
+              <>
+                <Text style={type.muted}>Review the estimate before the partner continues with parts and repair work.</Text>
+                <Button title="Review estimate" onPress={() => setQuoteSheetVisible(true)} />
+              </>
+            ) : request.quote.status === 'approved' ? (
+              <Text style={type.muted}>Estimate approved. The partner can continue the work.</Text>
+            ) : request.quote.status === 'rejected' ? (
+              <Text style={type.muted}>
+                {request.tripFeeStatus === 'paid'
+                  ? 'Service declined and the visit/travel fee was paid. The request is closed.'
+                  : 'Service declined. The server calculated a visit and travel fee; pay it to close the request and release the specialist.'}
+              </Text>
+            ) : null}
+          </View>
+          <BottomSheet
+            visible={quoteSheetVisible && request.quote.status === 'pending_customer'}
+            title="Review partner estimate"
+            onClose={() => setQuoteSheetVisible(false)}
+            footer={(
+              <View style={{ gap: 8, paddingBottom: 8 }}>
+                <Button title="Approve estimate" loading={quoteWorking} onPress={() => decideQuote('approve')} />
+                <Button
+                  title="Decline service and pay visit fee"
+                  variant="danger"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('reject')}
+                />
+              </View>
+            )}
+          >
+            <Text style={type.muted}>Review the full amount before approving. The partner can continue only after your approval.</Text>
+            <Facts
+              rows={[
+                { label: 'Service charge', value: `₹${Number(request.quote.serviceCharge || 0).toLocaleString('en-IN')}` },
+                { label: 'Parts subtotal', value: `₹${Number(request.quote.partsTotal || 0).toLocaleString('en-IN')}` },
+                ...(request.quote.gstAmount === undefined
+                  ? []
+                  : [{ label: `GST (${request.quote.gstRate || 18}%)`, value: `₹${Number(request.quote.gstAmount || 0).toLocaleString('en-IN')}` }]),
+                { label: 'Estimated total', value: `₹${Number(request.quote.totalAmount || 0).toLocaleString('en-IN')}` },
+              ]}
+            />
+            {(request.quote.parts || []).length ? (
+              <Facts rows={request.quote.parts.map((part) => ({
+                label: `${part.name} × ${part.quantity}`,
+                value: `₹${Number(part.lineTotal || 0).toLocaleString('en-IN')}`,
+              }))} />
+            ) : null}
+          </BottomSheet>
+        </>
       ) : null}
       {request.status === 'completed' && ratingInfo && ratingInfo.eligible ? (
         <View style={styles.ratingCard}>
