@@ -8,6 +8,8 @@ interface PhoneNumberInputProps {
   onChangeText: (text: string) => void;
   error?: string;
   label?: string;
+  inputRef?: React.Ref<any>;
+  onLayout?: (event: any) => void;
 }
 
 export const normalizeIndianMobileInput = (value: string) => {
@@ -25,17 +27,20 @@ export const PhoneNumberInput: React.FC<PhoneNumberInputProps> = ({
   onChangeText,
   error,
   label = 'Mobile Number',
+  inputRef,
+  onLayout,
 }) => {
   useUserPreferences();
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onLayout}>
       <Text style={styles.label}>{label}</Text>
       <View style={[styles.row, error ? styles.rowError : null]}>
         <View style={styles.countryCode}>
           <Text style={styles.countryCodeText}>+91</Text>
         </View>
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label}
           style={styles.input}
           value={value}

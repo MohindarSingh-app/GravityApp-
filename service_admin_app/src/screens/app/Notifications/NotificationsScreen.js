@@ -186,8 +186,8 @@ export function NotificationsScreen() {
             <Glyph name={item.isRead ? 'check' : 'bell'} color={item.isRead ? colors.textTertiary : colors.primary} size={18} />
           </View>
           <View style={styles.copy}>
-            <Text style={[type.heading, styles.title]} numberOfLines={2}>{item.title}</Text>
-            <Text style={type.small} numberOfLines={2}>{item.message}</Text>
+            <Text style={[type.heading, styles.title]}>{item.title}</Text>
+            <Text style={type.small}>{item.message}</Text>
             <Text style={[type.small, { color: colors.textTertiary }]}>{formatDate(item.createdAt)}</Text>
           </View>
           {!item.isRead ? <View style={[styles.unreadDot, { backgroundColor: colors.primary }]} /> : null}

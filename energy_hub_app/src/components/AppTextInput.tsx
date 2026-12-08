@@ -16,6 +16,10 @@ interface AppTextInputProps {
   styleOverride?: TextInputProps['style'];
   multiline?: boolean;
   isFocused?: boolean;
+  inputRef?: React.Ref<any>;
+  onLayout?: (event: any) => void;
+  onSubmitEditing?: () => void;
+  returnKeyType?: TextInputProps['returnKeyType'];
 }
 
 export const AppTextInput: React.FC<AppTextInputProps> = ({
@@ -31,6 +35,10 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
   styleOverride,
   multiline = false,
   isFocused = false,
+  inputRef,
+  onLayout,
+  onSubmitEditing,
+  returnKeyType,
 }) => {
   const { colors } = useUserPreferences();
   const [focused, setFocused] = useState(false);
@@ -69,9 +77,10 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
   });
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onLayout}>
       {!!label && <Text style={styles.label}>{label}</Text>}
       <TextInput
+        ref={inputRef}
         style={[
           styles.input,
           (isFocused || focused) && styles.inputFocused,
@@ -89,6 +98,8 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
         multiline={multiline}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        onSubmitEditing={onSubmitEditing}
+        returnKeyType={returnKeyType}
         textAlignVertical={multiline ? 'top' : 'center'}
         accessibilityLabel={label}
       />

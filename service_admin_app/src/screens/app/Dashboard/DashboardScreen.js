@@ -201,7 +201,6 @@ export function DashboardScreen() {
             </View>
             <Text
               style={[styles.headerHeading, { color: colors.onAccent }]}
-              numberOfLines={1}
               accessibilityRole="header"
             >
               {user && (user.fullName || user.name) ? user.fullName || user.name : 'Welcome'}

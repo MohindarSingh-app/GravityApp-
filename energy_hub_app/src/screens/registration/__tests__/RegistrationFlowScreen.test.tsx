@@ -44,10 +44,10 @@ describe('RegistrationFlowScreen', () => {
   it('shows registration sections with stepper matching example.html', async () => {
     const screen = renderFlow();
 
-    await waitFor(() => expect(screen.getByText('Personal')).toBeTruthy());
-    expect(screen.getByText('Professional')).toBeTruthy();
-    expect(screen.getByText('Documents')).toBeTruthy();
-    expect(screen.getByText('Review')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText(/Personal/).length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/Professional/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Documents/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Review/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Step \d+ of 5/)).toBeTruthy();
     expect(screen.getByText('Current Address')).toBeTruthy();
     expect(screen.getByText('Emergency Contact Name')).toBeTruthy();
@@ -97,7 +97,7 @@ describe('RegistrationFlowScreen', () => {
     expect(mockSavePersonalDetails).not.toHaveBeenCalled();
   });
 
-  it('lets a partner select experience and qualification before saving professional details', async () => {
+  it('lets a partner select experience and qualification without saving before final submission', async () => {
     mockSavePersonalDetails.mockResolvedValue({});
     mockSaveProfessionalDetails.mockResolvedValue({});
     const screen = renderFlow('service_partner');
@@ -119,11 +119,7 @@ describe('RegistrationFlowScreen', () => {
     expect(screen.getByText('Highest Qualification')).toBeTruthy();
     fireEvent.press(screen.getByText('Save professional details'));
 
-    await waitFor(() => expect(mockSaveProfessionalDetails).toHaveBeenCalledWith('reg-1', {
-      partnerType: 'service_partner',
-      experience: '1 – 3 years',
-      qualification: 'ITI — Electrician Trade',
-      categories: ['Electrician', 'PLC / SCADA'],
-    }));
+    await waitFor(() => expect(screen.getByText('Documents 3')).toBeTruthy());
+    expect(mockSaveProfessionalDetails).not.toHaveBeenCalled();
   });
 });

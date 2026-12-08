@@ -372,8 +372,8 @@ export function ServiceStepScreen() {
                   ]}
                 >
                   <Glyph name={document.kind === 'photo' ? 'camera' : 'document'} color={colors.primary} size={20} />
-                  <Text style={[type.label, styles.documentTitle]} numberOfLines={2}>{document.label}</Text>
-                  <Text style={[type.small, styles.documentDetail]} numberOfLines={2}>{document.detail}</Text>
+                  <Text style={[type.label, styles.documentTitle]}>{document.label}</Text>
+                  <Text style={[type.small, styles.documentDetail]}>{document.detail}</Text>
                 </Pressable>
               ))}
             </View>
