@@ -52,8 +52,8 @@ export function TileCard({
             </View>
           ) : null}
         </View>
-        <Text style={[type.heading, { color: copy }]} numberOfLines={2}>{title}</Text>
-        {detail ? <Text style={[type.small, { color: muted }]} numberOfLines={2}>{detail}</Text> : null}
+        <Text style={[type.heading, { color: copy }]}>{title}</Text>
+        {detail ? <Text style={[type.small, { color: muted }]}>{detail}</Text> : null}
       </View>
     </Pressable>
   );
@@ -68,7 +68,6 @@ const styles = StyleSheet.create({
   },
   card: {
     minHeight: 108,
-    height: 108,
     padding: 12,
     gap: 6,
     justifyContent: 'space-between',

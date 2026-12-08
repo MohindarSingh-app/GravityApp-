@@ -45,7 +45,7 @@ export function JobCard({
         <View style={styles.body}>
           <View style={styles.head}>
             <View style={styles.copy}>
-              <Text style={type.heading} numberOfLines={1}>{title}</Text>
+              <Text style={type.heading}>{title}</Text>
               {code ? <Text style={type.small}>{code}</Text> : null}
             </View>
             {statusLabel ? <StatusBadge label={statusLabel} status={status} /> : null}
@@ -55,13 +55,13 @@ export function JobCard({
               {technician ? (
                 <View style={styles.metaRow}>
                   <Glyph name="user" color={colors.orange} size={12} />
-                  <Text style={type.small} numberOfLines={1}>{technician}</Text>
+                  <Text style={[type.small, styles.metaText]}>{technician}</Text>
                 </View>
               ) : null}
               {location ? (
                 <View style={styles.metaRow}>
                   <Glyph name="pin" color={colors.teal} size={12} />
-                  <Text style={type.small} numberOfLines={1}>{location}</Text>
+                  <Text style={[type.small, styles.metaText]}>{location}</Text>
                 </View>
               ) : null}
               {meta ? <Text style={type.small}>{meta}</Text> : null}
@@ -96,6 +96,7 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   head: {
@@ -112,8 +113,12 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 4,
+  },
+  metaText: {
+    flex: 1,
+    minWidth: 0,
   },
   pressed: {
     opacity: 0.92,

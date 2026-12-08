@@ -184,7 +184,6 @@ export function ServiceCategoryScreen() {
                   selected={matchedIds.has(category.id)}
                   title={openingId === category.id ? 'Opening…' : category.name}
                   subtitle={category.summary}
-                  subtitleLines={2}
                   onPress={() => choose(category)}
                 />
               ))}

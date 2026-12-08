@@ -6,6 +6,7 @@ import { FlowScreen } from '../../../components/FlowScreen';
 import { Select } from '../../../components/ui/Select';
 import { TextField } from '../../../components/TextField';
 import { Card } from '../../../components/ui/Card';
+import { PhotoPreviewGrid } from '../../../components/ui/PhotoPreviewGrid';
 import {
   REPAIR_FAULT_FREQUENCIES,
   siteLabel,
@@ -183,6 +184,7 @@ export function RepairIssueScreen() {
       <View>
         <Text style={type.label}>Photos (nameplate, fault display, damage)</Text>
         <Text style={type.muted}>Camera or gallery — max 5 photos</Text>
+        <PhotoPreviewGrid photos={pendingAttachments} onRemove={removePhoto} />
         <View style={styles.photoButtons}>
           <View style={styles.photoButton}>
             <Button title="Take Photo" variant="secondary" onPress={takePhoto} />
@@ -192,12 +194,6 @@ export function RepairIssueScreen() {
           </View>
         </View>
         {photoError ? <Text style={[type.body, { color: colors.danger }]}>{photoError}</Text> : null}
-        {pendingAttachments.map((photo, index) => (
-          <View key={`${photo.fileName}-${index}`} style={styles.photoRow}>
-            <Text style={type.small} numberOfLines={1}>{photo.fileName}</Text>
-            <Button title="Remove" variant="ghost" onPress={() => removePhoto(index)} />
-          </View>
-        ))}
         {!pendingAttachments.length ? <Text style={type.muted}>No photos attached (optional).</Text> : null}
       </View>
       {errors.deviceId ? <Text style={[type.body, { color: colors.danger }]}>{errors.deviceId}</Text> : null}
@@ -215,10 +211,5 @@ const styles = StyleSheet.create({
   },
   photoButton: {
     flex: 1,
-  },
-  photoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
 });

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Animated, Keyboard, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { FormNavigationProvider } from './forms/FormNavigation';
+import { headerVisibilityIntent } from '../utils/scrollHeader';
 
 // Android may or may not resize the window for the keyboard, so pad only by the part it actually covers.
 function useKeyboardState(rootRef) {
@@ -40,6 +41,7 @@ export function Screen({
   scroll = true,
   header = null,
   headerScroll = false,
+  headerRevealAtTopOnly = false,
   overlayHeader = false,
   footer = null,
   footerFlush = false,
@@ -66,7 +68,9 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardState(rootRef);
   const keyboardInset = keyboard.inset;
+  const { width } = useWindowDimensions();
   const { colors, space, scheme } = useTheme();
+  const screenPadding = width < 360 ? space.md : width >= 600 ? space.xl : space.screen;
   const bottom = keyboard.open ? space.sm : Math.max(insets.bottom, space.lg);
   const top = insets.top;
   const topFill = header ? (headerColor || colors.background) : colors.background;
@@ -117,7 +121,7 @@ export function Screen({
     const movement = currentY - lastScrollY.current;
     let shouldShow = null;
     if (currentY === 0) {
-      shouldShow = true;
+      shouldShow = headerVisibilityIntent(currentY, 0, headerRevealAtTopOnly);
       scrollDirection.current = 0;
       directionDistance.current = 0;
     } else if (movement !== 0) {
@@ -128,7 +132,7 @@ export function Screen({
       }
       directionDistance.current += Math.abs(movement);
       if (directionDistance.current >= 4) {
-        shouldShow = direction < 0;
+        shouldShow = headerVisibilityIntent(currentY, direction, headerRevealAtTopOnly);
         directionDistance.current = 0;
       }
     }
@@ -148,7 +152,7 @@ export function Screen({
     <View style={[
       styles.inner,
       overlayHeader && header ? { paddingTop: headerHeight + 18 } : null,
-      { paddingHorizontal: space.screen, paddingBottom: footer ? space.lg : bottom, gap: contentGap ?? space.md },
+      { paddingHorizontal: screenPadding, paddingBottom: footer ? space.lg : bottom, gap: contentGap ?? space.md },
     ]}>
       {children}
     </View>
@@ -221,7 +225,7 @@ export function Screen({
           <View style={[
             styles.footer,
             {
-              paddingHorizontal: footerFlush ? 0 : space.screen,
+              paddingHorizontal: footerFlush ? 0 : screenPadding,
               paddingTop: footerFlush ? 0 : 12,
               paddingBottom: bottom,
               borderTopColor: colors.border,

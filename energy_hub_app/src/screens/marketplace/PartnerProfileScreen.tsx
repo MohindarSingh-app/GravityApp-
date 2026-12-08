@@ -381,7 +381,7 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
 
   return (
     <View style={[styles.container, { backgroundColor: UI.bg }]}>
-      {/* ══ Sticky .tb header — red back chevron, bold title, gear ══ */}
+      {/* Sticky profile header with completion progress. */}
       <SafeAreaView edges={['top']} style={[styles.headerWrap, { backgroundColor: UI.surface }]}>
         <View style={[styles.tb, { borderBottomColor: UI.bd }]}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => goBackOrHome(navigation)} style={styles.tbSide}>
@@ -395,14 +395,6 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
             size={42}
             showCaption={false}
           />
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Edit profile"
-            onPress={beginPersonalEdit}
-            style={styles.tbSide}
-          >
-            <Ionicons name="settings-outline" size={19} color={UI.text2} />
-          </TouchableOpacity>
         </View>
       </SafeAreaView>
 
@@ -983,10 +975,10 @@ const build_styles = () => StyleSheet.create({
   flexOne: { flex: 1 },
 
   headerWrap: { backgroundColor: UI.surface },
-  tb: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54, paddingHorizontal: 18, borderBottomWidth: 1 },
+  tb: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingHorizontal: 18, borderBottomWidth: 1 },
   tbSide: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center' },
   tbBack: { fontSize: 25, fontWeight: '700', marginTop: -3 },
-  tbTitle: { fontSize: 15, fontWeight: '700' },
+  tbTitle: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '700' },
 
   page: { paddingBottom: 32 },
 

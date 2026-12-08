@@ -65,9 +65,9 @@ function deriveOnboardingStatus(user, siteCount = 0) {
   const statuses = onboardingStatusCache ?? DEFAULT_STATUSES;
   if (!user) return statuses.OTP_PENDING;
   if (!hasVerifiedContact(user) && !user.password_hash) return statuses.OTP_PENDING;
+  if (!hasProfile(user)) return statuses.PROFILE_PENDING;
   if (!user.company_id) return statuses.COMPANY_PENDING;
   if (!siteCount) return statuses.SITES_PENDING;
-  if (!hasProfile(user)) return statuses.PROFILE_PENDING;
   return statuses.ONBOARDING_COMPLETED;
 }
 

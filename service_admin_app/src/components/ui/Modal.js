@@ -1,4 +1,5 @@
-import { Modal as RNModal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal as RNModal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { Button } from './Button';
 
@@ -12,6 +13,9 @@ export function Modal({
   children,
 }) {
   const { colors, radius, type } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 360;
   return (
     <RNModal
       visible={visible}
@@ -20,7 +24,19 @@ export function Modal({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable accessibilityRole="button" accessibilityLabel="Close dialog" onPress={onClose} style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close dialog"
+        onPress={onClose}
+        style={[
+          styles.backdrop,
+          {
+            backgroundColor: colors.overlay,
+            paddingHorizontal: compact ? 12 : 24,
+            paddingVertical: Math.max(insets.top, insets.bottom, 16),
+          },
+        ]}
+      >
         <Pressable
           accessibilityViewIsModal
           onPress={() => {}}
@@ -29,16 +45,23 @@ export function Modal({
             {
               backgroundColor: colors.surface,
               borderRadius: radius.modal,
+              maxHeight: Math.max(220, height - insets.top - insets.bottom - 32),
             },
           ]}
         >
-          {title ? <Text style={type.section} accessibilityRole="header">{title}</Text> : null}
-          {description ? <Text style={type.body}>{description}</Text> : null}
-          {children}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={styles.content}
+            contentContainerStyle={styles.contentInner}
+          >
+            {title ? <Text style={type.section} accessibilityRole="header">{title}</Text> : null}
+            {description ? <Text style={type.body}>{description}</Text> : null}
+            {children}
+          </ScrollView>
           {secondaryAction || primaryAction ? (
-            <View style={styles.actions}>
+            <View style={[styles.actions, compact && styles.compactActions]}>
               {secondaryAction ? (
-                <View style={styles.action}>
+                <View style={[styles.action, compact && styles.compactAction]}>
                   <Button
                     title={secondaryAction.label}
                     variant={secondaryAction.variant || 'secondary'}
@@ -47,7 +70,7 @@ export function Modal({
                 </View>
               ) : null}
               {primaryAction ? (
-                <View style={styles.action}>
+                <View style={[styles.action, compact && styles.compactAction]}>
                   <Button
                     title={primaryAction.label}
                     variant={primaryAction.variant || 'primary'}
@@ -94,10 +117,18 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: 24,
   },
   sheet: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 520,
     padding: 20,
+    gap: 12,
+  },
+  content: {
+    flexShrink: 1,
+  },
+  contentInner: {
     gap: 12,
   },
   actions: {
@@ -105,7 +136,13 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 4,
   },
+  compactActions: {
+    flexDirection: 'column',
+  },
   action: {
     flex: 1,
+  },
+  compactAction: {
+    flex: 0,
   },
 });

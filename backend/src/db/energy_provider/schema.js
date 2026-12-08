@@ -214,6 +214,7 @@ const tables = {
       estimated_drive_minutes: { type: 'int', default: 0 },
       base_pay: { type: 'real', default: 0 },
       service_charge: { type: 'real', default: 0 },
+      service_gst_amount: { type: 'real', default: 0 },
       // open | accepted | in_progress | completed | cancelled | declined
       status: { type: 'text', default: 'open' },
       // service: accepted | checked_in | diagnosed | parts_used | photos_done | completed
@@ -371,6 +372,8 @@ const tables = {
       service_charge: { type: 'real', default: 0 },
       parts_total: { type: 'real', default: 0 },
       total_amount: { type: 'real', default: 0 },
+      gst_rate: { type: 'real', default: 0 },
+      gst_amount: { type: 'real', default: 0 },
       parts: { type: 'json', default: '[]' },
       status: { type: 'text' },
       submitted_by: { type: 'int', references: { table: 'users', column: 'id' } },

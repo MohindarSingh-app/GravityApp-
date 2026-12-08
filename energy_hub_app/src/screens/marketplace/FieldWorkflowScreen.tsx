@@ -444,14 +444,23 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   };
 
   const savePhotos = async () => {
-    if (!beforePhoto || !afterPhoto) {
+    if ((!beforePhoto || !afterPhoto) && !DEMO_MODE_ENABLED) {
       setError('Both before and after photos are required.');
       return;
     }
-    await runAction(() => apiService.savePhotos(jobId, [
-      { type: 'before', fileName: beforePhoto.fileName, fileRef: beforePhoto.uri },
-      { type: 'after', fileName: afterPhoto.fileName, fileRef: afterPhoto.uri },
+    const response = await runAction(() => apiService.savePhotos(jobId, [
+      {
+        type: 'before',
+        fileName: beforePhoto?.fileName || 'demo-before-photo-not-uploaded.jpg',
+        fileRef: beforePhoto?.uri || 'demo://not-uploaded/before',
+      },
+      {
+        type: 'after',
+        fileName: afterPhoto?.fileName || 'demo-after-photo-not-uploaded.jpg',
+        fileRef: afterPhoto?.uri || 'demo://not-uploaded/after',
+      },
     ]), 5);
+    if (response?.success) await loadJob(true);
   };
 
   if (loading) return <View style={[styles.center, embedded && styles.embeddedLoading]}><ActivityIndicator color={theme.colors.primary} /></View>;
@@ -633,16 +642,28 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 ) : null}
                 {number === 4 ? (
                   <>
-                    <Text style={styles.body}>Add the required before and after photos as proof of the work.</Text>
+                    <Text style={styles.body}>
+                      {DEMO_MODE_ENABLED
+                        ? 'Select before and after photos if available; demo mode lets you continue without uploading them.'
+                        : 'Add the required before and after photos as proof of the work.'}
+                    </Text>
                     <PhotoPicker label="Before" photo={beforePhoto} onPress={() => choosePhoto('before')} />
                     <PhotoPicker label="After" photo={afterPhoto} onPress={() => choosePhoto('after')} />
                     <Text style={styles.notice}>Photo references are saved with the job. Cloud image upload is not configured.</Text>
-                    <AppButton title="Save photos" onPress={savePhotos} loading={working} disabled={!active} />
+                    {DEMO_MODE_ENABLED ? (
+                      <Text style={styles.notice}>Demo mode: photos are optional; continue with placeholder references to test payment and sign-off. No image is uploaded.</Text>
+                    ) : null}
+                    <AppButton
+                      title={DEMO_MODE_ENABLED ? 'Continue to sign-off (demo)' : 'Save photos'}
+                      onPress={savePhotos}
+                      loading={working}
+                      disabled={!active}
+                    />
                   </>
                 ) : null}
                 {number === 5 ? (
                   <>
-                    <Text style={styles.body}>The customer pays the approved amount after photos are uploaded. Then request their sign-off OTP to complete the job.</Text>
+                    <Text style={styles.body}>The customer pays the approved amount after the photo step is complete. Then request their sign-off OTP to complete the job.</Text>
                     {/^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || '')) ? (
                       <>
                         <Text style={styles.notice}>
