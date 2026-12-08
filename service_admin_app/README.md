@@ -22,6 +22,8 @@ For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm r
 
 For a physical phone, set `EXPO_PUBLIC_API_URL` in `.env.demo` to `http://<computer-LAN-IP>:3000` (the phone and computer must share Wi-Fi). Configure the local backend with `NODE_ENV=development`, `DEMO_MODE_ENABLED=true`, `ENABLE_DEV_MAILBOX=true`, `SMS_PROVIDER=dev`, and `HOST=0.0.0.0`, then restart it. Build the demo APK from `android` with `.\gradlew.bat assembleDemo "-PreactNativeArchitectures=armeabi-v7a,arm64-v8a"`; install `app\build\outputs\apk\demo\app-demo.apk`. The local OTP is returned by the development backend and shown on the verification screen. Do not enable the development mailbox or demo mode on production servers.
 
+For debug builds installed with `npm run android:wifi`, keep the local API running on port `3000`; the install script forwards that port and Metro's port `8081` to the phone.
+
 Rebuild the native app after pulling or changing `.env`. Site GPS uses `@react-native-community/geolocation`, linked through React Native autolinking.
 
 ```sh

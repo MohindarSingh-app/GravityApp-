@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ImageBackground, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { BrandMark } from './BrandMark';
@@ -31,46 +31,48 @@ export function AuthCanvas({
         translucent={false}
       />
       {welcome ? (
-        <ImageBackground
-          source={HERO}
-          resizeMode="cover"
-          imageStyle={[
-            styles.welcomeBackgroundImage,
-            { opacity: 0.58 },
-          ]}
-          style={[styles.welcomeBackground, { backgroundColor: colors.deepSurface }]}
-        >
-          <View
-            style={[
-              styles.welcomeContent,
-              {
-                paddingTop: insets.top + 12,
-                paddingBottom: 18,
-              },
-            ]}
-          >
-            <View style={styles.welcomeTop}>
-              {onBack ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Go back"
-                  onPress={onBack}
-                  style={[styles.back, { backgroundColor: colors.surface }]}
-                >
-                  <Glyph name="back" color={colors.text} size={22} />
-                </Pressable>
-              ) : null}
-              <BrandMark />
-            </View>
-            <View style={styles.welcomeMain}>
-              <View style={styles.welcomeCopy}>
-                {kicker ? <Text style={[styles.kicker, styles.welcomeKicker, { color: colors.primary }]}>{kicker}</Text> : null}
-                {headline ? (
-                  <Text style={[styles.headline, styles.welcomeHeadline, { color: colors.text }]} accessibilityRole="header">
-                    {headline}
-                  </Text>
+        <View style={[styles.welcomeBackground, { backgroundColor: colors.deepSurface }]}>
+          <View style={styles.welcomeHero}>
+            <Image
+              source={HERO}
+              resizeMode="cover"
+              style={[StyleSheet.absoluteFillObject, styles.welcomeImage]}
+              pointerEvents="none"
+              accessible={false}
+            />
+            <View pointerEvents="none" style={[styles.welcomeVeil, { backgroundColor: colors.surface }]} />
+            <View
+              style={[
+                styles.welcomeContent,
+                {
+                  paddingTop: insets.top + 12,
+                  paddingBottom: 18,
+                },
+              ]}
+            >
+              <View style={styles.welcomeTop}>
+                {onBack ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
+                    onPress={onBack}
+                    style={[styles.back, { backgroundColor: colors.surface }]}
+                  >
+                    <Glyph name="back" color={colors.text} size={22} />
+                  </Pressable>
                 ) : null}
-                {detail ? <Text style={[styles.detail, styles.welcomeDetail, { color: colors.textSecondary }]}>{detail}</Text> : null}
+                <BrandMark />
+              </View>
+              <View style={styles.welcomeMain}>
+                <View style={styles.welcomeCopy}>
+                  {kicker ? <Text style={[styles.kicker, styles.welcomeKicker, { color: colors.primary }]}>{kicker}</Text> : null}
+                  {headline ? (
+                    <Text style={[styles.headline, styles.welcomeHeadline, { color: colors.text }]} accessibilityRole="header">
+                      {headline}
+                    </Text>
+                  ) : null}
+                  {detail ? <Text style={[styles.detail, styles.welcomeDetail, { color: colors.textSecondary }]}>{detail}</Text> : null}
+                </View>
               </View>
             </View>
           </View>
@@ -80,18 +82,24 @@ export function AuthCanvas({
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                paddingBottom: Math.max(insets.bottom, 16) + 8,
+                paddingBottom: Math.max(insets.bottom, 16) + 16,
               },
             ]}
           >
-            <FormNavigationProvider bottomOffset={Math.max(insets.bottom, 16) + 16}>
+            <FormNavigationProvider bottomOffset={Math.max(insets.bottom, 16) + 24}>
               {children}
             </FormNavigationProvider>
           </View>
-        </ImageBackground>
+        </View>
       ) : (
         <>
-          <ImageBackground source={HERO} style={styles.hero} imageStyle={styles.heroImage}>
+          <View style={styles.hero}>
+            <Image
+              source={HERO}
+              resizeMode="cover"
+              style={StyleSheet.absoluteFillObject}
+              accessible={false}
+            />
             <View style={styles.veil} />
             <View style={[styles.heroInner, { paddingTop: insets.top + 12 }]}>
               <View style={styles.brandRow}>
@@ -117,7 +125,7 @@ export function AuthCanvas({
                 {detail ? <Text style={[styles.detail, { color: colors.textSecondary }]}>{detail}</Text> : null}
               </View>
             </View>
-          </ImageBackground>
+          </View>
           <KeyboardAvoidingView
             style={styles.flex}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -245,14 +253,23 @@ const styles = StyleSheet.create({
   },
   welcomeContent: {
     flex: 1,
+    zIndex: 2,
+    position: 'relative',
     paddingHorizontal: 24,
     paddingBottom: 18,
   },
   welcomeBackground: {
     flex: 1,
   },
-  welcomeBackgroundImage: {
-    resizeMode: 'cover',
+  welcomeHero: {
+    flex: 1,
+    minHeight: 280,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  welcomeImage: {
+    opacity: 0.82,
+    zIndex: 0,
   },
   welcomeTop: {
     minHeight: 44,
@@ -263,7 +280,12 @@ const styles = StyleSheet.create({
   welcomeMain: {
     flex: 1,
     justifyContent: 'center',
-    paddingBottom: 64,
+    paddingBottom: 12,
+  },
+  welcomeVeil: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.66,
+    zIndex: 1,
   },
   welcomeCopy: {
     gap: 12,
@@ -288,13 +310,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopLeftRadius: 34,
     borderTopRightRadius: 34,
-    paddingTop: 24,
+    paddingTop: 20,
     paddingHorizontal: 24,
-    minHeight: 190,
     justifyContent: 'center',
-  },
-  heroImage: {
-    resizeMode: 'cover',
   },
   veil: {
     ...StyleSheet.absoluteFillObject,
