@@ -32,14 +32,14 @@ export function IllustrationCard({
       </View>
       <View style={styles.copy}>
         <View style={styles.head}>
-          <Text style={[type.heading, styles.title]} numberOfLines={2}>{title}</Text>
+          <Text style={[type.heading, styles.title]}>{title}</Text>
           {badge ? (
             <View style={[styles.badge, { backgroundColor: colors.primary, borderRadius: radius.pill }]}>
               <Text style={[styles.badgeText, { color: colors.textOnPrimary }]}>{badge}</Text>
             </View>
           ) : null}
         </View>
-        {detail ? <Text style={type.muted} numberOfLines={2}>{detail}</Text> : null}
+        {detail ? <Text style={type.muted}>{detail}</Text> : null}
         {meta ? <Text style={type.small}>{meta}</Text> : null}
       </View>
     </View>
@@ -82,11 +82,12 @@ const styles = StyleSheet.create({
   },
   head: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
   },
   title: {
     flex: 1,
+    minWidth: 0,
   },
   badge: {
     paddingHorizontal: 8,

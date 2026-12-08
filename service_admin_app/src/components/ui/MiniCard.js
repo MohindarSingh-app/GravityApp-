@@ -7,7 +7,6 @@ export function MiniCard({
   glyph = 'spark',
   title,
   subtitle,
-  subtitleLines,
   count,
   tone = 'primary',
   selected = false,
@@ -58,8 +57,8 @@ export function MiniCard({
           <Glyph name={glyph} color={colorful ? colors.onAccent : ink.fg} size={colorful ? 19 : 18} />
         </View>
         <View style={horizontal ? styles.horizontalCopy : null}>
-          <Text style={[type.heading, styles.title]} numberOfLines={2}>{title}</Text>
-          {subtitle ? <Text style={[type.small, styles.sub]} numberOfLines={subtitleLines || (horizontal ? 2 : 1)}>{subtitle}</Text> : null}
+          <Text style={[type.heading, styles.title]}>{title}</Text>
+          {subtitle ? <Text style={[type.small, styles.sub]}>{subtitle}</Text> : null}
           {count != null && count !== '' ? (
             <Text style={[type.small, styles.count, { color: ink.fg }]}>{count}</Text>
           ) : null}
@@ -100,12 +99,10 @@ const styles = StyleSheet.create({
   },
   colorfulCard: {
     minHeight: 96,
-    height: 96,
     padding: 12,
     gap: 10,
   },
   horizontalCard: {
-    height: 96,
     minHeight: 96,
     flexDirection: 'row',
     alignItems: 'center',

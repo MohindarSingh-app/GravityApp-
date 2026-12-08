@@ -9,6 +9,15 @@ $adb = Join-Path $sdk 'platform-tools\adb.exe'
 $emulator = Join-Path $sdk 'emulator\emulator.exe'
 $avd = if ($env:ZYPLI_ANDROID_AVD) { $env:ZYPLI_ANDROID_AVD } else { 'Pixel_7' }
 
+function Set-LocalPortForwarding([string]$serial) {
+  foreach ($port in @(3000, 8081)) {
+    & $adb -s $serial reverse "tcp:$port" "tcp:$port"
+    if ($LASTEXITCODE -ne 0) {
+      throw "Failed to forward local port $port to Android device '$serial'."
+    }
+  }
+}
+
 if (-not (Test-Path $emulator)) {
   Write-Error "Android emulator not found at $emulator. Install Android SDK Emulator in Android Studio."
 }
@@ -18,7 +27,10 @@ if (-not (Test-Path $emulator)) {
 
 $running = & $adb devices | Select-String 'emulator-\d+\s+device'
 if ($running) {
-  Write-Host "Emulator already running:`n$($running.Line)"
+  $serial = ($running[0].Line -split '\s+')[0]
+  Set-LocalPortForwarding $serial
+  Write-Host "Emulator already running:`n$($running[0].Line)"
+  Write-Host 'Forwarded local API (3000) and Metro (8081).'
   exit 0
 }
 
@@ -32,7 +44,9 @@ for ($i = 0; $i -lt 150; $i++) {
   if ($serial) {
     $boot = & $adb -s $serial shell getprop sys.boot_completed 2>$null
     if ($boot -match '1') {
+      Set-LocalPortForwarding $serial
       Write-Host "Ready: $serial"
+      Write-Host 'Forwarded local API (3000) and Metro (8081).'
       & $adb devices -l
       exit 0
     }
