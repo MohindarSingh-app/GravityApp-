@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+<<<<<<< HEAD
 import { Alert, Linking, Pressable, Text, TextInput, View } from 'react-native';
+=======
+import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+>>>>>>> b283091593bb1e2bdc6025ccf8e109fc6c6156c5
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
@@ -577,6 +581,7 @@ export function ServiceDoneScreen() {
         </View>
       ) : null}
       {request.quote ? (
+<<<<<<< HEAD
         <>
           <View style={{ gap: 8, padding: 14, borderRadius: 12, borderWidth: 1 }}>
             <Text style={[type.display, { fontSize: 18 }]}>Partner estimate · Revision {request.quote.revision}</Text>
@@ -647,6 +652,43 @@ export function ServiceDoneScreen() {
             ) : null}
           </BottomSheet>
         </>
+=======
+        <View style={{ gap: 8, padding: 14, borderRadius: 12, borderWidth: 1 }}>
+          <Text style={[type.display, { fontSize: 18 }]}>Partner estimate · Revision {request.quote.revision}</Text>
+          <Facts
+            rows={[
+              { label: 'Service charge', value: `₹${Number(request.quote.serviceCharge || 0).toLocaleString('en-IN')}` },
+              { label: 'Parts', value: `₹${Number(request.quote.partsTotal || 0).toLocaleString('en-IN')}` },
+              { label: 'Subtotal', value: formatMoney(request.quote.subtotalAmount) },
+              { label: `GST (${Number(request.quote.gstRate || 0)}%)`, value: formatMoney(request.quote.gstAmount) },
+              { label: 'Total', value: `₹${Number(request.quote.totalAmount || 0).toLocaleString('en-IN')}` },
+              { label: 'Decision', value: request.quote.status.replace(/_/g, ' ') },
+            ]}
+          />
+          {(request.quote.parts || []).length ? (
+            <Facts rows={request.quote.parts.map((part) => ({
+              label: `${part.name} × ${part.quantity}`,
+              value: `₹${Number(part.lineTotal || 0).toLocaleString('en-IN')}`,
+            }))} />
+          ) : null}
+          {request.quote.status === 'pending_customer' ? (
+            <>
+              <Text style={type.muted}>Review the estimate before the partner continues with parts and repair work.</Text>
+              <Button title="Review full estimate" variant="secondary" onPress={() => setEstimateModalVisible(true)} />
+              <Button title="Approve estimate" loading={quoteWorking} onPress={() => decideQuote('approve')} />
+              <Button title="Decline service and pay visit fee" variant="danger" loading={quoteWorking} onPress={() => decideQuote('reject')} />
+            </>
+          ) : request.quote.status === 'approved' ? (
+            <Text style={type.muted}>Estimate approved. The partner can continue the work.</Text>
+          ) : request.quote.status === 'rejected' ? (
+            <Text style={type.muted}>
+              {request.tripFeeStatus === 'paid'
+                ? 'Service declined and the visit/travel fee was paid. The request is closed.'
+                : 'Service declined. The server calculated a visit and travel fee; pay it to close the request and release the specialist.'}
+            </Text>
+          ) : null}
+        </View>
+>>>>>>> b283091593bb1e2bdc6025ccf8e109fc6c6156c5
       ) : null}
       {request.status === 'completed' && ratingInfo && ratingInfo.eligible ? (
         <View style={styles.ratingCard}>
