@@ -135,6 +135,8 @@ test('linked service estimates are calculated and held for customer approval', a
         service_charge: record.serviceCharge,
         parts_total: record.partsTotal,
         total_amount: record.totalAmount,
+        gst_rate: record.gstRate,
+        gst_amount: record.gstAmount,
         created_at: '2026-01-01T00:00:00.000Z',
       };
       return latest;
@@ -150,7 +152,11 @@ test('linked service estimates are calculated and held for customer approval', a
     assert.equal(savedQuote.parts[0].lineTotal, 251);
     assert.equal(savedQuote.partsTotal, 251);
     assert.equal(savedQuote.totalAmount, 1251);
+    assert.equal(savedQuote.gstRate, 18);
+    assert.equal(savedQuote.gstAmount, 225.18);
     assert.equal(result.quote.status, 'pending_customer');
+    assert.equal(result.quote.subtotalAmount, 1251);
+    assert.equal(result.quote.totalAmount, 1476.18);
 
     await assert.rejects(
       WorkflowService.submitEstimate({ id: 17 }, 501, {

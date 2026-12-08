@@ -251,6 +251,8 @@ class Database {
       const additiveColumns = {
         users: ['current_latitude', 'current_longitude', 'location_accuracy_m', 'location_updated_at'],
         job_partner_responses: ['offer_expires_at'],
+        jobs: ['service_gst_amount'],
+        job_quotes: ['gst_rate', 'gst_amount'],
       }[tableName] || [];
       for (const columnName of additiveColumns) {
         if (await this.hasColumn(tableName, columnName)) continue;

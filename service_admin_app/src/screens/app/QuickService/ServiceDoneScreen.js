@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
@@ -25,6 +25,10 @@ function whenLabel(value) {
   return date.toLocaleString();
 }
 
+function formatMoney(value) {
+  return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 function acceptedRequest(request, confirmation) {
   return Boolean(
     request
@@ -46,6 +50,7 @@ export function ServiceDoneScreen() {
   const [travelPayment, setTravelPayment] = useState(null);
   const [mapData, setMapData] = useState(null);
   const [error, setError] = useState('');
+  const [estimateModalVisible, setEstimateModalVisible] = useState(false);
   const [quoteWorking, setQuoteWorking] = useState(false);
   const [paymentWorking, setPaymentWorking] = useState(false);
   const [cancellationWorking, setCancellationWorking] = useState(false);
@@ -56,9 +61,25 @@ export function ServiceDoneScreen() {
   const [ratingError, setRatingError] = useState('');
   const requestId = request && request.id;
   const requestStatus = request && request.status;
+  const quoteId = request && request.quote && request.quote.id;
+  const quoteRevision = request && request.quote && request.quote.revision;
+  const quoteStatus = request && request.quote && request.quote.status;
   const paymentStatus = payment && payment.status;
   const ok = acceptedRequest(request, confirmation);
   const previousStatus = useRef(requestStatus);
+  const shownEstimate = useRef(null);
+
+  useEffect(() => {
+    if (quoteStatus === 'pending_customer') {
+      const quoteKey = String(quoteId || quoteRevision || '');
+      if (quoteKey && shownEstimate.current !== quoteKey) {
+        shownEstimate.current = quoteKey;
+        setEstimateModalVisible(true);
+      }
+    } else {
+      setEstimateModalVisible(false);
+    }
+  }, [quoteId, quoteRevision, quoteStatus]);
 
   const refreshMap = useCallback(async () => {
     if (!ok || !requestId) return;
@@ -110,7 +131,7 @@ export function ServiceDoneScreen() {
           setPayment(null);
           setTravelPayment(null);
         }
-        void refreshMap();
+        refreshMap();
         setError('');
       }
     } catch (err) {
@@ -188,6 +209,7 @@ export function ServiceDoneScreen() {
       } else {
         await refresh();
       }
+      setEstimateModalVisible(false);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -421,6 +443,78 @@ export function ServiceDoneScreen() {
           Review and pay the final service amount after the work photos are uploaded. The partner can request the sign-off OTP only after payment is confirmed.
         </Text>
       ) : null}
+      {request.quote && request.quote.status === 'pending_customer' ? (
+        <Modal
+          visible={estimateModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setEstimateModalVisible(false)}
+        >
+          <View style={styles.estimateBackdrop}>
+            <View style={[styles.estimateDialog, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <ScrollView contentContainerStyle={styles.estimateContent}>
+                <Text style={[type.display, { fontSize: 20 }]}>Review service estimate</Text>
+                <Text style={type.muted}>
+                  Estimate revision {request.quote.revision}. Approve before the specialist starts repair work.
+                </Text>
+                <View style={styles.estimateRows}>
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>Service charge</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.serviceCharge)}</Text>
+                  </View>
+                  {(request.quote.parts || []).map((part, index) => (
+                    <View key={`${part.name}-${index}`} style={styles.estimatePart}>
+                      <Text style={type.body}>{part.name} × {part.quantity}</Text>
+                      <Text style={type.muted}>
+                        {formatMoney(part.unitCost)} each · {formatMoney(part.lineTotal)}
+                      </Text>
+                    </View>
+                  ))}
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>Parts subtotal</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.partsTotal)}</Text>
+                  </View>
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>Subtotal</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.subtotalAmount)}</Text>
+                  </View>
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>{`GST (${Number(request.quote.gstRate || 0)}%)`}</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.gstAmount)}</Text>
+                  </View>
+                  <View style={[styles.estimateRow, styles.estimateTotal]}>
+                    <Text style={[type.display, { fontSize: 16 }]}>Total payable if approved</Text>
+                    <Text style={[type.display, { fontSize: 16 }]}>{formatMoney(request.quote.totalAmount)}</Text>
+                  </View>
+                </View>
+                <Text style={type.muted}>
+                  If you decline, no repair or parts charge is payable. Only the visit/travel fee applies
+                  {request.tripEstimate && request.tripEstimate.visitEstimateAmount != null
+                    ? `: ${formatMoney(request.tripEstimate.visitEstimateAmount)}`
+                    : ` (${formatMoney(request.tripEstimate && request.tripEstimate.minimumVisitFee)} minimum + ${formatMoney(request.tripEstimate && request.tripEstimate.perKmRate)}/km)`}.
+                </Text>
+                <Button
+                  title="Approve estimate"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('approve')}
+                />
+                <Button
+                  title="Decline · pay visit/travel fee only"
+                  variant="danger"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('reject')}
+                />
+                <Button
+                  title="Review later"
+                  variant="secondary"
+                  disabled={quoteWorking}
+                  onPress={() => setEstimateModalVisible(false)}
+                />
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
       {(finalPaymentReady || visitFeeFlow) && payment ? (
         <View style={{ gap: 8 }}>
           {visitFeeFlow ? (
@@ -479,6 +573,8 @@ export function ServiceDoneScreen() {
             rows={[
               { label: 'Service charge', value: `₹${Number(request.quote.serviceCharge || 0).toLocaleString('en-IN')}` },
               { label: 'Parts', value: `₹${Number(request.quote.partsTotal || 0).toLocaleString('en-IN')}` },
+              { label: 'Subtotal', value: formatMoney(request.quote.subtotalAmount) },
+              { label: `GST (${Number(request.quote.gstRate || 0)}%)`, value: formatMoney(request.quote.gstAmount) },
               { label: 'Total', value: `₹${Number(request.quote.totalAmount || 0).toLocaleString('en-IN')}` },
               { label: 'Decision', value: request.quote.status.replace(/_/g, ' ') },
             ]}
@@ -492,6 +588,7 @@ export function ServiceDoneScreen() {
           {request.quote.status === 'pending_customer' ? (
             <>
               <Text style={type.muted}>Review the estimate before the partner continues with parts and repair work.</Text>
+              <Button title="Review full estimate" variant="secondary" onPress={() => setEstimateModalVisible(true)} />
               <Button title="Approve estimate" loading={quoteWorking} onPress={() => decideQuote('approve')} />
               <Button title="Decline service and pay visit fee" variant="danger" loading={quoteWorking} onPress={() => decideQuote('reject')} />
             </>
@@ -592,6 +689,39 @@ export function ServiceDoneScreen() {
 }
 
 const styles = {
+  estimateBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  estimateDialog: {
+    maxHeight: '85%',
+    borderWidth: 1,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  estimateContent: {
+    gap: 14,
+    padding: 20,
+  },
+  estimateRows: {
+    gap: 8,
+  },
+  estimateRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  estimatePart: {
+    gap: 2,
+    paddingLeft: 12,
+  },
+  estimateTotal: {
+    borderTopWidth: 1,
+    borderTopColor: '#cbd2dc',
+    paddingTop: 10,
+  },
   ratingCard: {
     gap: 10,
     padding: 14,

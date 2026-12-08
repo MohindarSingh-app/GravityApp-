@@ -117,7 +117,12 @@ function marketplaceQuote(job) {
     revision: job.quote_revision,
     serviceCharge: Number(job.quote_service_charge || 0),
     partsTotal: Number(job.quote_parts_total || 0),
-    totalAmount: Number(job.quote_total_amount || 0),
+    subtotalAmount: Number(job.quote_service_charge || 0) + Number(job.quote_parts_total || 0),
+    gstRate: Number(job.quote_gst_rate || 0),
+    gstAmount: Number(job.quote_gst_amount || 0),
+    totalAmount: Number(job.quote_service_charge || 0)
+      + Number(job.quote_parts_total || 0)
+      + Number(job.quote_gst_amount || 0),
     parts,
     status: job.quote_status,
     decisionNote: job.quote_decision_note || '',
