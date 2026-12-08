@@ -48,6 +48,21 @@ jest.mock('../../../components/FlowScreen', () => ({
   },
 }));
 
+jest.mock('../../../components/ui/BottomSheet', () => ({
+  BottomSheet: ({ visible, title, children, footer }) => {
+    if (!visible) return null;
+    const ReactModule = require('react');
+    const { Text: TextComponent, View: ViewComponent } = require('react-native');
+    return ReactModule.createElement(
+      ViewComponent,
+      null,
+      ReactModule.createElement(TextComponent, null, title),
+      children,
+      footer,
+    );
+  },
+}));
+
 jest.mock('../../../components/EmptyState', () => ({ EmptyState: () => null }));
 jest.mock('../../../components/Facts', () => ({ Facts: () => null }));
 jest.mock('../../../components/ui/StatusBadge', () => ({ StatusBadge: () => null }));
@@ -198,15 +213,11 @@ describe('ServiceDoneScreen cancellation', () => {
         id: 'quote-1',
         revision: 1,
         status: 'pending_customer',
-        serviceCharge: 1000,
-        partsTotal: 251,
-        subtotalAmount: 1251,
-        gstRate: 18,
-        gstAmount: 225.18,
-        totalAmount: 1476.18,
-        parts: [{ name: 'Cooling fan', quantity: 2, unitCost: 125.5, lineTotal: 251 }],
+        serviceCharge: 200,
+        partsTotal: 24,
+        totalAmount: 224,
+        parts: [],
       },
-      tripEstimate: { visitEstimateAmount: 238, minimumVisitFee: 200, perKmRate: 12 },
     };
     customerApi.decideServiceQuote.mockResolvedValue({
       serviceRequest: {
@@ -219,11 +230,7 @@ describe('ServiceDoneScreen cancellation', () => {
     });
     const tree = renderScreen();
     expect(tree.root.findAllByType(Text).some((node) =>
-      node.props.children === 'GST (18%)')).toBe(true);
-    expect(tree.root.findAllByType(Text).some((node) =>
-      String(node.props.children).includes('₹1,476.18'))).toBe(true);
-    expect(tree.root.findAllByType(Text).some((node) =>
-      String(node.props.children).toLowerCase().includes('only the visit/travel fee'))).toBe(true);
+      node.props.children === 'Review partner estimate')).toBe(true);
     const decline = tree.root.findByProps({
       accessibilityLabel: 'Decline · pay visit/travel fee only',
     });

@@ -185,6 +185,29 @@ async function findMarketplaceJob(referenceId, client) {
   return result.rows[0] || null;
 }
 
+async function listPendingMarketplaceQuotesForCompany(companyId, client) {
+  if (!companyId) return [];
+  const result = await db(client).query(
+    `SELECT r.id AS request_id, r.request_number,
+            pending_quote.id AS quote_id, pending_quote.revision,
+            pending_quote.total_amount, pending_quote.created_at
+     FROM service_requests r
+     JOIN energy_provider.jobs j ON j.reference_id = r.request_number
+     JOIN LATERAL (
+       SELECT id, revision, total_amount, created_at, status
+       FROM energy_provider.job_quotes
+       WHERE job_id = j.id
+       ORDER BY revision DESC
+       LIMIT 1
+     ) pending_quote ON TRUE
+     WHERE r.company_id = $1 AND pending_quote.status = 'pending_customer'
+     ORDER BY pending_quote.created_at DESC
+     LIMIT 50`,
+    [companyId],
+  );
+  return result.rows;
+}
+
 async function findMarketplaceJobForUpdate(referenceId, client) {
   const result = await db(client).query(
     `SELECT id, reference_id, status, stage, assigned_partner_id,
@@ -474,6 +497,7 @@ module.exports = {
   insertRequest,
   insertMarketplaceJob,
   findMarketplaceJob,
+  listPendingMarketplaceQuotesForCompany,
   findMarketplaceJobForUpdate,
   findMarketplaceLiveLocation,
   findPendingMarketplaceQuote,
