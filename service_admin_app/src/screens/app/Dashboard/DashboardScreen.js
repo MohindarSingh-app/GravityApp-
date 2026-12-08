@@ -276,6 +276,7 @@ export function DashboardScreen() {
         </View>
       )}
       headerScroll
+      headerRevealAtTopOnly
       headerColor={colors.primary}
       onRefresh={retry}
       refreshing={refreshing}

@@ -38,9 +38,9 @@ export function ListItem({
         </View>
       ) : null}
       <View style={styles.copy}>
-        <Text style={type.heading} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={type.muted} numberOfLines={compact ? 1 : 2}>{subtitle}</Text> : null}
-        {meta ? <Text style={type.small} numberOfLines={1}>{meta}</Text> : null}
+        <Text style={type.heading}>{title}</Text>
+        {subtitle ? <Text style={type.muted}>{subtitle}</Text> : null}
+        {meta ? <Text style={type.small}>{meta}</Text> : null}
       </View>
       {badge || badgeStatus ? (
         <StatusBadge label={badge} status={badgeStatus} />
@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   compactCard: {
-    height: 58,
+    minHeight: 58,
     padding: 6,
   },
   compactRow: {
@@ -93,6 +93,7 @@ const styles = StyleSheet.create({
   },
   copy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   pressed: {

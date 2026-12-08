@@ -33,16 +33,16 @@ export function MetricChip({
         </View>
         {compact ? (
           <View style={styles.compactCopy}>
-            <Text style={[styles.compactValue, { color: colors.text }]} numberOfLines={1}>{value}</Text>
-            <Text style={[type.small, styles.compactLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+            <Text style={[styles.compactValue, { color: colors.text }]}>{value}</Text>
+            <Text style={[type.small, styles.compactLabel, { color: colors.textSecondary }]}>
               {label}
             </Text>
-            <Text style={[type.small, styles.compactDescription, { color: colors.textTertiary }]} numberOfLines={1}>
+            <Text style={[type.small, styles.compactDescription, { color: colors.textTertiary }]}>
               {description}
             </Text>
           </View>
         ) : (
-          <Text style={[type.small, styles.chipLabel, { color: colors.textSecondary }]} numberOfLines={2}>
+          <Text style={[type.small, styles.chipLabel, { color: colors.textSecondary }]}>
             {label}
           </Text>
           )}
@@ -71,7 +71,7 @@ export function MetricCircle({ label, value, tone = 'primary', onPress }) {
       <View style={[styles.circle, { backgroundColor: ink.bg, borderColor: ink.fg }]}>
         <Text style={[styles.circleValue, { color: ink.fg }]}>{value}</Text>
       </View>
-      <Text style={[type.small, styles.circleLabel]} numberOfLines={2}>{label}</Text>
+      <Text style={[type.small, styles.circleLabel]}>{label}</Text>
     </View>
   );
   if (!onPress) return face;
@@ -98,7 +98,7 @@ export function StatCard({ label, value, hint, onPress, glyph, tone = 'primary' 
         </View>
       ) : null}
       <Text style={type.stat}>{value}</Text>
-      <Text style={type.small} numberOfLines={2}>{label}</Text>
+      <Text style={type.small}>{label}</Text>
       {hint ? <Text style={[type.small, { color: colors.success }]}>{hint}</Text> : null}
     </View>
   );
@@ -131,7 +131,6 @@ const styles = StyleSheet.create({
   },
   compactChip: {
     minHeight: 82,
-    height: 82,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
@@ -191,7 +190,6 @@ const styles = StyleSheet.create({
   card: {
     gap: 4,
     minHeight: 112,
-    height: 112,
     justifyContent: 'center',
   },
   icon: {

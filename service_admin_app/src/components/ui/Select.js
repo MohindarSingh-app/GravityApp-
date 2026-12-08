@@ -48,7 +48,6 @@ export function Select({
       >
         <Text
           style={[styles.value, { color: selected ? colors.text : colors.placeholder }]}
-          numberOfLines={1}
         >
           {selected ? selected.label : placeholder}
         </Text>
