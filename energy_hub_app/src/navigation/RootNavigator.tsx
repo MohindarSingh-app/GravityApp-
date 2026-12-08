@@ -52,7 +52,7 @@ export type RootStackParamList = {
     initialSection?: 'personal' | 'professional' | 'documents' | 'serviceArea';
     resumeFromProfile?: boolean;
   } | undefined;
-  Status: { registrationId: string; status: ApplicationStatus; message?: string };
+  Status: { registrationId: string; status: ApplicationStatus; message?: string; partnerName?: string };
   Jobs: { mode?: 'open' | 'mine' | 'delivery' } | undefined;
   JobDetail: { jobId: number; job?: any };
   MaskedCall: { jobId: number; job?: any };

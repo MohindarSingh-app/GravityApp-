@@ -11,7 +11,7 @@ function SummaryRow({ label, value, colors, last = false }) {
   return (
     <View style={[styles.summaryRow, !last && { borderBottomColor: colors.successSurface, borderBottomWidth: StyleSheet.hairlineWidth }]}>
       <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>{label}</Text>
-      <Text style={[styles.summaryValue, { color: colors.text }]} numberOfLines={2}>{value || '—'}</Text>
+      <Text style={[styles.summaryValue, { color: colors.text }]}>{value || '—'}</Text>
     </View>
   );
 }
@@ -58,7 +58,7 @@ export function EmergencyConfirmationScreen() {
         <Text style={[type.small, styles.assignment, { color: colors.textSecondary }]}>
           Finding nearest certified specialist…
         </Text>
-        <Text style={[type.label, styles.issue, { color: colors.text }]} numberOfLines={2}>{issue}</Text>
+        <Text style={[type.label, styles.issue, { color: colors.text }]}>{issue}</Text>
       </View>
 
       <Card style={[

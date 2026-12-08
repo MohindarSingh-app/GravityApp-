@@ -147,10 +147,10 @@ export function AmcContractScreen() {
           <View style={[styles.summaryCard, { backgroundColor: colors.primaryLight, borderColor: colors.primarySoft, borderRadius: radius.card }]}>
             <View style={styles.summaryHeading}>
               <View style={styles.summaryCopy}>
-                <Text style={[type.heading, { color: colors.text }]} numberOfLines={2}>
+                <Text style={[type.heading, { color: colors.text }]}>
                   {labelStatus(contract.amcType || contract.contractType) || 'AMC Contract'}
                 </Text>
-                <Text style={[type.small, { color: colors.textSecondary }]} numberOfLines={1}>
+                <Text style={[type.small, { color: colors.textSecondary }]}>
                   {[contract.contractNumber, siteLabel(sites, contract.siteId)].filter(Boolean).join(' · ')}
                 </Text>
               </View>
@@ -199,10 +199,10 @@ export function AmcContractScreen() {
                     <Glyph name={completed ? 'check' : 'calendar'} color={completed ? colors.success : colors.primary} size={16} />
                   </View>
                   <View style={styles.visitCopy}>
-                    <Text style={[type.heading, styles.visitTitle]} numberOfLines={1}>
+                    <Text style={[type.heading, styles.visitTitle]}>
                       {visit.requestNumber || labelStatus(visit.requestType) || 'AMC visit'}
                     </Text>
-                    <Text style={[type.small, { color: colors.textSecondary }]} numberOfLines={2}>
+                    <Text style={[type.small, { color: colors.textSecondary }]}>
                       {[formatDate(visit.date), visit.serviceRequirement, contract.assignedService && contract.assignedService.engineerName].filter(Boolean).join(' · ')}
                     </Text>
                   </View>

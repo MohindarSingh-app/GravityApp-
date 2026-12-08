@@ -129,10 +129,10 @@ export function ProfileScreen() {
               <Glyph name="back" color={colors.onAccent} size={20} />
             </Pressable>
             <View style={styles.headerCopy}>
-              <Text style={[styles.headerEyebrow, { color: colors.primarySoft }]} numberOfLines={1}>
+              <Text style={[styles.headerEyebrow, { color: colors.primarySoft }]}>
                 {company ? company.companyName : 'ACCOUNT CENTER'}
               </Text>
-              <Text style={[type.heading, { color: colors.onDeepSurface }]} numberOfLines={1}>
+              <Text style={[type.heading, { color: colors.onDeepSurface }]}>
                 {fullName || 'Profile & settings'}
               </Text>
             </View>
@@ -204,10 +204,10 @@ export function ProfileScreen() {
               >
                 <Glyph name={site.isPrimary ? 'pin' : 'plant'} color={colors.accentText} size={19} />
                 <View style={styles.siteCopy}>
-                  <Text style={[type.heading, styles.siteName]} numberOfLines={1}>
+                  <Text style={[type.heading, styles.siteName]}>
                     {site.siteName}{site.city ? ` — ${site.city}` : ''}
                   </Text>
-                  <Text style={type.small} numberOfLines={2}>
+                  <Text style={type.small}>
                     {site.fullAddress || site.address || site.city || 'Location not set'}
                   </Text>
                 </View>
@@ -345,10 +345,10 @@ function ActionCard({ glyph, title, subtitle, onPress, colors, type, horizontal 
         <Glyph name={glyph} color={colors.primary} size={20} />
       </View>
       <View style={styles.profileActionCopy}>
-        <Text style={[type.heading, styles.profileActionTitle, { color: colors.text }]} numberOfLines={1}>
+        <Text style={[type.heading, styles.profileActionTitle, { color: colors.text }]}>
           {title}
         </Text>
-        <Text style={[type.small, styles.profileActionSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
+        <Text style={[type.small, styles.profileActionSubtitle, { color: colors.textSecondary }]}>
           {subtitle}
         </Text>
       </View>
@@ -361,7 +361,7 @@ function InfoRow({ label, value, last = false }) {
   return (
     <View style={[styles.infoRow, { borderBottomColor: colors.border }, last && styles.lastRow]}>
       <Text style={[type.small, styles.infoLabel]}>{label}</Text>
-      <Text style={[type.body, styles.infoValue]} numberOfLines={2}>{value || '—'}</Text>
+      <Text style={[type.body, styles.infoValue]}>{value || '—'}</Text>
     </View>
   );
 }

@@ -353,7 +353,7 @@ export function HelpSupportScreen() {
                 style={[styles.faqRow, { backgroundColor: colors.cardSoft, borderRadius: radius.md }]}
               >
                 <Glyph name="book" color={colors.primary} size={16} />
-                <Text style={[type.label, styles.faqQuestion]} numberOfLines={2}>{item.question}</Text>
+                <Text style={[type.label, styles.faqQuestion]}>{item.question}</Text>
                 <Glyph name="chevron" color={colors.textTertiary} size={14} />
               </Pressable>
             ))

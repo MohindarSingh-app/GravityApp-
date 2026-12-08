@@ -67,24 +67,27 @@ export function AuthCanvas({
                   <Glyph name="back" color={colors.onAccent} size={24} />
                 </Pressable>
               ) : null}
-              <View style={styles.welcomeMain}>
-                <View style={styles.welcomeCopy}>
-                  <Text
-                    style={[styles.headline, styles.welcomeHeadline, { color: colors.onAccent }]}
-                    accessibilityRole="header"
-                  >
-                    {welcomeHeadline[0]}
-                    {welcomeHeadline.length > 1 ? (
-                      <Text style={styles.welcomeHeadlineAccent}>
-                        {'\n'}
-                        {welcomeHeadline.slice(1).join('\n')}
-                      </Text>
-                    ) : null}
-                  </Text>
-                  <Text style={[styles.detail, styles.welcomeDetail, { color: colors.onAccent }]}>
-                    {welcomeDetail}
-                  </Text>
-                </View>
+              <View
+                style={[
+                  styles.welcomeOverlayCopy,
+                  { top: insets.top + 30 },
+                ]}
+              >
+                <Text
+                  style={[styles.headline, styles.welcomeHeadline, { color: colors.onAccent }]}
+                  accessibilityRole="header"
+                >
+                  {welcomeHeadline[0]}
+                  {welcomeHeadline.length > 1 ? (
+                    <Text style={styles.welcomeHeadlineAccent}>
+                      {'\n'}
+                      {welcomeHeadline.slice(1).join('\n')}
+                    </Text>
+                  ) : null}
+                </Text>
+                <Text style={[styles.detail, styles.welcomeDetail, { color: colors.onAccent }]}>
+                  {welcomeDetail}
+                </Text>
               </View>
             </View>
           </View>
@@ -307,7 +310,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#071A36',
   },
   welcomeHero: {
-    flex: 7,
+    height: '70%',
     minHeight: 0,
     position: 'relative',
     overflow: 'hidden',
@@ -321,11 +324,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  welcomeMain: {
-    flex: 1,
-    justifyContent: 'flex-start',
-    paddingTop: 110,
-  },
   welcomeVeil: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0, 0, 0, 0.12)',
@@ -334,6 +332,18 @@ const styles = StyleSheet.create({
   welcomeCopy: {
     gap: 8,
     maxWidth: 350,
+  },
+  welcomeOverlayCopy: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    zIndex: 3,
+    gap: 8,
+    maxWidth: 350,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    backgroundColor: 'rgba(7, 26, 54, 0.58)',
   },
   welcomeHeadline: {
     fontSize: 48,
@@ -359,7 +369,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
   },
   welcomeSheet: {
-    flex: 3,
+    height: '30%',
     minHeight: 0,
     justifyContent: 'space-between',
     borderTopWidth: 1,
