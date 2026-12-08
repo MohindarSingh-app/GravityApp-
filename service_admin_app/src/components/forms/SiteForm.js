@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   coordinateRow: {
-    flexDirection: 'row',
-    gap: 12,
+    width: '100%',
+    gap: 16,
   },
 });

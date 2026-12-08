@@ -9,6 +9,7 @@ import { ProgressHeader } from '../../components/ProgressHeader';
 import { Screen } from '../../components/Screen';
 import { Avatar } from '../../components/ui/Avatar';
 import { Card } from '../../components/ui/Card';
+import { ImagePreviewModal } from '../../components/ui/PhotoPreviewGrid';
 import { ListItem } from '../../components/ui/ListItem';
 import { Button } from '../../components/Button';
 import { Banner } from '../../components/Banner';
@@ -39,6 +40,7 @@ export function ProfileScreen() {
   const { sites } = useCompanySites();
   const [photoError, setPhotoError] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [companies, setCompanies] = useState([]);
   const [companyError, setCompanyError] = useState('');
@@ -64,13 +66,15 @@ export function ProfileScreen() {
     if (email) body.email = email.toLowerCase();
     const saved = settings ? await profileApi.update(body) : await profileApi.create(body);
     if (settings) setEditingProfile(false);
-    const account = await refreshAccount({
-      celebrate: !settings
-        && !newCompanyRegistration
-        && saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED,
-    });
-    if (!settings && (account.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED || saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED)) {
-      navigation.navigate('OnboardingComplete');
+    const account = await refreshAccount();
+    if (!settings) {
+      const complete = account.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED
+        || saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED;
+      if (complete) {
+        if (newCompanyRegistration) navigation.navigate('OnboardingComplete');
+        return;
+      }
+      navigation.navigate('CompanyDetails');
     }
   }
 
@@ -139,9 +143,22 @@ export function ProfileScreen() {
         statusBarStyle="dark-content"
         contentGap={space.lg * 0.7}
       >
+        <ImagePreviewModal
+          visible={photoPreviewVisible}
+          uri={photo}
+          title={fullName ? `${fullName}'s profile photo` : 'Profile photo'}
+          onClose={() => setPhotoPreviewVisible(false)}
+        />
         <Card style={[styles.heroCard, { backgroundColor: colors.deepSurface, borderColor: colors.deepSurface }]}> 
           <View style={styles.photoWrap}>
-            <Avatar name={fullName || 'You'} uri={photo} size={60} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={photo ? 'Preview profile photo' : 'Add profile photo'}
+              onPress={() => (photo ? setPhotoPreviewVisible(true) : onPickPhoto())}
+              disabled={photoBusy}
+            >
+              <Avatar name={fullName || 'You'} uri={photo} size={60} />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change profile photo"
@@ -286,10 +303,7 @@ export function ProfileScreen() {
   return (
     <Screen
       header={(
-        <AppBar
-          title="Your Profile"
-          onBack={() => navigation.navigate('Sites')}
-        />
+        <AppBar title="Your Profile" />
       )}
     >
       <ProgressHeader
@@ -307,7 +321,6 @@ export function ProfileScreen() {
         showRole
         note="Your role controls which company tools and actions are available to you."
         submitLabel="Complete"
-        onBack={() => navigation.navigate('Sites')}
         onSubmit={onSubmit}
       />
     </Screen>

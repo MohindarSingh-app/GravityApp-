@@ -5,6 +5,7 @@ describe('demo build configuration', () => {
     global.__DEV__ = originalDev;
     jest.resetModules();
     jest.dontMock('react-native-config');
+    jest.dontMock('react-native');
   });
 
   it('uses the configured local API and enables local OTP mode in a demo release', () => {
@@ -41,5 +42,23 @@ describe('demo build configuration', () => {
 
     expect(API_URL).toBe('https://gravityapp.onrender.com');
     expect(DEMO_MODE_ENABLED).toBe(false);
+  });
+
+  it('uses the ADB reverse API address for Android debug builds', () => {
+    global.__DEV__ = true;
+    jest.doMock('react-native', () => ({
+      Platform: { OS: 'android', constants: {} },
+    }));
+    jest.doMock('react-native-config', () => ({
+      __esModule: true,
+      default: {
+        EXPO_PUBLIC_API_URL: 'http://192.168.1.5:3000',
+        EXPO_PUBLIC_USE_ADB_REVERSE: '1',
+      },
+    }));
+
+    const { config } = require('../config/env');
+
+    expect(config.apiBaseUrl).toBe('http://127.0.0.1:3000');
   });
 });

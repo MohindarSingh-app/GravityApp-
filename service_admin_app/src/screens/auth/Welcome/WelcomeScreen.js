@@ -8,9 +8,9 @@ export function WelcomeScreen() {
   return (
     <AuthCanvas
       variant="welcome"
-      kicker="INDUSTRIAL ELECTRICAL SERVICES"
-      headline="Your factory’s electrical command center."
-      detail="Emergency response in 30 minutes. Certified engineers, AMC contracts, compliance and a B2B parts marketplace — one app."
+      kicker="INDUSTRIAL SERVICES, MADE SIMPLE"
+      headline="Get expert help for your factory."
+      detail="Book repairs, manage service visits, and find the right parts—all in one place."
     >
       <Button title="Get Started" pill onPress={() => navigation.navigate('Register')} />
       <AuthSwitch

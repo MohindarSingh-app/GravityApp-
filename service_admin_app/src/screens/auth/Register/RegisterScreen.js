@@ -76,7 +76,7 @@ export function RegisterScreen() {
 
   return (
     <Screen
-      header={<AppBar title="Gravity Hub" />}
+      header={<AppBar title="Create account" />}
       footer={(
         <Button title="Send OTP ›" loadingLabel="Sending..." onPress={onSubmit} loading={loading} />
       )}
