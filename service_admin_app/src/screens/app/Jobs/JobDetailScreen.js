@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { customerApi } from '../../../api/resources';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
 import { Button } from '../../../components/Button';
@@ -43,6 +44,7 @@ export function JobDetailScreen() {
   const [loading, setLoading] = useState(!fallback);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [quoteWorking, setQuoteWorking] = useState(false);
 
   const load = useCallback(async () => {
     if (!jobId) {
@@ -81,6 +83,41 @@ export function JobDetailScreen() {
       'GST Invoice',
       'The GST invoice is generated after the job is closed. It will appear here as soon as accounts publish it.',
     );
+  }
+
+  async function decideQuote(decision) {
+    const requestId = job && job.source === 'quick_service' && String(job.id).startsWith('qs:')
+      ? String(job.id).slice(3)
+      : '';
+    if (!requestId) {
+      setError('This service estimate could not be updated. Refresh the job and try again.');
+      return;
+    }
+
+    setQuoteWorking(true);
+    setError('');
+    try {
+      const data = await customerApi.decideServiceQuote(requestId, { decision });
+      if (data && data.serviceRequest) {
+        const request = data.serviceRequest;
+        setJob((current) => current && ({
+          ...current,
+          status: request.status || current.status,
+          estimateAmount: request.quote ? request.quote.totalAmount : current.estimateAmount,
+          quote: request.quote || null,
+          tripFeeStatus: request.tripFeeStatus || current.tripFeeStatus,
+        }));
+      } else {
+        await load();
+      }
+      setNotice(decision === 'approve'
+        ? 'Estimate approved. The partner can continue the work.'
+        : 'Estimate declined. Only the server-calculated visit/travel fee applies.');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setQuoteWorking(false);
+    }
   }
 
   if (loading && !job) {
@@ -131,6 +168,65 @@ export function JobDetailScreen() {
             </View>
           </Card>
 
+          {job.source === 'quick_service' && job.quote ? (
+            <Card style={styles.estimateCard}>
+              <Text style={[type.heading, { color: colors.text }]}>
+                Partner estimate · Revision {job.quote.revision}
+              </Text>
+              <Row label="Service charge" value={formatMoney(job.quote.serviceCharge)} />
+              {(job.quote.parts || []).map((part, index) => (
+                <Row
+                  key={`${part.name}-${index}`}
+                  label={`${part.name} × ${part.quantity}`}
+                  value={formatMoney(part.lineTotal)}
+                />
+              ))}
+              <Row label="Parts subtotal" value={formatMoney(job.quote.partsTotal)} />
+              {job.quote.subtotalAmount == null ? null : (
+                <Row label="Subtotal" value={formatMoney(job.quote.subtotalAmount)} />
+              )}
+              {job.quote.gstAmount == null ? null : (
+                <Row
+                  label={`GST (${Number(job.quote.gstRate || 0)}%)`}
+                  value={formatMoney(job.quote.gstAmount)}
+                />
+              )}
+              <View style={[styles.lastRow, { borderTopColor: colors.border, borderTopWidth: 1 }]}>
+                <Text style={[type.heading, { color: colors.text }]}>Total if approved</Text>
+                <Text style={[type.heading, { color: colors.text }]}>
+                  {formatMoney(job.quote.totalAmount)}
+                </Text>
+              </View>
+              {job.quote.status === 'pending_customer' ? (
+                <>
+                  <Text style={[type.small, { color: colors.textSecondary }]}>
+                    Review this estimate. Repair work and parts stay blocked until you approve it.
+                    Declining means only the server-calculated visit/travel fee applies.
+                  </Text>
+                  <Button
+                    title="Approve estimate"
+                    loading={quoteWorking}
+                    onPress={() => decideQuote('approve')}
+                  />
+                  <Button
+                    title="Decline estimate · visit fee only"
+                    variant="danger"
+                    loading={quoteWorking}
+                    onPress={() => decideQuote('reject')}
+                  />
+                </>
+              ) : job.quote.status === 'approved' ? (
+                <Text style={[type.small, { color: colors.success }]}>
+                  Estimate approved. The partner can continue the work.
+                </Text>
+              ) : job.quote.status === 'rejected' ? (
+                <Text style={[type.small, { color: colors.textSecondary }]}>
+                  Estimate declined. Only the server-calculated visit/travel fee applies.
+                </Text>
+              ) : null}
+            </Card>
+          ) : null}
+
           {isTrackableJob(job) ? (
             <Button
               title="Track Live"
@@ -146,10 +242,19 @@ export function JobDetailScreen() {
   );
 }
 
+function formatMoney(value) {
+  const amount = Number(value || 0);
+  return `₹${(Number.isFinite(amount) ? amount : 0).toLocaleString('en-IN')}`;
+}
+
 const styles = StyleSheet.create({
   card: {
     paddingVertical: 4,
     gap: 0,
+  },
+  estimateCard: {
+    paddingVertical: 12,
+    gap: 8,
   },
   row: {
     minHeight: 48,

@@ -61,16 +61,32 @@ test('job history includes company-scoped Quick Service requests in newest-first
 test('Quick Service details stay company-scoped and marketplace-managed', async () => {
   const originalGetRequest = serviceRequestService.getRequest;
   const user = { company_id: 'company-1', role: 'DIRECTOR_OWNER' };
+  const quote = {
+    id: 'quote-1',
+    revision: 1,
+    status: 'pending_customer',
+    serviceCharge: 1000,
+    partsTotal: 250,
+    totalAmount: 1250,
+  };
   serviceRequestService.getRequest = async (actor, id) => {
     assert.equal(actor, user);
     assert.equal(id, requestId);
-    return { serviceRequest: quickServiceRequest({ status: 'assigned', assignedEngineerName: 'Partner' }) };
+    return {
+      serviceRequest: quickServiceRequest({
+        status: 'assigned',
+        assignedEngineerName: 'Partner',
+        quote,
+      }),
+    };
   };
 
   try {
     const result = await fieldService.getJob(user, `qs:${requestId}`);
     assert.equal(result.job.status, 'assigned');
     assert.equal(result.job.engineerName, 'Partner');
+    assert.deepEqual(result.job.quote, quote);
+    assert.equal(result.job.estimateAmount, quote.totalAmount);
     await assert.rejects(
       fieldService.setJobStatus(user, `qs:${requestId}`, { status: 'completed' }),
       { code: 'JOB_STATUS_MANAGED_BY_MARKETPLACE' },
