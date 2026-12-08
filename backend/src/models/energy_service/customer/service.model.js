@@ -167,7 +167,8 @@ async function findMarketplaceJob(referenceId, client) {
             j.trip_fee_status,
             q.id AS quote_id, q.revision AS quote_revision,
             q.service_charge AS quote_service_charge, q.parts_total AS quote_parts_total,
-            q.total_amount AS quote_total_amount, q.parts AS quote_parts,
+            q.total_amount AS quote_total_amount, q.gst_rate AS quote_gst_rate,
+            q.gst_amount AS quote_gst_amount, q.parts AS quote_parts,
             q.status AS quote_status, q.decision_note AS quote_decision_note,
             q.created_at AS quote_created_at, q.decided_at AS quote_decided_at
      FROM energy_provider.jobs j
@@ -276,14 +277,15 @@ async function decideMarketplaceQuote({ job, quote, decision, note, tripFeeAmoun
 
   const serviceCharge = Number(quote.service_charge || 0);
   const partsTotal = Number(quote.parts_total || 0);
-  const totalAmount = serviceCharge + partsTotal;
-  const partnerPayout = Math.round(totalAmount * 0.9 * 100) / 100;
+  const serviceGstAmount = Number(quote.gst_amount || 0);
+  const serviceSubtotal = serviceCharge + partsTotal;
+  const partnerPayout = Math.round(serviceSubtotal * 0.9 * 100) / 100;
   await db(client).query(
     `UPDATE energy_provider.jobs
-     SET service_charge = $2, parts_total = $3, base_pay = $4,
+     SET service_charge = $2, parts_total = $3, service_gst_amount = $4, base_pay = $5,
          stage = 'parts_used', status = 'in_progress', updated_at = NOW()
      WHERE id = $1 AND stage = 'diagnosed'`,
-    [job.id, serviceCharge, partsTotal, partnerPayout],
+    [job.id, serviceCharge, partsTotal, serviceGstAmount, partnerPayout],
   );
   await db(client).query(
     `UPDATE energy_provider.job_workflow_steps

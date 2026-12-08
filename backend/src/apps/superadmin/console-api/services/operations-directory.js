@@ -371,7 +371,7 @@ async function getJobs() {
               service_quote.status AS service_quote_status,
               service_quote.service_charge AS service_quote_service_charge,
               service_quote.parts_total AS service_quote_parts_total,
-              service_quote.total_amount AS service_quote_total_amount,
+              service_quote.total_amount + COALESCE(service_quote.gst_amount, 0) AS service_quote_total_amount,
               customer_payment.status AS customer_payment_status,
               customer_payment.amount_paise AS customer_payment_amount_paise,
               customer_payment.provider_status AS customer_payment_provider_status,

@@ -265,8 +265,33 @@ test('approved service amount can be paid after photos and before completion', a
   assert.equal(pool.getServicePaymentAmountInserted(), 12550);
 });
 
+test('approved service payment includes the GST amount stored with the quote', async () => {
+  const pool = createPaymentPool({
+    jobOverrides: {
+      request_status: 'in_progress',
+      job_status: 'in_progress',
+      job_stage: 'photos_done',
+      total_bill: '0',
+      service_charge: '100',
+      parts_total: '25.50',
+      service_gst_amount: '22.59',
+      quote_status: 'approved',
+    },
+  });
+  const payments = createServicePaymentService(pool, {
+    env: { DEMO_MODE_ENABLED: 'true' },
+    fetchImpl: async () => {
+      throw new Error('Demo payments must not call the provider.');
+    },
+  });
+
+  const result = await payments.completeDemoPayment({ company_id: 'company-id' }, requestId);
+  assert.equal(result.payment.amount, 148.09);
+  assert.equal(pool.getServicePaymentAmountInserted(), 14809);
+});
+
 test('partner payment status is paid only for the exact approved amount', async () => {
-  let amountPaise = 12550;
+  let amountPaise = 14809;
   const pool = {
     async query() {
       return {
@@ -278,6 +303,7 @@ test('partner payment status is paid only for the exact approved amount', async 
           total_bill: '0',
           service_charge: '100',
           parts_total: '25.50',
+          service_gst_amount: '22.59',
           quote_status: 'approved',
           payment_status: 'paid',
           amount_paise: String(amountPaise),
@@ -289,7 +315,7 @@ test('partner payment status is paid only for the exact approved amount', async 
   const payments = createServicePaymentService(pool, { env: { DEMO_MODE_ENABLED: 'true' } });
 
   assert.equal((await payments.getPartnerPaymentStatus({ id: 17 }, 11)).status, 'paid');
-  amountPaise = 12549;
+  amountPaise = 14808;
   assert.equal((await payments.getPartnerPaymentStatus({ id: 17 }, 11)).status, 'due');
 });
 
