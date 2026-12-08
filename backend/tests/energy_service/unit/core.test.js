@@ -28,12 +28,15 @@ test('normalizes Indian phone numbers to E.164', () => {
 
 test('derives onboarding resume state from stored data', () => {
   assert.equal(deriveOnboardingStatus({ phone_verified_at: null, password_hash: null }), ONBOARDING.OTP_PENDING);
-  assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: null }), ONBOARDING.COMPANY_PENDING);
-  assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: null }), ONBOARDING.COMPANY_PENDING);
-  assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: 'x', full_name: null }, 0), ONBOARDING.SITES_PENDING);
+  assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: null }), ONBOARDING.PROFILE_PENDING);
+  assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: null }), ONBOARDING.PROFILE_PENDING);
+  assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: 'x', full_name: null }, 0), ONBOARDING.PROFILE_PENDING);
   assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: 'x', full_name: null }, 1), ONBOARDING.PROFILE_PENDING);
+  assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: null, full_name: 'Amina Shah' }), ONBOARDING.COMPANY_PENDING);
+  assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: 'x', full_name: 'Amina Shah' }, 0), ONBOARDING.SITES_PENDING);
   assert.equal(deriveOnboardingStatus({ email_verified: true, company_id: 'x', full_name: 'Amina Shah' }, 1), ONBOARDING.ONBOARDING_COMPLETED);
-  assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: 'x', full_name: null }, 0), ONBOARDING.SITES_PENDING);
+  assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: 'x', full_name: null }, 0), ONBOARDING.PROFILE_PENDING);
   assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: 'x', full_name: null }, 1), ONBOARDING.PROFILE_PENDING);
+  assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: 'x', full_name: 'Amina Shah' }, 0), ONBOARDING.SITES_PENDING);
   assert.equal(deriveOnboardingStatus({ phone_verified_at: new Date(), company_id: 'x', full_name: 'Amina Shah' }, 1), ONBOARDING.ONBOARDING_COMPLETED);
 });

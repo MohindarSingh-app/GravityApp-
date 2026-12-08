@@ -11,9 +11,9 @@ export const ONBOARDING = {
 
 export const ONBOARDING_STEPS = [
   { key: 'verify', label: 'Verify' },
+  { key: 'profile', label: 'Personal info' },
   { key: 'company', label: 'Company' },
   { key: 'sites', label: 'Sites' },
-  { key: 'you', label: 'You' },
 ];
 
 export function isOnboardingComplete(status) {
@@ -25,14 +25,15 @@ export function stepIndexForStatus(status, authenticated) {
   switch (status) {
     case ONBOARDING.SITES_PENDING:
     case ONBOARDING.SITES_COMPLETED:
-      return 2;
-    case ONBOARDING.PROFILE_PENDING:
     case ONBOARDING.ONBOARDING_COMPLETED:
       return 3;
-    case ONBOARDING.OTP_PENDING:
-    case ONBOARDING.PHONE_VERIFIED:
     case ONBOARDING.COMPANY_PENDING:
     case ONBOARDING.COMPANY_COMPLETED:
+      return 2;
+    case ONBOARDING.PROFILE_PENDING:
+      return 1;
+    case ONBOARDING.OTP_PENDING:
+    case ONBOARDING.PHONE_VERIFIED:
     default:
       return 1;
   }
@@ -40,19 +41,19 @@ export function stepIndexForStatus(status, authenticated) {
 
 export function onboardingRouteForStatus(status) {
   switch (status) {
+    case ONBOARDING.COMPANY_PENDING:
+    case ONBOARDING.COMPANY_COMPLETED:
+      return 'CompanyDetails';
     case ONBOARDING.SITES_PENDING:
     case ONBOARDING.SITES_COMPLETED:
       return 'Sites';
-    case ONBOARDING.PROFILE_PENDING:
-      return 'Profile';
     case ONBOARDING.ONBOARDING_COMPLETED:
       return 'OnboardingComplete';
+    case ONBOARDING.PROFILE_PENDING:
     case ONBOARDING.PHONE_VERIFIED:
-    case ONBOARDING.COMPANY_PENDING:
-    case ONBOARDING.COMPANY_COMPLETED:
     case ONBOARDING.OTP_PENDING:
     default:
-      return 'CompanyDetails';
+      return 'Profile';
   }
 }
 
@@ -61,14 +62,15 @@ export function onboardingStatusLabel(status) {
     case ONBOARDING.ONBOARDING_COMPLETED:
       return 'Onboarding complete';
     case ONBOARDING.PROFILE_PENDING:
-      return 'Profile still needed';
+      return 'Personal info still needed';
     case ONBOARDING.SITES_PENDING:
     case ONBOARDING.SITES_COMPLETED:
       return 'Sites still needed';
     case ONBOARDING.COMPANY_PENDING:
     case ONBOARDING.COMPANY_COMPLETED:
-    case ONBOARDING.PHONE_VERIFIED:
       return 'Company still needed';
+    case ONBOARDING.PHONE_VERIFIED:
+      return 'Personal info still needed';
     default:
       return 'Setup in progress';
   }

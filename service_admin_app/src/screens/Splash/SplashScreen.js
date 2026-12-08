@@ -1,12 +1,9 @@
-import { StyleSheet, Text, View, Image } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AtomLoader } from '../../components/AtomLoader';
 import { Button } from '../../components/Button';
 
-const LOGO = require('../../assets/logo.png');
-
-/* Gravity Hub boot screen — shows the app logo (no background colour)
- * with an animated atom loader underneath.
+/* Gravity Hub boot screen with an animated atom loader.
  * NOTE: Splash renders BEFORE ThemeProvider in some boot paths,
  * so it must NOT call useTheme() — static colors only. */
 export function SplashScreen({ message, onRetry }) {
@@ -15,12 +12,6 @@ export function SplashScreen({ message, onRetry }) {
   return (
     <View style={[styles.root, { backgroundColor: '#FFFFFF', paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.center}>
-        <Image
-          source={LOGO}
-          style={[{ backgroundColor: 'transparent' }, styles.logo]}
-          resizeMode="contain"
-          accessibilityLabel="Gravity Hub logo"
-        />
         <AtomLoader />
         {message ? <Text style={styles.message}>{message}</Text> : null}
       </View>
@@ -38,12 +29,7 @@ const styles = StyleSheet.create({
   },
   center: {
     alignItems: 'center',
-    gap: 14,
-  },
-  logo: {
-    width: 120,
-    height: 120,
-    marginBottom: 6,
+    gap: 8,
   },
   message: {
     maxWidth: 320,

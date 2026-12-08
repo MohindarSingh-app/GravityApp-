@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Button } from '../../../components/Button';
+import { PhotoPreviewGrid } from '../../../components/ui/PhotoPreviewGrid';
 import { DatePickerField } from '../../../components/DatePickerField';
 import { Glyph } from '../../../components/Glyph';
 import { FlowScreen } from '../../../components/FlowScreen';
@@ -265,14 +266,9 @@ export function ProjectDetailsScreen() {
       </View>
       {errors.consultationType ? <Text style={[type.small, { color: colors.danger }]}>{errors.consultationType}</Text> : null}
       <Text style={type.body}>Project photos (up to 5)</Text>
+      <PhotoPreviewGrid photos={draft.pendingAttachments || []} onRemove={removePhoto} />
       <Button title="Add photos" variant="secondary" onPress={addPhotos} />
       {photoError ? <Text style={[type.body, { color: colors.danger }]}>{photoError}</Text> : null}
-      {(draft.pendingAttachments || []).map((photo, index) => (
-        <View key={`${photo.fileName}-${index}`}>
-          <Text style={type.muted}>{photo.fileName}</Text>
-          <Button title="Remove photo" variant="ghost" onPress={() => removePhoto(index)} />
-        </View>
-      ))}
     </FlowScreen>
   );
 }

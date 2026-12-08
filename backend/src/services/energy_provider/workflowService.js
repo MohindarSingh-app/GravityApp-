@@ -37,6 +37,7 @@ const customerOtpService = require('../energy_service/otp.service');
 const servicePaymentService = require('../energy_service/customer/service-payment.service');
 const { distanceKm } = require('./serviceOfferDispatch');
 const { presentTripEstimate, roundedKm, visitAmount } = require('./tripFees');
+const { calculateServiceEstimate } = require('../../utils/energy_provider/serviceEstimate');
 
 /** Platform commission taken from every completed service job. */
 const PLATFORM_COMMISSION_RATE = 0.1;
@@ -419,8 +420,8 @@ const WorkflowService = {
       };
     });
     const partsTotal = Math.round(cleanedParts.reduce((sum, part) => sum + part.lineTotal, 0) * 100) / 100;
-    const totalAmount = Math.round((charge + partsTotal) * 100) / 100;
-    if (totalAmount <= 0) throw ApiError.badRequest('The estimate total must be greater than zero');
+    const estimate = calculateServiceEstimate(charge, partsTotal);
+    if (estimate.totalAmount <= 0) throw ApiError.badRequest('The estimate total must be greater than zero');
 
     const quote = await db.transaction(async (handle) => {
       const lockedJob = await handle.get('SELECT * FROM `jobs` WHERE `id` = ? FOR UPDATE', [job.id]);
@@ -442,7 +443,9 @@ const WorkflowService = {
         revision: latest ? Number(latest.revision) + 1 : 1,
         serviceCharge: Math.round(charge * 100) / 100,
         partsTotal,
-        totalAmount,
+        totalAmount: estimate.subtotal,
+        gstRate: estimate.gstRate,
+        gstAmount: estimate.gstAmount,
         parts: cleanedParts,
         status: 'pending_customer',
         submittedBy: user.id,
@@ -568,7 +571,9 @@ const WorkflowService = {
     const parts = await PartModel.findByJob(job.id);
     const computedPartsTotal = parts.reduce((sum, part) => sum + Number(part.line_total || 0), 0);
     const serviceCharge = Number(job.service_charge || 0);
-    const totalBill = serviceCharge + computedPartsTotal;
+    const serviceSubtotal = serviceCharge + computedPartsTotal;
+    const gstAmount = Number(job.service_gst_amount || 0);
+    const totalBill = serviceSubtotal + gstAmount;
 
     if (linkedRequest) {
       const payment = await servicePaymentService.getPartnerPaymentStatus(user, job.id);
@@ -585,8 +590,8 @@ const WorkflowService = {
       });
     }
 
-    const commission = Math.round(totalBill * PLATFORM_COMMISSION_RATE * 100) / 100;
-    const payout = Math.round((totalBill - commission) * 100) / 100;
+    const commission = Math.round(serviceSubtotal * PLATFORM_COMMISSION_RATE * 100) / 100;
+    const payout = Math.round((serviceSubtotal - commission) * 100) / 100;
 
     await db.transaction(async (handle) => {
       const result = await handle.run(
@@ -633,8 +638,8 @@ const WorkflowService = {
         `INSERT INTO \`earnings\`
            (\`partner_id\`, \`job_id\`, \`source\`, \`gross_amount\`, \`commission\`,
             \`deductions\`, \`net_amount\`, \`status\`, \`created_at\`)
-         VALUES (?, ?, 'service', ?, ?, 0, ?, 'pending', ?)`,
-        [user.id, job.id, totalBill, commission, payout, nowIso()]
+         VALUES (?, ?, 'service', ?, ?, ?, ?, 'pending', ?)`,
+        [user.id, job.id, totalBill, commission, gstAmount, payout, nowIso()]
       );
       await this.updateStep(job.id, 5, { status: 'done', completedAt: nowIso() }, handle);
       await StageHistoryModel.create({

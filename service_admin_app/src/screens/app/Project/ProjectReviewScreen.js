@@ -5,6 +5,7 @@ import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
 import { Facts } from '../../../components/Facts';
 import { FlowScreen } from '../../../components/FlowScreen';
+import { PhotoPreviewGrid } from '../../../components/ui/PhotoPreviewGrid';
 import {
   PROJECT_FIELD_LABELS,
   buildProject,
@@ -98,11 +99,7 @@ export function ProjectReviewScreen() {
           ...projectDetailRows,
         ]}
       />
-      {(draft.pendingAttachments || []).map((photo, index) => (
-        <Text key={`${photo.fileName}-${index}`} style={type.muted}>
-          Attachment: {photo.fileName}
-        </Text>
-      ))}
+      <PhotoPreviewGrid photos={draft.pendingAttachments || []} />
       {Object.entries(errors).map(([key, message]) => (
         <Text key={key} style={[type.body, { color: colors.danger }]}>{message}</Text>
       ))}
