@@ -323,7 +323,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
     }
     if (!demoPayment && isDemoModeEnabled(env)) {
-      throw paymentError('Real payment links are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+      return createMilestonePaymentLink(user, requestId, milestoneId, true);
     }
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
     const credentials = demoPayment ? null : getCredentials(env);
@@ -624,7 +624,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
     }
     if (!demoPayment && isDemoModeEnabled(env)) {
-      throw paymentError('Real payment links are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+      return createPaymentLink(user, requestId, true);
     }
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
     const credentials = demoPayment ? null : getCredentials(env);

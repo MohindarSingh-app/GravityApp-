@@ -52,8 +52,8 @@ export function NotificationsScreen() {
   const [repairWorking, setRepairWorking] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const result = await notificationApi.list();
@@ -61,12 +61,14 @@ export function NotificationsScreen() {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useFocusEffect(useCallback(() => {
     load();
+    const timer = setInterval(() => load(true), 15000);
+    return () => clearInterval(timer);
   }, [load]));
 
   async function openNotification(item) {
@@ -227,7 +229,11 @@ export function NotificationsScreen() {
     && repairEstimate.status === 'estimate_required';
 
   return (
-    <Screen header={<AppBar title="Notifications" onBack={() => navigation.goBack()} />}>
+    <Screen
+      header={<AppBar title="Notifications" onBack={() => navigation.goBack()} />}
+      refreshing={loading}
+      onRefresh={() => load()}
+    >
       <Text style={type.display} accessibilityRole="header">Notifications</Text>
       <Text style={type.muted}>Unread updates are highlighted. Open one to view its details.</Text>
       <Banner message={error} />

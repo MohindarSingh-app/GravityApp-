@@ -385,7 +385,7 @@ test('marketplace checkout creates an INR payment link for the saved order total
   assert.equal(result.payment.paymentUrl, 'https://rzp.io/i/market');
 });
 
-test('demo payments never contact the provider and real links are disabled in demo mode', async () => {
+test('payment-link requests are saved as paid demo payments in demo mode', async () => {
   const pool = createPaymentPool();
   let providerCalled = false;
   const payments = createServicePaymentService(pool, {
@@ -396,20 +396,16 @@ test('demo payments never contact the provider and real links are disabled in de
     },
   });
 
-  const result = await payments.completeDemoPayment({ company_id: 'company-id' }, requestId);
+  const result = await payments.createPaymentLink({ company_id: 'company-id' }, requestId);
   assert.equal(result.payment.status, 'paid');
   assert.equal(result.payment.demo, true);
   assert.equal(result.payment.paymentUrl, null);
   assert.equal(pool.payment.provider_status, 'demo_paid');
   assert.equal(pool.getServicePaymentAmountInserted(), 12550);
   assert.equal(providerCalled, false);
-  await assert.rejects(
-    payments.createPaymentLink({ company_id: 'company-id' }, requestId),
-    { code: 'LIVE_PAYMENTS_DISABLED_IN_DEMO' },
-  );
 });
 
-test('demo milestone payments work without financial policy and do not call the provider', async () => {
+test('milestone payment-link requests are saved as paid demo payments in demo mode', async () => {
   const pool = createPaymentPool();
   const payments = createServicePaymentService(pool, {
     env: { DEMO_MODE_ENABLED: 'true' },
@@ -418,7 +414,7 @@ test('demo milestone payments work without financial policy and do not call the 
     },
   });
 
-  const result = await payments.completeDemoMilestonePayment(
+  const result = await payments.createMilestonePaymentLink(
     { company_id: 'company-id' },
     requestId,
     '29',

@@ -173,11 +173,12 @@ async function setCartItemQuantity(user, productId, quantity) {
 
 async function checkout(user, input) {
   requireCompany(user, 'marketplace.write');
-  if (input.paymentMode === 'sandbox') {
-    if (!isDemoModeEnabled()) {
-      throw new AppError('Sandbox checkout is disabled outside demo mode.', 404, 'DEMO_PAYMENTS_DISABLED');
-    }
-  } else {
+  const demoMode = isDemoModeEnabled();
+  if (input.paymentMode === 'sandbox' && !demoMode) {
+    throw new AppError('Sandbox checkout is disabled outside demo mode.', 404, 'DEMO_PAYMENTS_DISABLED');
+  }
+  const paymentMode = demoMode ? 'sandbox' : input.paymentMode;
+  if (paymentMode === 'provider') {
     customerPayments.assertMarketplacePaymentsEnabled();
   }
   const client = await marketplaceModel.db().connect();
@@ -203,7 +204,7 @@ async function checkout(user, input) {
     if (currencies.size !== 1) {
       throw new AppError('Cart products must use the same currency.', 409, 'MIXED_CURRENCY');
     }
-    if (input.paymentMode === 'provider' && String(rows[0].currency).toUpperCase() !== 'INR') {
+    if (paymentMode === 'provider' && String(rows[0].currency).toUpperCase() !== 'INR') {
       throw new AppError('Razorpay marketplace checkout currently supports INR orders only.', 409, 'MARKETPLACE_CURRENCY_UNSUPPORTED');
     }
     const items = rows.map((item) => {
@@ -227,7 +228,7 @@ async function checkout(user, input) {
       userId: user.id,
       companyId: user.company_id,
       siteId: site.id,
-      paymentMode: input.paymentMode,
+      paymentMode,
       currency: rows[0].currency,
       subtotal: majorAmount(subtotalMinor),
       deliveryFee: majorAmount(deliveryFeeMinor),
@@ -247,7 +248,7 @@ async function checkout(user, input) {
     }
     let orderRecord = order;
     let payment = null;
-    if (input.paymentMode === 'sandbox') {
+    if (paymentMode === 'sandbox') {
       const settled = await marketplaceModel.settleSandbox(order.id, order.total, client);
       orderRecord = settled.order;
       payment = settled.payment;
@@ -263,7 +264,7 @@ async function checkout(user, input) {
     createdOrder = orderRecord;
     await marketplaceModel.clearCart(cart.id, client);
     await client.query('COMMIT');
-    if (input.paymentMode === 'sandbox') {
+    if (paymentMode === 'sandbox') {
       return {
         order: {
           id: createdOrder.id,
