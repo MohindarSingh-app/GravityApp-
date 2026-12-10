@@ -211,7 +211,7 @@ function MultiSelect({ field, value, onChange, error }) {
 
 function HardwareListField({ value, onChange, error }) {
   const { colors, radius, type } = useTheme();
-  const { groups } = useCatalog('hardware_type');
+  const { groups, loading, error: catalogError } = useCatalog('hardware_type');
   const typeOptions = groups.hardware_type.map((item) => ({ value: item.code, label: item.label }));
   const blankItem = { type: (typeOptions[0] && typeOptions[0].value) || '', rating: '', make: '', application: '' };
   let items = [];
@@ -244,6 +244,8 @@ function HardwareListField({ value, onChange, error }) {
             placeholder="Select type..."
             options={typeOptions}
             onChange={(next) => updateItem(index, 'type', next)}
+            loading={loading}
+            emptyMessage={catalogError || undefined}
           />
           <TextField
             label="Rating (kW)"

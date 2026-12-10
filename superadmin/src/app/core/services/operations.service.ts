@@ -87,6 +87,24 @@ export interface Job {
   targetRole?: string;
   partnerId?: string | null;
   amountSource?: string | null;
+  serviceQuote?: {
+    revision: number | null;
+    status: string;
+    serviceCharge: number | null;
+    partsTotal: number | null;
+    totalAmount: number | null;
+  } | null;
+  tripEstimate?: {
+    trackingStatus: string;
+    trackingQuality: string;
+    travelledKm: number;
+    visitEstimateAmount: number | null;
+    cancellationEstimateAmount: number;
+    minimumVisitFee: number;
+    perKmRate: number;
+    currency: string;
+    isEstimate: boolean;
+  } | null;
   category?: string;
   priority?: JobPriority;
   requester?: string;
@@ -156,6 +174,10 @@ export interface Job {
   partsTotal?: number | null;
   customerPaymentStatus?: string | null;
   customerPaymentAmount?: number | null;
+  customerPaymentDemo?: boolean;
+  travelFeePaymentStatus?: string | null;
+  travelFeePaymentAmount?: number | null;
+  travelFeePaymentDemo?: boolean;
   beforePhotoCount?: number;
   afterPhotoCount?: number;
   liveLocation?: { latitude: number; longitude: number; updatedAt: string | null } | null;

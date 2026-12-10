@@ -117,7 +117,7 @@ describe('project consultation selection', () => {
         deviceId: 'device-1',
         repairScope: 'workshop',
         serviceType: 'component_repair',
-        priority: 'urgent',
+        priority: 'normal',
         issueDescription: 'Drive output phase fault.',
         symptoms: 'Output phase fault',
         faultInformation: 'IGBT module damage.',
@@ -126,12 +126,33 @@ describe('project consultation selection', () => {
         repairRecommendationScopeLabel: 'Repair Only',
         repairRecommendationCost: '₹3,500 – ₹5,000',
         preferredDate: '2026-10-20',
-        preferredTime: 'Emergency',
+        preferredTime: '9:00 AM',
       });
 
       expect(ticket.additionalRequirements).toContain('Recommended option: Repair Only (₹3,500 – ₹5,000)');
       expect(ticket.additionalRequirements).toContain('Preferred date: 2026-10-20');
-      expect(ticket.additionalRequirements).toContain('Preferred time: Emergency');
+      expect(ticket.additionalRequirements).toContain('Preferred time: 9:00 AM');
+    });
+
+    test('urgent and emergency repairs do not persist date or time scheduling', () => {
+      const urgent = buildRepair({
+        siteId: 'site-1',
+        deviceId: 'device-1',
+        repairScope: 'workshop',
+        serviceType: 'component_repair',
+        priority: 'urgent',
+        repairUrgency: 'emergency',
+        preferredDate: '',
+        preferredTime: '',
+        issueDescription: 'Production line stopped.',
+        symptoms: 'Device has no output',
+        faultInformation: 'Emergency electrical fault.',
+      });
+
+      expect(urgent.priority).toBe('urgent');
+      expect(urgent.additionalRequirements).toContain('Urgency: Emergency');
+      expect(urgent.additionalRequirements).not.toContain('Preferred date');
+      expect(urgent.additionalRequirements).not.toContain('Preferred time');
     });
   });
 });

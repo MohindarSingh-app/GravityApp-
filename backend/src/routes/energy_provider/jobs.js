@@ -10,11 +10,13 @@ const {
   listWorkflowSteps,
   checkIn,
   recordLiveLocation,
+  recordTripLocation,
   saveDiagnosis,
   saveParts,
   submitEstimate,
   savePhotos,
   requestCompletionOtp,
+  customerPaymentStatus,
   completeJob,
   advanceStage,
   completeWorkshopJob,
@@ -35,12 +37,14 @@ router.get('/open', listOpenJobs);
 router.get('/mine', listMyJobs);
 router.get('/workflow/steps', listWorkflowSteps);
 router.get('/:id', getJob);
+router.get('/:id/customer-payment', customerPaymentStatus);
 // Acceptance
 router.post('/:id/accept', acceptJob);
 router.post('/:id/decline', declineJob);
 // Five step field workflow
 router.post('/:id/workflow/check-in', checkIn);
 router.post('/:id/workflow/location', recordLiveLocation);
+router.post('/:id/trip-location', recordTripLocation);
 router.post('/:id/workflow/diagnosis', saveDiagnosis);
 router.post('/:id/workflow/parts', saveParts);
 router.post('/:id/workflow/estimate', submitEstimate);

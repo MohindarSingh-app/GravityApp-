@@ -148,4 +148,51 @@ describe('AnalyticsPage', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('North Services');
   });
+
+  it('shows referral preview data and filters referrals for a selected referrer', () => {
+    const fixture = TestBed.createComponent(AnalyticsPage);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelectorAll('.referral-stat')).toHaveLength(4);
+    expect(element.querySelector('.referral-preview-badge')?.textContent).toContain('UI preview');
+    expect(element.querySelectorAll('.referral-contact-table tbody tr')).toHaveLength(5);
+    expect(element.querySelectorAll('.referral-bar-item')).toHaveLength(3);
+    expect(element.querySelectorAll('.referral-bar-profile .referral-bar-avatar')).toHaveLength(3);
+    expect(element.querySelector('.referral-bar-profile')?.textContent).toContain('Rohit Saini');
+    expect(Array.from(element.querySelectorAll('.referral-bar-rank')).map((rank) => rank.textContent))
+      .toEqual(['1', '2', '3']);
+    expect(element.querySelector('.referral-activity-heading')?.textContent).not.toContain('98765');
+    expect(element.querySelector('.referral-agent-row')?.getAttribute('tabindex')).toBe('0');
+    const finalSections = Array.from(element.querySelectorAll('.drilldown-panel, app-referral-dashboard'));
+    expect(finalSections[0].classList.contains('drilldown-panel')).toBe(true);
+    expect(finalSections[1].tagName.toLowerCase()).toBe('app-referral-dashboard');
+
+    const ananya = element.querySelector<HTMLTableRowElement>(
+      'tr[aria-label="Ananya Patel, 4 referrals"]',
+    );
+    expect(ananya).not.toBeNull();
+    ananya!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+
+    const status = element.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filter referrals by status"]',
+    );
+    expect(status).not.toBeNull();
+    status!.value = 'approved';
+    status!.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.referral-contact-table tbody tr')).toHaveLength(2);
+
+    const search = element.querySelector<HTMLInputElement>(
+      'input[aria-label="Search referred users"]',
+    );
+    expect(search).not.toBeNull();
+    search!.value = 'Dev';
+    search!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const rows = element.querySelectorAll('.referral-contact-table tbody tr');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('Dev Malhotra');
+  });
 });

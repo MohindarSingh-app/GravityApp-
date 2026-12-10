@@ -150,6 +150,42 @@ async function findTicket(id, companyId, client, forUpdate = false) {
   return result.rows[0] || null;
 }
 
+async function findRepairRating(ticketId, client) {
+  const result = await db(client).query(
+    `SELECT rating, feedback, created_at
+     FROM public.repair_ratings
+     WHERE repair_ticket_id = $1`,
+    [ticketId],
+  );
+  return result.rows[0] || null;
+}
+
+async function createRepairRating({ ticketId, partnerId, customerUserId, rating, feedback }, client) {
+  const result = await db(client).query(
+    `INSERT INTO public.repair_ratings
+       (repair_ticket_id, partner_id, customer_user_id, rating, feedback)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (repair_ticket_id) DO NOTHING
+     RETURNING rating, feedback, created_at`,
+    [ticketId, partnerId, customerUserId, rating, feedback],
+  );
+  return result.rows[0] || null;
+}
+
+async function refreshRepairPartnerRating(partnerId, client) {
+  await db(client).query(
+    `UPDATE energy_provider.users
+     SET rating = (
+       SELECT AVG(rating)::real
+       FROM public.repair_ratings
+       WHERE partner_id = $1
+     ),
+     updated_at = NOW()
+     WHERE id = $1`,
+    [partnerId],
+  );
+}
+
 async function listTickets({ companyId, status, siteId, deviceId, priority, q, limit, offset }, client) {
   const values = [];
   const where = [];
@@ -174,6 +210,44 @@ async function listTickets({ companyId, status, siteId, deviceId, priority, q, l
     limit,
     offset,
   });
+}
+
+async function listPendingEstimateTickets(companyId, client) {
+  if (!companyId) return [];
+  const result = await db(client).query(
+    `SELECT rt.id, rt.ticket_number, rt.status, rt.updated_at,
+            (
+              SELECT h.remarks
+              FROM repair_status_history h
+              WHERE h.repair_ticket_id = rt.id
+              ORDER BY h.created_at DESC, h.id DESC
+              LIMIT 1
+            ) AS latest_remarks
+     FROM repair_tickets rt
+     WHERE rt.company_id = $1 AND rt.status = 'estimate_required'
+     ORDER BY rt.updated_at DESC
+     LIMIT 50`,
+    [companyId],
+  );
+  return result.rows;
+}
+
+async function listRepairLifecycleTickets(companyId, client) {
+  if (!companyId) return [];
+  const result = await db(client).query(
+    `SELECT rt.id, rt.ticket_number, rt.status, rt.updated_at
+     FROM repair_tickets rt
+     WHERE rt.company_id = $1
+       AND rt.status IN (
+         'submitted', 'received', 'diagnosis', 'estimate_required',
+         'approved', 'repair_in_progress', 'ready', 'returned',
+         'completed', 'cancelled'
+       )
+     ORDER BY rt.updated_at DESC
+     LIMIT 50`,
+    [companyId],
+  );
+  return result.rows;
 }
 
 async function updateTicket(id, companyId, fields, client) {
@@ -236,7 +310,12 @@ module.exports = {
   updateDevice,
   insertTicket,
   findTicket,
+  findRepairRating,
+  createRepairRating,
+  refreshRepairPartnerRating,
   listTickets,
+  listPendingEstimateTickets,
+  listRepairLifecycleTickets,
   updateTicket,
   setTicketStatus,
 };

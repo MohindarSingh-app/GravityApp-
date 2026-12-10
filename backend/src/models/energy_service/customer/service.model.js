@@ -161,9 +161,14 @@ async function findMarketplaceJob(referenceId, client) {
   const result = await db(client).query(
     `SELECT j.id, j.status AS job_status, j.stage AS job_stage,
             j.assigned_partner_id, j.service_charge, j.parts_total,
+            j.total_bill, j.latitude AS site_latitude, j.longitude AS site_longitude,
+            j.trip_distance_km, j.trip_tracking_status, j.trip_tracking_quality,
+            j.trip_tracking_accuracy_m, j.trip_tracking_updated_at, j.trip_fee_amount,
+            j.trip_fee_status,
             q.id AS quote_id, q.revision AS quote_revision,
             q.service_charge AS quote_service_charge, q.parts_total AS quote_parts_total,
-            q.total_amount AS quote_total_amount, q.parts AS quote_parts,
+            q.total_amount AS quote_total_amount, q.gst_rate AS quote_gst_rate,
+            q.gst_amount AS quote_gst_amount, q.parts AS quote_parts,
             q.status AS quote_status, q.decision_note AS quote_decision_note,
             q.created_at AS quote_created_at, q.decided_at AS quote_decided_at
      FROM energy_provider.jobs j
@@ -180,9 +185,35 @@ async function findMarketplaceJob(referenceId, client) {
   return result.rows[0] || null;
 }
 
+async function listPendingMarketplaceQuotesForCompany(companyId, client) {
+  if (!companyId) return [];
+  const result = await db(client).query(
+    `SELECT r.id AS request_id, r.request_number,
+            pending_quote.id AS quote_id, pending_quote.revision,
+            pending_quote.total_amount, pending_quote.created_at
+     FROM service_requests r
+     JOIN energy_provider.jobs j ON j.reference_id = r.request_number
+     JOIN LATERAL (
+       SELECT id, revision, total_amount, created_at, status
+       FROM energy_provider.job_quotes
+       WHERE job_id = j.id
+       ORDER BY revision DESC
+       LIMIT 1
+     ) pending_quote ON TRUE
+     WHERE r.company_id = $1 AND pending_quote.status = 'pending_customer'
+     ORDER BY pending_quote.created_at DESC
+     LIMIT 50`,
+    [companyId],
+  );
+  return result.rows;
+}
+
 async function findMarketplaceJobForUpdate(referenceId, client) {
   const result = await db(client).query(
-    `SELECT id, status, stage, assigned_partner_id
+    `SELECT id, reference_id, status, stage, assigned_partner_id,
+            trip_distance_km, trip_tracking_status, trip_tracking_quality,
+            trip_tracking_accuracy_m, trip_tracking_updated_at, trip_fee_amount,
+            trip_fee_status
      FROM energy_provider.jobs
      WHERE reference_id = $1
      FOR UPDATE`,
@@ -196,8 +227,12 @@ async function findMarketplaceLiveLocation(referenceId, client) {
     `SELECT j.id, j.status AS job_status, j.stage AS job_stage,
             j.assigned_partner_id,
             j.latitude AS site_latitude, j.longitude AS site_longitude,
-            live.latitude, live.longitude, live.accuracy_m,
-            live.heading_degrees, live.speed_mps, live.updated_at
+            COALESCE(live.latitude, j.trip_last_latitude) AS latitude,
+            COALESCE(live.longitude, j.trip_last_longitude) AS longitude,
+            COALESCE(live.accuracy_m, j.trip_tracking_accuracy_m) AS accuracy_m,
+            live.heading_degrees, live.speed_mps,
+            COALESCE(live.updated_at, j.trip_tracking_updated_at) AS updated_at,
+            j.trip_distance_km, j.trip_tracking_status, j.trip_tracking_quality
      FROM energy_provider.jobs j
      LEFT JOIN energy_provider.job_live_locations live ON live.job_id = j.id
      WHERE j.reference_id = $1`,
@@ -219,7 +254,7 @@ async function findPendingMarketplaceQuote(jobId, client) {
   return result.rows[0] || null;
 }
 
-async function decideMarketplaceQuote({ job, quote, decision, note }, client) {
+async function decideMarketplaceQuote({ job, quote, decision, note, tripFeeAmount }, client) {
   const quoteStatus = decision === 'approve' ? 'approved' : 'rejected';
   await db(client).query(
     `UPDATE energy_provider.job_quotes
@@ -228,7 +263,30 @@ async function decideMarketplaceQuote({ job, quote, decision, note }, client) {
     [quote.id, quoteStatus, note || null],
   );
 
-  if (decision !== 'approve') return;
+  if (decision !== 'approve') {
+    await db(client).query(
+      `UPDATE energy_provider.jobs
+       SET stage = 'customer_declined',
+           trip_fee_amount = $2,
+           trip_fee_status = 'payment_due',
+           updated_at = NOW()
+       WHERE id = $1 AND stage = 'diagnosed'`,
+      [job.id, tripFeeAmount],
+    );
+    await db(client).query(
+      `INSERT INTO energy_provider.notifications
+         (partner_id, job_id, type, title, body, created_at)
+       VALUES ($1, $2, 'estimate_declined', 'Customer declined the estimate', $3, NOW())`,
+      [job.assigned_partner_id, job.id, `The customer declined the estimate for ${job.reference_id}. Complete the visit-fee payment flow before closing this job.`],
+    );
+    await db(client).query(
+      `INSERT INTO energy_provider.job_stage_history
+         (job_id, from_stage, to_stage, actor_id, note, created_at)
+       VALUES ($1, 'diagnosed', 'customer_declined', NULL, 'Customer declined the service estimate', NOW())`,
+      [job.id],
+    );
+    return;
+  }
 
   const parts = typeof quote.parts === 'string' ? JSON.parse(quote.parts) : quote.parts;
   for (const part of parts || []) {
@@ -242,14 +300,15 @@ async function decideMarketplaceQuote({ job, quote, decision, note }, client) {
 
   const serviceCharge = Number(quote.service_charge || 0);
   const partsTotal = Number(quote.parts_total || 0);
-  const totalAmount = serviceCharge + partsTotal;
-  const partnerPayout = Math.round(totalAmount * 0.9 * 100) / 100;
+  const serviceGstAmount = Number(quote.gst_amount || 0);
+  const serviceSubtotal = serviceCharge + partsTotal;
+  const partnerPayout = Math.round(serviceSubtotal * 0.9 * 100) / 100;
   await db(client).query(
     `UPDATE energy_provider.jobs
-     SET service_charge = $2, parts_total = $3, base_pay = $4,
+     SET service_charge = $2, parts_total = $3, service_gst_amount = $4, base_pay = $5,
          stage = 'parts_used', status = 'in_progress', updated_at = NOW()
      WHERE id = $1 AND stage = 'diagnosed'`,
-    [job.id, serviceCharge, partsTotal, partnerPayout],
+    [job.id, serviceCharge, partsTotal, serviceGstAmount, partnerPayout],
   );
   await db(client).query(
     `UPDATE energy_provider.job_workflow_steps
@@ -265,7 +324,7 @@ async function decideMarketplaceQuote({ job, quote, decision, note }, client) {
   );
 }
 
-async function cancelMarketplaceJob(referenceId, client) {
+async function cancelMarketplaceJob(referenceId, client, tripFeeAmount = 0) {
   const result = await db(client).query(
     `SELECT id, status, stage, assigned_partner_id
      FROM energy_provider.jobs
@@ -281,9 +340,14 @@ async function cancelMarketplaceJob(referenceId, client) {
 
   await db(client).query(
     `UPDATE energy_provider.jobs
-     SET status = 'cancelled', stage = 'cancelled', updated_at = NOW()
+     SET status = 'cancelled', stage = 'cancelled',
+         trip_tracking_status = 'cancelled',
+         trip_tracking_stopped_at = NOW(),
+         trip_fee_amount = $2,
+         trip_fee_status = CASE WHEN $2 > 0 THEN 'cancellation_estimate' ELSE 'not_due' END,
+         updated_at = NOW()
      WHERE id = $1 AND status <> 'completed'`,
-    [job.id],
+    [job.id, tripFeeAmount],
   );
   if (job.assigned_partner_id) {
     await db(client).query(
@@ -309,6 +373,15 @@ async function cancelMarketplaceJob(referenceId, client) {
        (job_id, from_stage, to_stage, actor_id, note, created_at)
      VALUES ($1, $2, 'cancelled', NULL, 'Customer cancelled the request', NOW())`,
     [job.id, job.stage],
+  );
+}
+
+async function markMarketplaceTripFeePaid(referenceId, client) {
+  await db(client).query(
+    `UPDATE energy_provider.jobs
+     SET trip_fee_status = 'paid', updated_at = NOW()
+     WHERE reference_id = $1 AND status = 'cancelled' AND stage = 'cancelled'`,
+    [referenceId],
   );
 }
 
@@ -424,11 +497,13 @@ module.exports = {
   insertRequest,
   insertMarketplaceJob,
   findMarketplaceJob,
+  listPendingMarketplaceQuotesForCompany,
   findMarketplaceJobForUpdate,
   findMarketplaceLiveLocation,
   findPendingMarketplaceQuote,
   decideMarketplaceQuote,
   cancelMarketplaceJob,
+  markMarketplaceTripFeePaid,
   insertSelections,
   insertAnswers,
   findRequest,

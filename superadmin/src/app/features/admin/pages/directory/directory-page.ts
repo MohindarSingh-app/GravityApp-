@@ -7,11 +7,16 @@ import type { PlatformRegistration } from '../../../../core/models/user.model';
 type AppFilter = 'all' | 'energy-hub' | 'service-admin';
 type PartnerRoleFilter = 'all' | 'service' | 'repairing' | 'panelmaker' | 'supplier';
 
-const PARTNER_ROLES: Array<{ id: Exclude<PartnerRoleFilter, 'all'>; title: string; desc: string }> = [
-  { id: 'service', title: 'Service Partners', desc: 'Onsite jobs, workflow and earnings' },
-  { id: 'repairing', title: 'Repairing Partners', desc: 'Workshop repairs and job queue' },
-  { id: 'panelmaker', title: 'Panel Makers', desc: 'Requests and production queue' },
-  { id: 'supplier', title: 'Suppliers', desc: 'Catalog, products and deliveries' },
+const PARTNER_ROLES: Array<{
+  id: Exclude<PartnerRoleFilter, 'all'>;
+  title: string;
+  desc: string;
+  icon: 'users' | 'tool' | 'grid' | 'truck';
+}> = [
+  { id: 'service', title: 'Service Partners', desc: 'Onsite jobs, workflow and earnings', icon: 'users' },
+  { id: 'repairing', title: 'Repairing Partners', desc: 'Workshop repairs and job queue', icon: 'tool' },
+  { id: 'panelmaker', title: 'Panel Makers', desc: 'Requests and production queue', icon: 'grid' },
+  { id: 'supplier', title: 'Suppliers', desc: 'Catalog, products and deliveries', icon: 'truck' },
 ];
 
 const PARTNER_FLOWS = [

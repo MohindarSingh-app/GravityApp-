@@ -46,6 +46,58 @@ const UserModel = {
       [role]
     ),
 
+  findAvailableWithFreshLocation: async (role, freshAfter, handle = db) =>
+    handle.query(
+      `SELECT * FROM \`${TABLE}\`
+        WHERE \`role\` = ?
+          AND \`status\` = 'approved'
+          AND \`is_online\` = 1
+          AND \`is_busy\` = 0
+          AND \`current_latitude\` IS NOT NULL
+          AND \`current_longitude\` IS NOT NULL
+          AND (\`location_accuracy_m\` IS NULL OR \`location_accuracy_m\` <= 200)
+          AND \`location_updated_at\` >= ?`,
+      [role, freshAfter]
+    ),
+
+  updateMatchingLocation: async (id, location, handle = db) => {
+    const timestamp = nowIso();
+    const result = await handle.run(
+      `UPDATE \`${TABLE}\`
+          SET \`current_latitude\` = ?,
+              \`current_longitude\` = ?,
+              \`location_accuracy_m\` = ?,
+              \`location_updated_at\` = ?,
+              \`updated_at\` = ?
+        WHERE \`id\` = ?
+          AND \`role\` = 'service_partner'
+          AND \`status\` = 'approved'
+          AND \`is_online\` = 1
+          AND \`is_busy\` = 0`,
+      [
+        location.latitude,
+        location.longitude,
+        location.accuracyM ?? null,
+        timestamp,
+        timestamp,
+        id,
+      ]
+    );
+    if (!result.affectedRows) return null;
+    return UserModel.findById(id, handle);
+  },
+
+  clearStaleMatchingLocations: async (freshAfter, handle = db) =>
+    handle.run(
+      `UPDATE \`${TABLE}\`
+          SET \`current_latitude\` = NULL,
+              \`current_longitude\` = NULL,
+              \`location_accuracy_m\` = NULL,
+              \`location_updated_at\` = NULL
+        WHERE \`location_updated_at\` < ?`,
+      [freshAfter]
+    ),
+
   create: async (userData, handle = db) => {
     const id = await insertInto(
       TABLE,
@@ -100,16 +152,30 @@ const UserModel = {
   /** Atomic "set busy only if currently not busy" guard. */
   setBusy: async (id, busy, handle = db) => {
     const result = await handle.run(
-      `UPDATE \`${TABLE}\` SET \`is_busy\` = ?, \`updated_at\` = ? WHERE \`id\` = ? AND \`is_busy\` = ?`,
-      [busy ? 1 : 0, nowIso(), id, busy ? 1 : 0]
+      `UPDATE \`${TABLE}\`
+          SET \`is_busy\` = ?,
+              \`current_latitude\` = CASE WHEN ? = 1 THEN NULL ELSE \`current_latitude\` END,
+              \`current_longitude\` = CASE WHEN ? = 1 THEN NULL ELSE \`current_longitude\` END,
+              \`location_accuracy_m\` = CASE WHEN ? = 1 THEN NULL ELSE \`location_accuracy_m\` END,
+              \`location_updated_at\` = CASE WHEN ? = 1 THEN NULL ELSE \`location_updated_at\` END,
+              \`updated_at\` = ?
+        WHERE \`id\` = ? AND \`is_busy\` = ?`,
+      [busy ? 1 : 0, busy ? 1 : 0, busy ? 1 : 0, busy ? 1 : 0, busy ? 1 : 0, nowIso(), id, busy ? 0 : 1]
     );
     return result.affectedRows > 0;
   },
 
   setOnline: async (id, online, handle = db) => {
     await handle.run(
-      `UPDATE \`${TABLE}\` SET \`is_online\` = ?, \`updated_at\` = ? WHERE \`id\` = ?`,
-      [online ? 1 : 0, nowIso(), id]
+      `UPDATE \`${TABLE}\`
+          SET \`is_online\` = ?,
+              \`current_latitude\` = CASE WHEN ? = 0 THEN NULL ELSE \`current_latitude\` END,
+              \`current_longitude\` = CASE WHEN ? = 0 THEN NULL ELSE \`current_longitude\` END,
+              \`location_accuracy_m\` = CASE WHEN ? = 0 THEN NULL ELSE \`location_accuracy_m\` END,
+              \`location_updated_at\` = CASE WHEN ? = 0 THEN NULL ELSE \`location_updated_at\` END,
+              \`updated_at\` = ?
+        WHERE \`id\` = ? AND (? = 1 OR \`is_busy\` = 0)`,
+      [online ? 1 : 0, online ? 1 : 0, online ? 1 : 0, online ? 1 : 0, online ? 1 : 0, nowIso(), id, online ? 1 : 0]
     );
     return UserModel.findById(id, handle);
   },

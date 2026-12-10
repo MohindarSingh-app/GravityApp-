@@ -58,6 +58,8 @@ router.post('/repairs/tickets/:id/submit', requireAccess('customer.repairs.write
 router.post('/repairs/tickets/:id/cancel', requireAccess('customer.repairs.write'), validate(schemas.cancelSchema), asyncHandler(customer.cancelTicket));
 router.post('/repairs/tickets/:id/status', requireAccess('customer.repairs.write'), validate(schemas.repairStatusSchema), asyncHandler(customer.setTicketStatus));
 router.get('/repairs/tickets/:id/history', requireAccess('customer.repairs.read'), validate(schemas.idParam), asyncHandler(customer.ticketHistory));
+router.get('/repairs/tickets/:id/rating', requireAccess('customer.repairs.read'), validate(schemas.idParam), asyncHandler(customer.getRepairRating));
+router.post('/repairs/tickets/:id/rating', requireAccess('customer.repairs.write'), validate(schemas.serviceRatingSchema), asyncHandler(customer.submitRepairRating));
 
 router.get('/projects/categories', requireAccess('customer.projects.read'), asyncHandler(customer.listProjectCategories));
 router.get('/projects/requests', requireAccess('customer.projects.read'), validate(schemas.projectListQuery), asyncHandler(customer.listProjectRequests));
@@ -74,9 +76,11 @@ router.get('/service-categories/:categoryId/services', requireAccess('customer.s
 router.get('/service-requests', requireAccess('customer.services.read'), validate(schemas.serviceListQuery), asyncHandler(customer.listServiceRequests));
 router.post('/service-requests', requireAccess('customer.services.write'), validate(schemas.createServiceRequestSchema), asyncHandler(customer.createServiceRequest));
 router.get('/service-requests/:id', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceRequest));
+router.get('/service-requests/:id/cancellation-estimate', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceCancellationEstimate));
 router.get('/service-requests/:id/rating', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceRating));
 router.post('/service-requests/:id/rating', requireAccess('customer.services.write'), validate(schemas.serviceRatingSchema), asyncHandler(customer.submitServiceRating));
 router.get('/service-requests/:id/live-location', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceLiveLocation));
+router.get('/service-requests/:id/nearby-partners', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getNearbyServicePartners));
 router.get('/service-requests/:id/messages', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.listServiceMessages));
 router.post('/service-requests/:id/messages', requireAccess('customer.services.write'), validate(schemas.jobMessageSchema), asyncHandler(customer.sendServiceMessage));
 router.post('/service-requests/:id/messages/block', requireAccess('customer.services.write'), validate(schemas.jobMessageBlockSchema), asyncHandler(customer.blockServiceConversation));
@@ -84,6 +88,7 @@ router.post('/service-requests/:id/messages/report', requireAccess('customer.ser
 router.get('/service-requests/:id/payment', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServicePayment));
 router.post('/service-requests/:id/payment-link', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.createServicePaymentLink));
 router.post('/service-requests/:id/demo-payment', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.completeDemoServicePayment));
+router.post('/service-requests/:id/travel-demo-payment', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.completeDemoServiceTravelPayment));
 router.get('/service-requests/:id/schedule', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceSchedule));
 router.post('/service-requests/:id/schedule/:proposalId/decision', requireAccess('customer.services.write'), validate(schemas.scheduleDecisionSchema), asyncHandler(customer.decideServiceSchedule));
 router.get('/service-requests/:id/milestones/:milestoneId/payment', requireAccess('customer.services.read'), validate(schemas.milestonePaymentParam), asyncHandler(customer.getServiceMilestonePayment));

@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react';
-import { Share, Text } from 'react-native';
+import { Linking, Share, Text } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { marketplaceApi } from '../../../api/resources';
 import { dialPhone, supportPhoneFromEnv } from '../../../constants/supportContact';
 import { googleMapsUrl, openLiveMap, siteCoords } from '../../../utils/liveMap';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
+import { Button } from '../../../components/Button';
 import { Screen } from '../../../components/Screen';
 import { SkeletonStack } from '../../../components/Skeleton';
 import { LiveTrackCard, personFrom } from '../../../components/tracking/LiveTrackCard';
@@ -81,6 +82,16 @@ export function MarketplaceTrackingScreen() {
     }
   }
 
+  async function openPaymentLink() {
+    if (!order?.payment?.paymentUrl) return;
+    setError('');
+    try {
+      await Linking.openURL(order.payment.paymentUrl);
+    } catch (_err) {
+      setError('The payment link could not be opened. Please try again.');
+    }
+  }
+
   if (loading && !order) {
     return (
       <Screen header={<AppBar title="Track Order" onBack={() => navigation.goBack()} />}>
@@ -114,6 +125,9 @@ export function MarketplaceTrackingScreen() {
       <Banner message={notice} tone="success" />
       {order ? (
         <>
+          {order.status === 'payment_pending' && order.payment?.paymentUrl ? (
+            <Button title="Complete Payment" variant="success" onPress={openPaymentLink} />
+          ) : null}
           <LiveTrackCard
             etaLabel={order.etaLabel || (dispatched ? 'On the way' : 'Awaiting dispatch')}
             distanceLabel={order.distanceKm ? `${order.distanceKm} km away` : (order.siteName || 'Delivery site')}

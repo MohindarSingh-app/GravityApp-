@@ -69,6 +69,8 @@ function toServiceRequestJob(request) {
     engineerTrade: request.assignedEngineerName ? 'Service partner' : '',
     rating: null,
     estimateAmount: request.quote && request.quote.totalAmount,
+    quote: request.quote || null,
+    tripFeeStatus: request.tripFeeStatus || null,
     slaDueAt: null,
     etaMinutes: null,
     notes: '',

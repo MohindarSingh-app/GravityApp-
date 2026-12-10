@@ -18,8 +18,8 @@ import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
 import { ScheduleBody } from './ScheduleScreen';
-import { firstNewOpenJob } from './jobFeed';
-import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
+import { canAcceptJob, firstNewOpenJob, serviceOfferSecondsRemaining } from './jobFeed';
+import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 
 /* Semantic aliases keep urgency-specific styling readable while sourcing every
    value from the shared EnergyHub design system. */
@@ -66,6 +66,8 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
+  offerState?: 'offered' | 'waiting';
+  offerExpiresAt?: string | null;
   category?: string;
   equipment?: string;
   equipmentModel?: string;
@@ -119,7 +121,7 @@ const useNow = (active: boolean) => {
   return now;
 };
 
-const CountdownRing: React.FC<{ secondsLeft: number; total: number }> = ({ secondsLeft, total }) => {
+const CountdownRing: React.FC<{ secondsLeft: number; total: number; label?: string }> = ({ secondsLeft, total, label = 'Response window' }) => {
   const pct = Math.max(0, Math.min(1, total > 0 ? secondsLeft / total : 0));
   const minutes = Math.floor(Math.max(0, secondsLeft) / 60);
   const seconds = Math.max(0, secondsLeft) % 60;
@@ -138,7 +140,7 @@ const CountdownRing: React.FC<{ secondsLeft: number; total: number }> = ({ secon
         <Text style={[styles.ringText, { color: tint }]}>{expired ? 'Closed' : `${minutes}:${String(seconds).padStart(2, '0')}`}</Text>
       </View>
       <Text style={[styles.ringLabel, { color: expired ? UI.text3 : UI.text2 }]}>
-        {expired ? 'Window closed' : 'Response window'}
+        {expired ? 'Window closed' : label}
       </Text>
     </View>
   );
@@ -165,10 +167,23 @@ const RequestCard: React.FC<{
     ? `Posted ${new Date(job.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
     : 'Just now';
   const windowTotal = 45 * 60;
-  const secondsLeft = job.slaDueAt
+  const serviceOffer = job.jobType === 'service' && job.offerState === 'offered';
+  const offerSecondsLeft = serviceOffer ? serviceOfferSecondsRemaining(job.offerExpiresAt, now) : null;
+  const offerDeadlineKnown = offerSecondsLeft !== null;
+  const secondsLeft = serviceOffer && offerDeadlineKnown
+    ? offerSecondsLeft
+    : job.slaDueAt
     ? Math.floor((new Date(job.slaDueAt).getTime() - now) / 1000)
     : windowTotal;
-  const isCritical = secondsLeft <= 10 * 60;
+  const isCritical = serviceOffer && offerDeadlineKnown
+    ? secondsLeft <= 10
+    : secondsLeft <= 10 * 60;
+  const canRespond = job.jobType !== 'service' || job.offerState === 'offered';
+  const offerExpired = serviceOffer && offerDeadlineKnown && secondsLeft <= 0;
+  const canAccept = canAcceptJob(job, now);
+  const showCountdown = serviceOffer
+    ? offerDeadlineKnown
+    : job.jobType !== 'service' || !!job.slaDueAt;
 
   return (
     <View style={[styles.reqCard, { borderColor: theme.line }]}>
@@ -180,7 +195,11 @@ const RequestCard: React.FC<{
         </Text>
         {isCritical && !expanded ? (
           <View style={[styles.reqTopPill, { backgroundColor: theme.strong }]}>
-            <Text style={styles.reqTopPillText}>{Math.max(0, Math.floor(secondsLeft / 60))} min left</Text>
+            <Text style={styles.reqTopPillText}>
+              {offerExpired
+                ? 'Expired'
+                : serviceOffer ? `${secondsLeft}s left` : `${Math.max(0, Math.floor(secondsLeft / 60))} min left`}
+            </Text>
           </View>
         ) : null}
       </View>
@@ -212,11 +231,31 @@ const RequestCard: React.FC<{
         {/* Countdown ring — live ticking, red under 10 minutes */}
         {job.status === 'open' ? (
           <View style={styles.timerRow}>
-            <CountdownRing secondsLeft={secondsLeft} total={windowTotal} />
+            {showCountdown ? (
+              <CountdownRing
+                secondsLeft={secondsLeft}
+                total={serviceOffer ? 20 : windowTotal}
+                label={serviceOffer ? 'Offer expires' : job.jobType === 'service' ? 'Request deadline' : undefined}
+              />
+            ) : null}
             <View style={styles.timerCopy}>
-              <Text style={styles.timerHint}>Accept before the window closes.</Text>
+              <Text style={styles.timerHint}>
+                {job.offerState === 'waiting'
+                  ? 'Waiting for your turn'
+                  : serviceOffer && !offerDeadlineKnown
+                    ? 'Offer timing is unavailable. Accept promptly.'
+                    : serviceOffer
+                      ? 'Accept before this offer expires.'
+                      : 'Accept before the request window closes.'}
+              </Text>
               <Text style={[styles.timerUrgency, { color: isCritical ? UI.red : UI.text3 }]}>
-                {isCritical ? 'Responding fast improves match score' : 'Requests expire when the timer ends'}
+                {offerExpired
+                  ? 'This offer expired. Availability is being refreshed.'
+                  : job.offerState === 'waiting'
+                  ? 'If the current partner does not accept, this request will be offered to you.'
+                  : serviceOffer
+                    ? 'This offer is reserved for you until the timer ends.'
+                    : isCritical ? 'Responding fast improves match score' : 'Requests expire when the timer ends'}
               </Text>
             </View>
           </View>
@@ -250,7 +289,7 @@ const RequestCard: React.FC<{
         </View>
       </Pressable>
 
-      {job.status === 'open' ? (
+      {job.status === 'open' && canRespond && canAccept ? (
         <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
           <Pressable
             accessibilityRole="button"
@@ -268,6 +307,14 @@ const RequestCard: React.FC<{
           >
             <Text style={styles.acceptText}>✓ Accept request</Text>
           </Pressable>
+        </View>
+      ) : job.status === 'open' ? (
+        <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
+          <Text style={styles.openText}>
+            {offerExpired
+              ? 'Offer expired · checking for updated availability'
+              : 'Waiting for your turn · Accept and decline are unavailable'}
+          </Text>
         </View>
       ) : (
         <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
@@ -406,7 +453,12 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
         navigation.navigate('JobDetail', { jobId: job.id, job: accepted });
       }
     } catch (acceptError: any) {
-      setError(acceptError.response?.data?.message || 'Could not accept this job. Refresh to check availability.');
+      const message = acceptError.response?.data?.message
+        || 'Could not accept this job. Refresh to check availability.';
+      if ([403, 409].includes(acceptError.response?.status)) {
+        await loadJobs(false, true);
+      }
+      setError(message);
     } finally {
       setBusyId(null);
     }

@@ -1,14 +1,14 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import Config from 'react-native-config';
 import { NativeModules, Platform } from 'react-native';
-import { DEMO_MODE_ENABLED, resolveApiUrl } from '../../../shared/api-config';
+import { API_URL } from '../config/apiConfig';
+import { DEMO_MODE_ENABLED } from '../config/demoBuild';
 import { isAndroidEmulator, isMetroLoopback, resolveApiHost } from './apiHost';
 import { secureStorage } from './secureStorage';
 
-const CONFIGURED_API_HOST = resolveApiUrl(Config.API_URL);
+const CONFIGURED_API_HOST = API_URL;
 
 if (!__DEV__ && (!CONFIGURED_API_HOST || !CONFIGURED_API_HOST.startsWith('https://'))) {
-  throw new Error('Production builds require an HTTPS API URL in shared/api-config.js.');
+  throw new Error('Production builds require an HTTPS API URL in energy_hub_app/src/config/apiConfig.ts.');
 }
 
 const androidConstants = Platform.constants as { Fingerprint?: string; Model?: string; Brand?: string };
@@ -228,6 +228,11 @@ export class ApiService {
     return response.data;
   }
 
+  async getRegistration(registrationId: string) {
+    const response = await this.client.get(`/registration/${registrationId}`);
+    return response.data;
+  }
+
   async updatePartnerProfile(data: Record<string, unknown>) {
     const response = await this.client.put('/partner/profile', data);
     return response.data;
@@ -240,6 +245,11 @@ export class ApiService {
 
   async setOnlineStatus(online: boolean) {
     const response = await this.client.post('/partner/status', { online });
+    return response.data;
+  }
+
+  async updatePartnerMatchingLocation(location: { latitude: number; longitude: number; accuracyM?: number }) {
+    const response = await this.client.put('/partner/location', location);
     return response.data;
   }
 
@@ -285,6 +295,11 @@ export class ApiService {
     return response.data;
   }
 
+  async getCustomerPaymentStatus(jobId: number | string) {
+    const response = await this.client.get(`/jobs/${jobId}/customer-payment`);
+    return response.data;
+  }
+
   async getWorkflowSteps() {
     const response = await this.client.get('/jobs/workflow/steps');
     return response.data;
@@ -315,6 +330,14 @@ export class ApiService {
     location: { latitude: number; longitude: number },
   ) {
     const response = await this.client.post(`/jobs/${jobId}/workflow/location`, location);
+    return response.data;
+  }
+
+  async recordTripLocation(
+    jobId: number | string,
+    location: { latitude: number; longitude: number; accuracyM?: number; speedMps?: number },
+  ) {
+    const response = await this.client.post(`/jobs/${jobId}/trip-location`, location);
     return response.data;
   }
 

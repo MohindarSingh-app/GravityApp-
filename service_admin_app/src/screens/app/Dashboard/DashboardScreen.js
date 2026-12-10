@@ -76,7 +76,7 @@ function jobTabCounts(jobs) {
 export function DashboardScreen() {
   const navigation = useNavigation();
   const { user, refreshAccount } = useAuth();
-  const { colors, type, radius, space, scheme } = useTheme();
+  const { colors, type, radius, space, scheme, setScheme } = useTheme();
   useCatalog('account_role');
   const [snapshot, setSnapshot] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -201,7 +201,6 @@ export function DashboardScreen() {
             </View>
             <Text
               style={[styles.headerHeading, { color: colors.onAccent }]}
-              numberOfLines={1}
               accessibilityRole="header"
             >
               {user && (user.fullName || user.name) ? user.fullName || user.name : 'Welcome'}
@@ -232,6 +231,30 @@ export function DashboardScreen() {
                 </View>
               ) : null}
             </Pressable>
+            <View style={[styles.themeModeGroup, { borderColor: 'rgba(255,255,255,0.38)' }]}>
+              {[
+              { mode: 'light', glyph: 'sun', label: 'Light theme' },
+              { mode: 'dark', glyph: 'moon', label: 'Dark theme' },
+              ].map(({ mode, glyph, label }) => {
+              const selected = scheme === mode;
+              return (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected }}
+                  onPress={() => setScheme(mode)}
+                  style={({ pressed }) => [
+                    styles.themeModeButton,
+                    selected && { backgroundColor: '#FFFFFF' },
+                    pressed && styles.headerActionPressed,
+                  ]}
+                >
+                  <Glyph name={glyph} color={selected ? colors.primary : colors.onAccent} size={16} />
+                </Pressable>
+              );
+              })}
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={user ? `Profile: ${user.fullName || user.name || 'Account'}` : 'Profile'}
@@ -252,6 +275,7 @@ export function DashboardScreen() {
         </View>
       )}
       headerScroll
+      headerRevealAtTopOnly
       headerColor={colors.primary}
       onRefresh={retry}
       refreshing={refreshing}
@@ -601,6 +625,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
+  },
+  themeModeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    padding: 2,
+    borderWidth: 1,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  themeModeButton: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 9,
   },
   dashboardHeader: {
     minHeight: 90,

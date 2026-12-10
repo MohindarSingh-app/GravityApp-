@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, findNodeHandle, Image, Pressable, StyleSheet, Text, View,
+  AccessibilityInfo, findNodeHandle, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { customerApi, fieldApi } from '../../../api/resources';
@@ -13,6 +13,7 @@ import { TextField } from '../../../components/TextField';
 import { Glyph } from '../../../components/Glyph';
 import { Select } from '../../../components/ui/Select';
 import { Card } from '../../../components/ui/Card';
+import { PhotoPreviewGrid } from '../../../components/ui/PhotoPreviewGrid';
 import { useCatalog } from '../../../flows/useCatalog';
 import { useCompanySites } from '../../../flows/useCompanySites';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -278,6 +279,8 @@ export function EmergencyScreen() {
         onChange={setProblem}
         options={problemOptions}
         placeholder={catalog.loading && !problemOptions.length ? 'Loading issues…' : 'Select the issue…'}
+        loading={catalog.loading}
+        emptyMessage={catalog.error || undefined}
       />
       {isCustomProblem ? (
         <TextField
@@ -338,40 +341,24 @@ export function EmergencyScreen() {
         multiline
       />
 
-      <Card
-        onPress={addPhotos}
-        accessibilityLabel="Add photos of the fault, panel, or machine"
-        style={styles.photoCard}
-      >
-        <View style={styles.photoHeader}>
+      <PhotoPreviewGrid photos={photos} onRemove={removePhoto} />
+      <Card style={styles.photoCard}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add photos of the fault, panel, or machine"
+          onPress={addPhotos}
+          style={styles.photoHeader}
+        >
           <View style={[styles.photoIcon, { backgroundColor: colors.primaryLight, borderRadius: radius.chip }]}>
             <Glyph name="camera" color={colors.primary} size={20} />
           </View>
           <View style={styles.photoCopy}>
             <Text style={type.heading}>Photo of the fault / panel / machine</Text>
-            <Text style={type.small}>Max 5</Text>
+            <Text style={type.small}>{photos.length}/5 attached · Tap to add photos</Text>
           </View>
           <Glyph name="plus" color={colors.primary} size={20} />
-        </View>
-        {photos.length ? (
-          <View style={styles.photoGrid}>
-            {photos.map((photo, index) => (
-              <View key={`${photo.fileName}-${index}`} style={styles.photoItem}>
-                <Image source={{ uri: photo.previewUri }} style={styles.photoPreview} />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove photo ${index + 1}`}
-                  onPress={() => removePhoto(index)}
-                  hitSlop={8}
-                  style={[styles.removePhoto, { backgroundColor: colors.danger, borderColor: colors.surface }]}
-                >
-                  <Glyph name="close" color={colors.onDanger} size={11} />
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        <Text style={type.small}>Photos (optional — helps engineer prepare)</Text>
+        </Pressable>
+        <Text style={type.small}>Photos are optional, but they help the engineer prepare.</Text>
       </Card>
 
       <View style={[styles.note, { backgroundColor: colors.successSurface, borderRadius: radius.md }]}>
@@ -479,31 +466,6 @@ const styles = StyleSheet.create({
   photoCopy: {
     flex: 1,
     gap: 2,
-  },
-  photoGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  photoItem: {
-    flex: 1,
-    aspectRatio: 1,
-    position: 'relative',
-  },
-  photoPreview: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 12,
-  },
-  removePhoto: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   note: {
     padding: 12,

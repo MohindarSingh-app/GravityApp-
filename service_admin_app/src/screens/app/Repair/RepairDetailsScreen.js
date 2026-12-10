@@ -6,6 +6,7 @@ import { Glyph } from '../../../components/Glyph';
 import { FlowScreen } from '../../../components/FlowScreen';
 import { TextField } from '../../../components/TextField';
 import { Card } from '../../../components/ui/Card';
+import { PhotoPreviewGrid } from '../../../components/ui/PhotoPreviewGrid';
 import { useFlowDraft } from '../../../flows/FlowDraft';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
@@ -180,6 +181,7 @@ export function RepairDetailsScreen() {
       <View style={styles.section}>
         <Text style={type.heading}>Photos (optional)</Text>
         <Text style={type.muted}>Camera or gallery — max 5 photos. Nameplate and damage photos help us diagnose before arrival.</Text>
+        <PhotoPreviewGrid photos={pendingAttachments} onRemove={removePhoto} />
         <View style={styles.photoButtons}>
           <View style={styles.photoButton}>
             <Button title="Take Photo" variant="secondary" onPress={takePhoto} />
@@ -189,12 +191,6 @@ export function RepairDetailsScreen() {
           </View>
         </View>
         {photoError ? <Text style={[type.body, { color: colors.danger }]}>{photoError}</Text> : null}
-        {pendingAttachments.map((photo, index) => (
-          <View key={`${photo.fileName}-${index}`} style={styles.photoRow}>
-            <Text style={[type.small, styles.photoName]} numberOfLines={1}>{photo.fileName}</Text>
-            <Button title="Remove" variant="ghost" onPress={() => removePhoto(index)} />
-          </View>
-        ))}
       </View>
       {!draft.deviceId ? (
         <View style={styles.section}>
@@ -269,14 +265,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-  },
-  photoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  photoName: {
-    flex: 1,
   },
   photoButtons: {
     flexDirection: 'row',

@@ -17,6 +17,7 @@ import { formatWhen } from '../../../utils/format';
 import { REPAIR_STEPS } from './repairFlow';
 
 function bookingDateTime(summary, ticket) {
+  if (ticket && ticket.priority === 'urgent') return 'Immediate — Emergency / Urgent';
   const selected = [summary && summary.preferredDate, summary && summary.preferredTime]
     .filter(Boolean)
     .join(' · ');

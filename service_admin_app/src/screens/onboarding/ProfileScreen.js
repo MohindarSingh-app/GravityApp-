@@ -9,6 +9,7 @@ import { ProgressHeader } from '../../components/ProgressHeader';
 import { Screen } from '../../components/Screen';
 import { Avatar } from '../../components/ui/Avatar';
 import { Card } from '../../components/ui/Card';
+import { ImagePreviewModal } from '../../components/ui/PhotoPreviewGrid';
 import { ListItem } from '../../components/ui/ListItem';
 import { Button } from '../../components/Button';
 import { Banner } from '../../components/Banner';
@@ -39,6 +40,7 @@ export function ProfileScreen() {
   const { sites } = useCompanySites();
   const [photoError, setPhotoError] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [companies, setCompanies] = useState([]);
   const [companyError, setCompanyError] = useState('');
@@ -64,13 +66,15 @@ export function ProfileScreen() {
     if (email) body.email = email.toLowerCase();
     const saved = settings ? await profileApi.update(body) : await profileApi.create(body);
     if (settings) setEditingProfile(false);
-    const account = await refreshAccount({
-      celebrate: !settings
-        && !newCompanyRegistration
-        && saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED,
-    });
-    if (!settings && (account.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED || saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED)) {
-      navigation.navigate('OnboardingComplete');
+    const account = await refreshAccount();
+    if (!settings) {
+      const complete = account.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED
+        || saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED;
+      if (complete) {
+        if (newCompanyRegistration) navigation.navigate('OnboardingComplete');
+        return;
+      }
+      navigation.navigate('CompanyDetails');
     }
   }
 
@@ -125,10 +129,10 @@ export function ProfileScreen() {
               <Glyph name="back" color={colors.onAccent} size={20} />
             </Pressable>
             <View style={styles.headerCopy}>
-              <Text style={[styles.headerEyebrow, { color: colors.primarySoft }]} numberOfLines={1}>
+              <Text style={[styles.headerEyebrow, { color: colors.primarySoft }]}>
                 {company ? company.companyName : 'ACCOUNT CENTER'}
               </Text>
-              <Text style={[type.heading, { color: colors.onDeepSurface }]} numberOfLines={1}>
+              <Text style={[type.heading, { color: colors.onDeepSurface }]}>
                 {fullName || 'Profile & settings'}
               </Text>
             </View>
@@ -139,9 +143,22 @@ export function ProfileScreen() {
         statusBarStyle="dark-content"
         contentGap={space.lg * 0.7}
       >
+        <ImagePreviewModal
+          visible={photoPreviewVisible}
+          uri={photo}
+          title={fullName ? `${fullName}'s profile photo` : 'Profile photo'}
+          onClose={() => setPhotoPreviewVisible(false)}
+        />
         <Card style={[styles.heroCard, { backgroundColor: colors.deepSurface, borderColor: colors.deepSurface }]}> 
           <View style={styles.photoWrap}>
-            <Avatar name={fullName || 'You'} uri={photo} size={60} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={photo ? 'Preview profile photo' : 'Add profile photo'}
+              onPress={() => (photo ? setPhotoPreviewVisible(true) : onPickPhoto())}
+              disabled={photoBusy}
+            >
+              <Avatar name={fullName || 'You'} uri={photo} size={60} />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change profile photo"
@@ -187,10 +204,10 @@ export function ProfileScreen() {
               >
                 <Glyph name={site.isPrimary ? 'pin' : 'plant'} color={colors.accentText} size={19} />
                 <View style={styles.siteCopy}>
-                  <Text style={[type.heading, styles.siteName]} numberOfLines={1}>
+                  <Text style={[type.heading, styles.siteName]}>
                     {site.siteName}{site.city ? ` — ${site.city}` : ''}
                   </Text>
-                  <Text style={type.small} numberOfLines={2}>
+                  <Text style={type.small}>
                     {site.fullAddress || site.address || site.city || 'Location not set'}
                   </Text>
                 </View>
@@ -276,7 +293,6 @@ export function ProfileScreen() {
             ))}
           </View>
         ) : null}
-        <ListItem compact glyph="sun" title="Appearance" onPress={() => navigation.navigate('Appearance')} />
         <ListItem compact glyph="bell" title="Notifications" onPress={() => navigation.navigate('Notifications')} />
         <ListItem compact glyph="cover" title="Help & Support" onPress={() => navigation.navigate('HelpSupport')} />
         <Button title="Logout" variant="danger" onPress={logout} />
@@ -287,10 +303,7 @@ export function ProfileScreen() {
   return (
     <Screen
       header={(
-        <AppBar
-          title="Your Profile"
-          onBack={() => navigation.navigate('Sites')}
-        />
+        <AppBar title="Your Profile" />
       )}
     >
       <ProgressHeader
@@ -308,7 +321,6 @@ export function ProfileScreen() {
         showRole
         note="Your role controls which company tools and actions are available to you."
         submitLabel="Complete"
-        onBack={() => navigation.navigate('Sites')}
         onSubmit={onSubmit}
       />
     </Screen>
@@ -333,10 +345,10 @@ function ActionCard({ glyph, title, subtitle, onPress, colors, type, horizontal 
         <Glyph name={glyph} color={colors.primary} size={20} />
       </View>
       <View style={styles.profileActionCopy}>
-        <Text style={[type.heading, styles.profileActionTitle, { color: colors.text }]} numberOfLines={1}>
+        <Text style={[type.heading, styles.profileActionTitle, { color: colors.text }]}>
           {title}
         </Text>
-        <Text style={[type.small, styles.profileActionSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
+        <Text style={[type.small, styles.profileActionSubtitle, { color: colors.textSecondary }]}>
           {subtitle}
         </Text>
       </View>
@@ -349,7 +361,7 @@ function InfoRow({ label, value, last = false }) {
   return (
     <View style={[styles.infoRow, { borderBottomColor: colors.border }, last && styles.lastRow]}>
       <Text style={[type.small, styles.infoLabel]}>{label}</Text>
-      <Text style={[type.body, styles.infoValue]} numberOfLines={2}>{value || '—'}</Text>
+      <Text style={[type.body, styles.infoValue]}>{value || '—'}</Text>
     </View>
   );
 }

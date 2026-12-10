@@ -9,7 +9,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { otpFailureMessage, retryAfterSeconds } from '../../../utils/errors';
 import { validateOtp } from '../../../utils/validators';
-import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 
 export function OTPVerificationScreen() {
   const navigation = useNavigation();
@@ -25,7 +25,7 @@ export function OTPVerificationScreen() {
   const [loading, setLoading] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(route.params && route.params.expiresIn ? route.params.expiresIn : 300);
   const [cooldown, setCooldown] = useState(route.params && route.params.cooldownSeconds ? route.params.cooldownSeconds : 0);
-  const [devOtp, setDevOtp] = useState(DEMO_MODE_ENABLED ? String(params.devOtp || '') : '');
+  const [devOtp, setDevOtp] = useState(String(params.devOtp || ''));
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -76,7 +76,7 @@ export function OTPVerificationScreen() {
       });
       setSecondsLeft(result.expiresIn || 300);
       setCooldown(result.cooldownSeconds || 30);
-      setDevOtp(DEMO_MODE_ENABLED ? String(result.devOtp || '') : '');
+      setDevOtp(String(result.devOtp || ''));
       setCode('');
     } catch (err) {
       const wait = retryAfterSeconds(err);
@@ -143,14 +143,14 @@ export function OTPVerificationScreen() {
       <Text style={[type.muted, styles.center, { color: expired ? colors.danger : colors.muted }]}>
         {expired ? 'This code has expired.' : cooldown > 0 ? `Resend in ${cooldown}s` : 'You can resend now'}
       </Text>
-      {DEMO_MODE_ENABLED && devOtp ? (
+      {devOtp ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Fill development OTP"
           onPress={() => setCode(devOtp)}
         >
           <Text style={[type.small, styles.center, { color: colors.muted }]}>
-            Local test OTP: <Text style={styles.devOtp}>{devOtp}</Text> · Tap to fill
+            Test OTP: <Text style={styles.devOtp}>{devOtp}</Text> · Tap to fill
           </Text>
         </Pressable>
       ) : DEMO_MODE_ENABLED ? (

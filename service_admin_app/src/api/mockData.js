@@ -103,9 +103,6 @@ export function getMockForPath(path) {
     case '/api/dashboard':
       return { success: true, data: MOCK_DASHBOARD };
 
-    case '/api/notifications':
-      return { success: true, data: { notifications: [], unreadCount: 0 } };
-
     case '/api/companies/mine':
       return { success: true, data: { company: MOCK_COMPANY } };
 
@@ -121,14 +118,8 @@ export function getMockForPath(path) {
     case '/api/auth/sessions':
       return { success: true, data: { sessions: [] } };
 
-    case '/api/roles':
-      return { success: true, data: { roles: [] } };
-
     case '/api/field/jobs':
       return { success: true, data: { jobs: MOCK_OPERATIONS.jobs } };
-
-    case '/api/field/catalog':
-      return { success: true, data: { groups: [] } };
 
     case '/api/field/products':
       return { success: true, data: { products: [] } };
@@ -138,9 +129,6 @@ export function getMockForPath(path) {
 
     case '/api/field/certs':
       return { success: true, data: { certs: [] } };
-
-    case '/api/catalog':
-      return { success: true, data: { groups: [] } };
 
     default:
       return null;

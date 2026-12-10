@@ -15,7 +15,9 @@
       <div class="partner-role-grid">
         @for (role of partnerRoles(); track role.id) {
           <button type="button" class="panel partner-role-card" [class.active]="roleFilter() === role.id" (click)="setRoleFilter(role.id)">
-            <span class="partner-role-icon" [attr.data-role]="role.id">{{ role.title.charAt(0) }}</span>
+            <span class="partner-role-icon" [attr.data-role]="role.id" aria-hidden="true">
+              <span class="menu-icon" [attr.data-icon]="role.icon"></span>
+            </span>
             <div><strong>{{ role.title }}</strong><p>{{ role.desc }}</p></div>
             <b>{{ role.count }}</b>
           </button>
@@ -35,9 +37,8 @@
   <article class="stat-card" data-tone="total">
     <div class="stat-top">
       <span class="stat-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M16 20v-1.6a3.4 3.4 0 0 0-3.4-3.4H6.4A3.4 3.4 0 0 0 3 18.4V20m16 0v-1.6a3.4 3.4 0 0 0-2.4-3.25M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-6.8a4 4 0 0 1 0 7.6"/></svg>
+        <span class="menu-icon directory-app-icon" data-icon="users"></span>
       </span>
-      <span class="stat-trend">All apps</span>
     </div>
     <div class="stat-num">{{ registrations().length }}</div>
     <div class="stat-lbl">Total registrations</div>
@@ -48,7 +49,6 @@
       <span class="stat-icon" aria-hidden="true">
         <span class="menu-icon directory-app-icon" data-icon="pulse"></span>
       </span>
-      <span class="stat-trend">Partners</span>
     </div>
     <div class="stat-num">{{ energyHubCount() }}</div>
     <div class="stat-lbl">Energy Hub</div>
@@ -59,7 +59,6 @@
       <span class="stat-icon" aria-hidden="true">
         <span class="menu-icon directory-app-icon" data-icon="tool"></span>
       </span>
-      <span class="stat-trend">Accounts</span>
     </div>
     <div class="stat-num">{{ serviceAdminCount() }}</div>
     <div class="stat-lbl">Service Admin</div>
@@ -68,9 +67,8 @@
   <article class="stat-card" data-tone="online">
     <div class="stat-top">
       <span class="stat-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5 9.2 17 19 7"/></svg>
+        <span class="menu-icon directory-app-icon" data-icon="check"></span>
       </span>
-      <span class="stat-trend up">Live now</span>
     </div>
     <div class="stat-num">{{ onlineCount() }}</div>
     <div class="stat-lbl">Partners online</div>

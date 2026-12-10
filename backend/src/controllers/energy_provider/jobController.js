@@ -53,6 +53,10 @@ const recordLiveLocation = asyncHandler(async (req, res) =>
   ok(res, 'Live location updated', await JobService.recordLiveLocation(req.user, req.params.id, req.body || {}))
 );
 
+const recordTripLocation = asyncHandler(async (req, res) =>
+  ok(res, 'Trip location updated', await JobService.recordTripLocation(req.user, req.params.id, req.body || {}))
+);
+
 /** POST /api/v1/jobs/:id/workflow/diagnosis */
 const saveDiagnosis = asyncHandler(async (req, res) =>
   ok(res, 'Diagnosis saved', await JobService.saveDiagnosis(req.user, req.params.id, req.body || {}))
@@ -76,6 +80,10 @@ const savePhotos = asyncHandler(async (req, res) =>
 /** POST /api/v1/jobs/:id/workflow/request-signoff-otp */
 const requestCompletionOtp = asyncHandler(async (req, res) =>
   ok(res, 'Customer sign-off code requested', await JobService.requestCompletionOtp(req.user, req.params.id, req))
+);
+
+const customerPaymentStatus = asyncHandler(async (req, res) =>
+  ok(res, 'Customer payment status fetched', await JobService.customerPaymentStatus(req.user, req.params.id))
 );
 
 /** POST /api/v1/jobs/:id/workflow/complete - sign off and close the job. */
@@ -191,11 +199,13 @@ module.exports = {
   listWorkflowSteps,
   checkIn,
   recordLiveLocation,
+  recordTripLocation,
   saveDiagnosis,
   saveParts,
   submitEstimate,
   savePhotos,
   requestCompletionOtp,
+  customerPaymentStatus,
   completeJob,
   listOpenDeliveryJobs,
   acceptDelivery,

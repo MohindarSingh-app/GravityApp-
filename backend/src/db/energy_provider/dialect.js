@@ -136,4 +136,4 @@ const renderIndex = (dialect, tableName, index) => {
   return `CREATE ${unique}INDEX ${ifNotExists}${quote(dialect, indexName)} ON ${quote(dialect, tableName)} (${cols})`;
 };
 
-module.exports = { renderTable, renderIndex, renderType, quote, isMySQL, isPostgres };
+module.exports = { renderTable, renderIndex, renderType, renderDefault, quote, isMySQL, isPostgres };

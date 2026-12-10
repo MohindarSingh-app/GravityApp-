@@ -69,12 +69,12 @@ export function Button({
       {loading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={labelColor} />
-          <Text style={[type.button, styles.label, { color: labelColor }]} numberOfLines={1}>
+          <Text style={[type.button, styles.label, { color: labelColor }]}>
             {label}
           </Text>
         </View>
       ) : (
-        <Text style={[type.button, styles.label, { color: labelColor }]} numberOfLines={1}>
+        <Text style={[type.button, styles.label, { color: labelColor }]}>
           {title}
         </Text>
       )}

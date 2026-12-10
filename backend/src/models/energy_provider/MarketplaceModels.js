@@ -175,6 +175,8 @@ const PartnerResponseModel = makeCrud('job_partner_responses', {
     partnerId: 'partner_id',
     response: 'response',
     declineReason: 'decline_reason',
+    offerExpiresAt: 'offer_expires_at',
+    createdAt: 'created_at',
   },
 });
 
@@ -197,6 +199,8 @@ const JobQuoteModel = {
       service_charge: record.serviceCharge,
       parts_total: record.partsTotal,
       total_amount: record.totalAmount,
+      gst_rate: record.gstRate,
+      gst_amount: record.gstAmount,
       parts: JSON.stringify(record.parts || []),
       status: record.status,
       submitted_by: record.submittedBy,
@@ -226,7 +230,10 @@ const JobQuoteModel = {
     revision: row.revision,
     serviceCharge: Number(row.service_charge || 0),
     partsTotal: Number(row.parts_total || 0),
-    totalAmount: Number(row.total_amount || 0),
+    subtotalAmount: Number(row.service_charge || 0) + Number(row.parts_total || 0),
+    gstRate: Number(row.gst_rate || 0),
+    gstAmount: Number(row.gst_amount || 0),
+    totalAmount: Number(row.service_charge || 0) + Number(row.parts_total || 0) + Number(row.gst_amount || 0),
     parts: parseJson(row.parts, []),
     status: row.status,
     decisionNote: row.decision_note || '',
@@ -239,6 +246,61 @@ PartnerResponseModel.findByPartner = async (partnerId, handle = db) =>
     `SELECT * FROM \`job_partner_responses\` WHERE \`partner_id\` = ? ORDER BY \`id\` DESC`,
     [partnerId]
   );
+
+PartnerResponseModel.findActiveOfferForJob = async (jobId, timestamp = nowIso(), handle = db) =>
+  handle.get(
+    `SELECT * FROM \`job_partner_responses\`
+      WHERE \`job_id\` = ? AND \`response\` = 'offered' AND \`offer_expires_at\` > ?
+      ORDER BY \`id\` DESC LIMIT 1`,
+    [jobId, timestamp]
+  );
+
+PartnerResponseModel.findActiveOfferForPartner = async (partnerId, timestamp = nowIso(), handle = db) =>
+  handle.query(
+    `SELECT \`job_id\`, \`offer_expires_at\` FROM \`job_partner_responses\`
+      WHERE \`partner_id\` = ? AND \`response\` = 'offered' AND \`offer_expires_at\` > ?`,
+    [partnerId, timestamp]
+  );
+
+PartnerResponseModel.findExpiredOffers = async (timestamp = nowIso(), limit = 100, handle = db) =>
+  handle.query(
+    `SELECT \`job_id\`, \`partner_id\` FROM \`job_partner_responses\`
+      WHERE \`response\` = 'offered' AND \`offer_expires_at\` <= ?
+      ORDER BY \`offer_expires_at\`, \`id\` LIMIT ?`,
+    [timestamp, limit]
+  );
+
+PartnerResponseModel.createOffer = async ({ jobId, partnerId, expiresAt }, handle = db) => {
+  const existing = await handle.get(
+    `SELECT * FROM \`job_partner_responses\` WHERE \`job_id\` = ? AND \`partner_id\` = ?`,
+    [jobId, partnerId]
+  );
+  if (existing) {
+    return PartnerResponseModel.updateById(existing.id, {
+      response: 'offered',
+      declineReason: null,
+      offerExpiresAt: expiresAt,
+      createdAt: nowIso(),
+    }, handle);
+  }
+  return PartnerResponseModel.create({
+    jobId,
+    partnerId,
+    response: 'offered',
+    offerExpiresAt: expiresAt,
+  }, handle);
+};
+
+PartnerResponseModel.claimOffer = async (jobId, partnerId, timestamp = nowIso(), handle = db) => {
+  const result = await handle.run(
+    `UPDATE \`job_partner_responses\`
+        SET \`response\` = 'accepted', \`offer_expires_at\` = NULL
+      WHERE \`job_id\` = ? AND \`partner_id\` = ?
+        AND \`response\` = 'offered' AND \`offer_expires_at\` > ?`,
+    [jobId, partnerId, timestamp]
+  );
+  return result.affectedRows > 0;
+};
 
 const EarningsModel = {
   TABLE: 'earnings',
@@ -324,7 +386,21 @@ const NotificationModel = {
     )),
 
   createJobOfferIfMissing: async (data, handle = db) => {
-    if (await NotificationModel.hasJobOffer(data.partnerId, data.jobId, handle)) return false;
+    const existing = await handle.get(
+      `SELECT \`id\` FROM \`notifications\`
+        WHERE \`partner_id\` = ? AND \`job_id\` = ? AND \`type\` = 'job_offer'
+        LIMIT 1`,
+      [data.partnerId, data.jobId]
+    );
+    if (existing) {
+      await handle.run(
+        `UPDATE \`notifications\`
+            SET \`title\` = ?, \`body\` = ?, \`is_read\` = 0, \`created_at\` = ?
+          WHERE \`id\` = ?`,
+        [data.title || '', data.body || '', nowIso(), existing.id]
+      );
+      return true;
+    }
 
     const values = [
       data.partnerId,

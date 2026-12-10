@@ -1,6 +1,7 @@
 import { useUserPreferences } from '../providers/UserPreferencesProvider';
-import React from 'react';
-import { StyleSheet, View, Text } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, StyleSheet, View, Text } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { theme } from './theme';
 import { StatusBadge } from './StatusBadge';
 
@@ -16,6 +17,38 @@ export const ApplicationStatusCard: React.FC<ApplicationStatusCardProps> = ({
   reason,
 }) => {
   useUserPreferences();
+  const spin = useRef(new Animated.Value(0)).current;
+  const pending = status === 'under_review' || status === 'pending';
+
+  useEffect(() => {
+    if (!pending) {
+      spin.stopAnimation();
+      spin.setValue(0);
+      return;
+    }
+    spin.setValue(0);
+    const animation = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 2400,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [pending, spin]);
+
+  const spinStyle = pending
+    ? {
+        transform: [{
+          rotate: spin.interpolate({
+            inputRange: [0, 1],
+            outputRange: ['0deg', '360deg'],
+          }),
+        }],
+      }
+    : undefined;
 
   const styles = StyleSheet.create({
     container: {
@@ -60,7 +93,13 @@ export const ApplicationStatusCard: React.FC<ApplicationStatusCardProps> = ({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.icon}>{getIcon()}</Text>
+      {pending ? (
+        <Animated.View style={[styles.icon, spinStyle]}>
+          <Ionicons name="time-outline" size={48} color={theme.colors.warningDark} />
+        </Animated.View>
+      ) : (
+        <Text style={styles.icon}>{getIcon()}</Text>
+      )}
       <StatusBadge status={status} />
       {message && <Text style={styles.message}>{message}</Text>}
       {reason && <Text style={styles.reason}>{reason}</Text>}

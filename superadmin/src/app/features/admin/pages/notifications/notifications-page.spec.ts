@@ -88,11 +88,53 @@ describe('NotificationsPage', () => {
 
     element.querySelector<HTMLButtonElement>('.mail-row-main')!.click();
     fixture.detectChanges();
-    element.querySelector<HTMLButtonElement>('.mark-read-button')!.click();
+    expect(element.querySelector('.notification-detail-view')?.textContent).toContain('Why this notification appeared');
+    expect(element.querySelector('.notification-detail-view')?.textContent).toContain('rejected this sign-in attempt');
+    element.querySelector<HTMLButtonElement>('.detail-footer .action-button.primary-action')!.click();
     fixture.detectChanges();
 
     expect(markRead).toHaveBeenCalledWith('event-1');
     expect(element.textContent).toContain('0 unread');
+  });
+
+  it('shows complete notification details in the list card and returns with the back button', async () => {
+    events[0].details = {
+      reason: 'Unrecognized device',
+      sourceIp: '192.0.2.10',
+      attemptCount: 3,
+      verified: false,
+    };
+    const fixture = TestBed.createComponent(NotificationsPage);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    element.querySelector<HTMLButtonElement>('.mail-row-main')!.click();
+    fixture.detectChanges();
+
+    const detail = element.querySelector<HTMLElement>('.notification-detail-view');
+    expect(detail?.closest('.notification-list')).not.toBeNull();
+    expect(element.querySelector('.notification-dialog-layer')).toBeNull();
+    expect(detail?.textContent).toContain('Unrecognized device');
+    expect(detail?.textContent).toContain('Initiated by');
+    expect(detail?.textContent).toContain('admin@example.test');
+    expect(detail?.textContent).toContain('session-1');
+    expect(detail?.textContent).toContain('Source IP');
+    expect(detail?.textContent).toContain('192.0.2.10');
+    expect(detail?.textContent).toContain('Attempt Count');
+    expect(detail?.textContent).toContain('Verified');
+    expect(detail?.textContent).toContain('No');
+
+    element.querySelector<HTMLButtonElement>('.detail-back-button')!.click();
+    fixture.detectChanges();
+    expect(element.querySelector('.notification-detail-view')).toBeNull();
+    expect(element.querySelectorAll('.notification-item')).toHaveLength(2);
+
+    element.querySelector<HTMLButtonElement>('.mail-row-main')!.click();
+    fixture.detectChanges();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(element.querySelector('.notification-detail-view')).toBeNull();
   });
 
   it('searches notification senders and message content', async () => {

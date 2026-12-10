@@ -361,6 +361,10 @@
           <div><dt>Email</dt><dd>{{ person.email || 'Not provided' }} @if (data.account.emailVerified !== null) { <span class="verification-mark">{{ data.account.emailVerified ? 'Verified' : 'Unverified' }}</span> }</dd></div>
           <div><dt>Primary phone</dt><dd>{{ person.phone || 'Not provided' }} @if (data.account.phoneVerified !== null) { <span class="verification-mark">{{ data.account.phoneVerified ? 'Verified' : 'Unverified' }}</span> }</dd></div>
           @if (data.account.secondaryPhone) { <div><dt>Secondary phone</dt><dd>{{ data.account.secondaryPhone }}</dd></div> }
+          @if (data.account.dateOfBirth) { <div><dt>Date of birth</dt><dd>{{ data.account.dateOfBirth }}</dd></div> }
+          @if (data.account.emergencyContactName || data.account.emergencyContact) {
+            <div><dt>Emergency contact</dt><dd>{{ data.account.emergencyContactName || 'Not provided' }}{{ data.account.emergencyContact ? ' · ' + data.account.emergencyContact : '' }}</dd></div>
+          }
           <div><dt>Role / app</dt><dd>{{ statusLabel(person.role) }} · {{ appLabel(person.app) }}</dd></div>
           <div><dt>Registered</dt><dd>{{ formatDate(person.registeredAt) }}</dd></div>
           <div><dt>Last account update</dt><dd>{{ formatDate(data.account.updatedAt) }}</dd></div>

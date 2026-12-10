@@ -10,25 +10,42 @@ import { AppHeader } from '../../components/AppHeader';
 import { ApplicationStatusCard } from '../../components/ApplicationStatusCard';
 import { AppButton } from '../../components/AppButton';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 interface StatusScreenProps {
-  route: { params: { registrationId: string; status: string; message?: string } };
+  route: { params: { registrationId: string; status: string; message?: string; partnerName?: string } };
   navigation: any;
 }
 
 export const StatusScreen: React.FC<StatusScreenProps> = ({ route, navigation }) => {
   useUserPreferences();
 
-  const { registrationId, status: initialStatus, message: initialMessage } = route.params;
+  const { registrationId, status: initialStatus, message: initialMessage, partnerName: initialPartnerName } = route.params;
   const [status, setStatus] = useState(initialStatus);
   const [message, setMessage] = useState(initialMessage);
   const [reason, setReason] = useState<string | null>(null);
+  const [partnerName, setPartnerName] = useState(initialPartnerName || '');
   const [loading, setLoading] = useState(false);
   const { user, logout } = useAuth();
 
   useEffect(() => {
     if (registrationId) {
       fetchStatus();
+    }
+    AsyncStorage.getItem('@energyhub/partnerApplicationName')
+      .then((savedName) => {
+        if (savedName && !initialPartnerName) setPartnerName(savedName);
+      })
+      .catch(() => {});
+    if (registrationId) {
+      apiService.getRegistration(registrationId)
+        .then((response) => {
+          const savedName = response.data?.personalDetails?.fullName
+            || response.data?.fullName
+            || '';
+          if (savedName) setPartnerName(savedName);
+        })
+        .catch(() => {});
     }
   }, [registrationId]);
 
@@ -103,7 +120,12 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ route, navigation })
       <LoadingOverlay visible={loading} text="Loading..." />
       <AppHeader title="Application Status" subtitle="Track your EnergyHub Partner application" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.heading}>{user?.mobile ? 'Your partner application' : 'Application overview'}</Text>
+        <Text style={styles.heading}>Your Partner Application</Text>
+        {partnerName ? (
+          <Text style={[styles.subheading, { color: theme.colors.brandInk, fontSize: 16, fontWeight: '800', marginTop: 8 }]}>
+            {partnerName}
+          </Text>
+        ) : null}
         <Text style={styles.subheading}>We’ll keep this page updated as your application moves through review.</Text>
         <View style={styles.statusSurface}>
           <ApplicationStatusCard status={status} message={message} reason={reason} />

@@ -202,6 +202,39 @@ describe('RootNavigator', () => {
 
     fireEvent.press(screen.getByLabelText('Open partner profile'));
     expect(await screen.findByText('My Profile')).toBeTruthy();
+    const gauge = await screen.findByLabelText(/Profile \d+% complete\. Tap to see the remaining items\./);
+    fireEvent.press(gauge);
+    expect(await screen.findByText('Profile completeness')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Close'));
+    fireEvent.press(screen.getByLabelText('Go back'));
+    expect(await screen.findByText('Good day,')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Profile'));
+    expect(await screen.findByText('My Profile')).toBeTruthy();
+  });
+
+  it('returns to Home when the profile has no previous route', async () => {
+    mockAuthState.isLoading = true;
+    mockAuthState.isAuthenticated = false;
+    mockAuthState.user = null;
+    mockAuthState.postLoginRoute = null;
+    const screen = renderNavigator();
+
+    await act(async () => {
+      mockAuthState.isLoading = false;
+      mockAuthState.isAuthenticated = true;
+      mockAuthState.user = { id: '1', mobile: '9876543210', role: 'service_partner', status: 'approved' };
+      mockAuthState.postLoginRoute = { name: 'PartnerProfile' };
+      screen.rerender(
+        <UserPreferencesProvider>
+          <RootNavigator />
+        </UserPreferencesProvider>
+      );
+    });
+
+    expect(await screen.findByText('My Profile')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Go back'));
+    expect(await screen.findByText('Good day,')).toBeTruthy();
   });
 
   it('opens schedule as a tab inside the active service-partner destination', async () => {

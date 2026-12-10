@@ -11,7 +11,6 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 import { parseAuthIdentifier } from '../../../utils/authIdentifier';
-import { DEMO_MODE_ENABLED } from '../../../../../shared/api-config';
 
 export function LoginScreen() {
   const navigation = useNavigation();
@@ -45,7 +44,7 @@ export function LoginScreen() {
         purpose: 'login',
         expiresIn: result.expiresIn || 300,
         cooldownSeconds: result.cooldownSeconds || 30,
-        ...(DEMO_MODE_ENABLED && result.devOtp ? { devOtp: result.devOtp } : {}),
+        ...(result.devOtp ? { devOtp: result.devOtp } : {}),
       });
     } catch (err) {
       setError(getErrorMessage(err));

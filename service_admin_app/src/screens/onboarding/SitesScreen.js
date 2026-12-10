@@ -114,9 +114,7 @@ export function SitesScreen() {
     setContinuing(true);
     setError('');
     try {
-      const data = await refreshAccount(
-        newCompanyRegistration ? {} : { celebrateOnComplete: true },
-      );
+      const data = await refreshAccount();
       if (newCompanyRegistration && sites.length > 0) {
         navigation.navigate('Profile');
         return;
@@ -126,7 +124,6 @@ export function SitesScreen() {
         return;
       }
       if (data.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED) {
-        navigation.navigate('OnboardingComplete');
         return;
       }
       setError('Add a site before continuing.');

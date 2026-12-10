@@ -34,6 +34,10 @@ const {
 } = require('../../utils/energy_provider/constants');
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 const customerOtpService = require('../energy_service/otp.service');
+const servicePaymentService = require('../energy_service/customer/service-payment.service');
+const { distanceKm } = require('./serviceOfferDispatch');
+const { presentTripEstimate, roundedKm, visitAmount } = require('./tripFees');
+const { calculateServiceEstimate } = require('../../utils/energy_provider/serviceEstimate');
 
 /** Platform commission taken from every completed service job. */
 const PLATFORM_COMMISSION_RATE = 0.1;
@@ -104,7 +108,15 @@ const WorkflowService = {
       : this.validateCoordinates(payload.location);
 
     const checkedInAt = nowIso();
+    let tripEstimate = null;
     await db.transaction(async (handle) => {
+      const currentJob = await handle.get(
+        `SELECT * FROM \`jobs\` WHERE \`id\` = ?${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+        [job.id],
+      );
+      if (!currentJob || String(currentJob.assigned_partner_id) !== String(user.id)) {
+        throw ApiError.forbidden('You are not assigned to this job');
+      }
       await this.updateStep(job.id, 1, {
         status: 'done',
         checkedInAt,
@@ -114,6 +126,45 @@ const WorkflowService = {
 
       if (coordinates) {
         await LiveLocationModel.upsert(job.id, coordinates, handle);
+      }
+      if (currentJob.job_type === 'service' && currentJob.trip_tracking_status !== 'arrived') {
+        let latestTrip = currentJob;
+        if (currentJob.stage === 'accepted' && coordinates && coordinates.accuracyM <= 100) {
+          latestTrip = await this.appendTripPoint(currentJob, coordinates, handle);
+        }
+        const hasSiteCoordinates = currentJob.latitude != null && currentJob.longitude != null;
+        const validSiteCoordinates = hasSiteCoordinates
+          && Number.isFinite(Number(currentJob.latitude))
+          && Number(currentJob.latitude) >= -90 && Number(currentJob.latitude) <= 90
+          && Number.isFinite(Number(currentJob.longitude))
+          && Number(currentJob.longitude) >= -180 && Number(currentJob.longitude) <= 180;
+        const distanceToSiteKm = coordinates && validSiteCoordinates && coordinates.accuracyM <= 100
+          ? distanceKm(
+            coordinates.latitude,
+            coordinates.longitude,
+            Number(currentJob.latitude),
+            Number(currentJob.longitude),
+          )
+          : null;
+        if (Number.isFinite(distanceToSiteKm) && distanceToSiteKm > 0.3) {
+          throw ApiError.conflict('Your GPS location is not near the service site. Check in after reaching the pinned location.');
+        }
+        const isAtSite = Number.isFinite(distanceToSiteKm) && distanceToSiteKm <= 0.3;
+        const trackingQuality = latestTrip.trip_tracking_quality === 'verified'
+          && isAtSite
+          ? 'verified'
+          : 'incomplete';
+        const travelledKm = roundedKm(latestTrip.trip_distance_km);
+        await JobModel.updateById(job.id, {
+          trip_tracking_status: 'arrived',
+          trip_tracking_quality: trackingQuality,
+          trip_tracking_stopped_at: checkedInAt,
+          trip_tracking_updated_at: checkedInAt,
+          trip_tracking_accuracy_m: coordinates ? coordinates.accuracyM : null,
+          trip_fee_amount: visitAmount(travelledKm),
+          trip_fee_status: trackingQuality === 'verified' ? 'estimate' : 'unverified_estimate',
+        }, handle);
+        tripEstimate = presentTripEstimate(await JobModel.findById(job.id, handle));
       }
       await ServiceRequestSyncModel.transitionByReference(job.reference_id, {
         fromStatuses: ['assigned', 'scheduled'],
@@ -127,6 +178,7 @@ const WorkflowService = {
       status: 'done',
       checkedInAt,
       liveTracking: !!coordinates,
+      trip: tripEstimate,
     };
   },
 
@@ -170,6 +222,73 @@ const WorkflowService = {
       updatedAt: record.updated_at,
       accuracyM: record.accuracy_m,
     };
+  },
+
+  async appendTripPoint(job, coordinates, handle) {
+    const timestamp = nowIso();
+    const accuracy = coordinates.accuracyM;
+    const updates = {
+      trip_last_latitude: coordinates.latitude,
+      trip_last_longitude: coordinates.longitude,
+      trip_tracking_accuracy_m: accuracy,
+      trip_tracking_updated_at: timestamp,
+      trip_tracking_status: 'tracking',
+    };
+    const hasLastPoint = job.trip_last_latitude != null && job.trip_last_longitude != null;
+
+    if (!hasLastPoint) {
+      updates.trip_start_latitude = coordinates.latitude;
+      updates.trip_start_longitude = coordinates.longitude;
+      updates.trip_distance_km = 0;
+      const locationWasAlreadyAvailableAtAcceptance = job.trip_tracking_status === 'tracking';
+      updates.trip_tracking_quality = locationWasAlreadyAvailableAtAcceptance && accuracy <= 100
+        ? 'verified'
+        : 'incomplete';
+      updates.trip_tracking_gap_detected = !locationWasAlreadyAvailableAtAcceptance || accuracy > 100;
+      await JobModel.updateById(job.id, updates, handle);
+      return { ...job, ...updates };
+    }
+
+    const elapsedMs = Date.now() - new Date(job.trip_tracking_updated_at).getTime();
+    const segmentKm = distanceKm(
+      Number(job.trip_last_latitude),
+      Number(job.trip_last_longitude),
+      coordinates.latitude,
+      coordinates.longitude,
+    );
+    const plausible = accuracy <= 100
+      && Number.isFinite(elapsedMs)
+      && elapsedMs > 0
+      && elapsedMs <= 2 * 60 * 1000
+      && segmentKm <= Math.max(0.1, (elapsedMs / 1000) * 0.06);
+    const existingQuality = job.trip_tracking_quality || 'unverified';
+    const previousAccuracy = Number(job.trip_tracking_accuracy_m || accuracy);
+    const noiseAllowanceKm = (previousAccuracy + accuracy) / 2000;
+    const measuredSegmentKm = plausible ? Math.max(0, segmentKm - noiseAllowanceKm) : 0;
+    updates.trip_distance_km = roundedKm(Number(job.trip_distance_km || 0) + measuredSegmentKm);
+    updates.trip_tracking_quality = plausible && existingQuality === 'verified'
+      ? 'verified'
+      : 'incomplete';
+    updates.trip_tracking_gap_detected = plausible && !job.trip_tracking_gap_detected ? 0 : 1;
+    await JobModel.updateById(job.id, updates, handle);
+    return { ...job, ...updates };
+  },
+
+  async recordTripLocation(user, jobId, location) {
+    const coordinates = this.validateCoordinates(location);
+    if (coordinates.accuracyM == null) {
+      throw ApiError.badRequest('Location accuracy is required for trip tracking');
+    }
+    return db.transaction(async (handle) => {
+      const job = await JobModel.lockAssignedServiceJob(jobId, user.id, handle);
+      if (!job) throw ApiError.conflict('Trip tracking is only available before site check-in');
+      await this.appendTripPoint(job, coordinates, handle);
+      const saved = await JobModel.findById(job.id, handle);
+      return {
+        jobId: job.id,
+        trip: presentTripEstimate(saved),
+      };
+    });
   },
 
   /** Step 2 - diagnosis with issue tags. */
@@ -301,8 +420,8 @@ const WorkflowService = {
       };
     });
     const partsTotal = Math.round(cleanedParts.reduce((sum, part) => sum + part.lineTotal, 0) * 100) / 100;
-    const totalAmount = Math.round((charge + partsTotal) * 100) / 100;
-    if (totalAmount <= 0) throw ApiError.badRequest('The estimate total must be greater than zero');
+    const estimate = calculateServiceEstimate(charge, partsTotal);
+    if (estimate.totalAmount <= 0) throw ApiError.badRequest('The estimate total must be greater than zero');
 
     const quote = await db.transaction(async (handle) => {
       const lockedJob = await handle.get('SELECT * FROM `jobs` WHERE `id` = ? FOR UPDATE', [job.id]);
@@ -324,7 +443,9 @@ const WorkflowService = {
         revision: latest ? Number(latest.revision) + 1 : 1,
         serviceCharge: Math.round(charge * 100) / 100,
         partsTotal,
-        totalAmount,
+        totalAmount: estimate.subtotal,
+        gstRate: estimate.gstRate,
+        gstAmount: estimate.gstAmount,
         parts: cleanedParts,
         status: 'pending_customer',
         submittedBy: user.id,
@@ -340,6 +461,12 @@ const WorkflowService = {
     }
     if (job.status !== 'in_progress' || job.stage !== 'photos_done') {
       throw ApiError.conflict('Save the required work photos before requesting customer sign-off');
+    }
+    const payment = await servicePaymentService.getPartnerPaymentStatus(user, job.id);
+    if (payment.status !== 'paid') {
+      throw ApiError.conflict(
+        'Wait for the customer to pay the approved service amount before requesting sign-off',
+      );
     }
     const identifier = job.customer_phone || job.customer_email;
     if (!identifier) throw ApiError.badRequest('No customer phone number or email is available');
@@ -443,8 +570,18 @@ const WorkflowService = {
 
     const parts = await PartModel.findByJob(job.id);
     const computedPartsTotal = parts.reduce((sum, part) => sum + Number(part.line_total || 0), 0);
+    const serviceCharge = Number(job.service_charge || 0);
+    const serviceSubtotal = serviceCharge + computedPartsTotal;
+    const gstAmount = Number(job.service_gst_amount || 0);
+    const totalBill = serviceSubtotal + gstAmount;
 
     if (linkedRequest) {
+      const payment = await servicePaymentService.getPartnerPaymentStatus(user, job.id);
+      if (payment.status !== 'paid' || Math.round(Number(payment.amount) * 100) !== Math.round(totalBill * 100)) {
+        throw ApiError.conflict(
+          'The approved service amount must be paid before customer sign-off',
+        );
+      }
       await customerOtpService.verifyOtp({
         identifier: job.customer_phone || job.customer_email,
         purpose: customerOtpService.serviceCompletionPurpose(job.reference_id),
@@ -453,10 +590,8 @@ const WorkflowService = {
       });
     }
 
-    const serviceCharge = Number(job.service_charge || 0);
-    const totalBill = serviceCharge + computedPartsTotal;
-    const commission = Math.round(totalBill * PLATFORM_COMMISSION_RATE * 100) / 100;
-    const payout = Math.round((totalBill - commission) * 100) / 100;
+    const commission = Math.round(serviceSubtotal * PLATFORM_COMMISSION_RATE * 100) / 100;
+    const payout = Math.round((serviceSubtotal - commission) * 100) / 100;
 
     await db.transaction(async (handle) => {
       const result = await handle.run(
@@ -503,8 +638,8 @@ const WorkflowService = {
         `INSERT INTO \`earnings\`
            (\`partner_id\`, \`job_id\`, \`source\`, \`gross_amount\`, \`commission\`,
             \`deductions\`, \`net_amount\`, \`status\`, \`created_at\`)
-         VALUES (?, ?, 'service', ?, ?, 0, ?, 'pending', ?)`,
-        [user.id, job.id, totalBill, commission, payout, nowIso()]
+         VALUES (?, ?, 'service', ?, ?, ?, ?, 'pending', ?)`,
+        [user.id, job.id, totalBill, commission, gstAmount, payout, nowIso()]
       );
       await this.updateStep(job.id, 5, { status: 'done', completedAt: nowIso() }, handle);
       await StageHistoryModel.create({
@@ -548,6 +683,14 @@ const WorkflowService = {
       commission,
       payoutAmount: payout,
     };
+  },
+
+  async customerPaymentStatus(user, jobId) {
+    const job = await this.assertAssigned(user, jobId);
+    if (!ServiceRequestSyncModel.isRequestReference(job.reference_id)) {
+      throw ApiError.badRequest('Customer payment status is only available for Quick Service jobs');
+    }
+    return servicePaymentService.getPartnerPaymentStatus(user, job.id);
   },
 };
 

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 import { marketplaceApi } from '../../../api/resources';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
@@ -39,10 +40,37 @@ export function MarketplaceCheckoutScreen() {
     try {
       const result = await marketplaceApi.checkout({
         siteId,
-        paymentMode: 'sandbox',
+        paymentMode: DEMO_MODE_ENABLED ? 'sandbox' : 'provider',
       });
+      if (result.payment?.paymentUrl) {
+        try {
+          await Linking.openURL(result.payment.paymentUrl);
+        } catch (_error) {
+          result.message = 'Your order is awaiting payment. Open My Orders to reopen the secure payment link.';
+        }
+      }
       navigation.replace('MarketplaceConfirmed', { result, siteId });
     } catch (err) {
+      const orderId = err?.details?.orderId;
+      if (orderId) {
+        try {
+          const order = await marketplaceApi.order(orderId);
+          navigation.replace('MarketplaceConfirmed', {
+            result: {
+              order,
+              payment: order.payment,
+              message: err?.details?.status === 'payment_failed'
+                ? 'Payment could not be started. Add the products to your cart and try again.'
+                : 'The order is saved and waiting for payment. Reopen its payment link from My Orders.',
+            },
+            siteId,
+          });
+          return;
+        } catch (_statusError) {
+          setError(`${getErrorMessage(err)} Order #${orderId} is saved; check My Orders before retrying.`);
+          return;
+        }
+      }
       setError(getErrorMessage(err));
     } finally {
       setPlacing(false);
@@ -55,6 +83,12 @@ export function MarketplaceCheckoutScreen() {
       headerColor={colors.background}
     >
       <Banner message={error || sitesError} />
+      {cart.currencyConflict ? (
+        <Banner message="Remove items until all products use the same currency before checkout." tone="warning" />
+      ) : null}
+      {cart.hasUnavailableItems ? (
+        <Banner message="Remove unavailable or over-stocked items from your cart before checkout." tone="warning" />
+      ) : null}
       <Text style={[type.label, { color: colors.text }]}>Delivery Address</Text>
       {sitesLoading ? <Text style={type.muted}>Loading company sites…</Text> : null}
       {!sitesLoading && !sites.length ? (
@@ -111,20 +145,26 @@ export function MarketplaceCheckoutScreen() {
         ))}
         <View style={styles.summary}>
           <Text style={type.heading}>Total</Text>
-          <Text style={[type.heading, { color: colors.accentText }]}>{money(cart.subtotal, cart.currency)}</Text>
+          {cart.currencyConflict ? (
+            <Text style={type.body}>Resolve the currency conflict to calculate the total.</Text>
+          ) : (
+            <Text style={[type.heading, { color: colors.accentText }]}>{money(cart.subtotal, cart.currency)}</Text>
+          )}
         </View>
       </Card>
 
       <Text style={[type.label, { color: colors.text }]}>Payment</Text>
       <Banner
-        tone="warning"
-        message="Placeholder payment step. Real payment collection and supplier payout are a separate task — this button simulates a successful payment for demo purposes only."
+        tone={DEMO_MODE_ENABLED ? 'warning' : 'info'}
+        message={DEMO_MODE_ENABLED
+          ? 'Demo checkout completes without charging money.'
+          : 'Secure Razorpay checkout opens after you place the order. The order is confirmed only after payment is captured.'}
       />
       <Button
-        title="Pay & Place Order (Mock)"
+        title={DEMO_MODE_ENABLED ? 'Complete Demo Order' : 'Pay & Place Order'}
         variant="success"
         loading={placing || busy}
-        disabled={!cart.items.length || sitesLoading || !sites.length}
+        disabled={!cart.items.length || cart.hasUnavailableItems || cart.currencyConflict || sitesLoading || !sites.length}
         onPress={placeOrder}
       />
     </Screen>

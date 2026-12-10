@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
@@ -7,6 +7,7 @@ import { apiService } from '../../services/api';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { FieldWorkflowScreen } from './FieldWorkflowScreen';
 import { JobSchedulePanel } from './JobSchedulePanel';
+import { canAcceptJob, serviceOfferSecondsRemaining } from './jobFeed';
 
 interface Job {
   id: number;
@@ -21,9 +22,13 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
+  offerState?: 'offered' | 'waiting';
+  offerExpiresAt?: string | null;
   checkedInAt?: string;
   siteArea?: string;
   siteAddress?: string;
+  siteLatitude?: number | null;
+  siteLongitude?: number | null;
   customerName?: string;
   distanceKm?: number;
   estimatedDriveMinutes?: number;
@@ -45,6 +50,7 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   const { colors } = useUserPreferences();
   const { jobId } = route.params;
   const [job, setJob] = useState<Job | null>(route.params.job || null);
+  const [now, setNow] = useState(Date.now);
   const [loading, setLoading] = useState(!route.params.job);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -54,8 +60,8 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   const [disputeWorking, setDisputeWorking] = useState(false);
   const [disputeMessage, setDisputeMessage] = useState('');
 
-  const loadJob = async () => {
-    setLoading(true);
+  const loadJob = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const response = await apiService.getJob(jobId);
@@ -63,35 +69,58 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
     } catch (loadError: any) {
       setError(loadError.response?.data?.message || 'Could not load this job.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [jobId]);
 
   const navigateToSite = async () => {
     const address = [job?.siteAddress, job?.siteArea].filter(Boolean).join(', ');
-    if (!address) {
+    const hasCoordinates = Number.isFinite(job?.siteLatitude) && Number.isFinite(job?.siteLongitude);
+    if (!hasCoordinates && !address) {
       setError('A site address is not available for this request.');
       return;
     }
     try {
-      await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
+      const url = hasCoordinates
+        ? `https://www.google.com/maps/dir/?api=1&destination=${job?.siteLatitude},${job?.siteLongitude}`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+      await Linking.openURL(url);
     } catch {
       setError('Could not open maps on this device.');
     }
   };
 
   useEffect(() => {
-    loadJob();
-  }, [jobId]);
+    void loadJob();
+  }, [loadJob]);
+
+  useEffect(() => {
+    if (job?.status !== 'open' || job.jobType !== 'service') return undefined;
+    const timer = setInterval(() => { void loadJob(true); }, job.offerState === 'offered' ? 5000 : 10000);
+    return () => clearInterval(timer);
+  }, [job?.status, job?.jobType, job?.offerState, loadJob]);
+
+  useEffect(() => {
+    if (job?.status !== 'open' || job.jobType !== 'service' || !job.offerExpiresAt) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [job?.status, job?.jobType, job?.offerExpiresAt]);
 
   const accept = async () => {
+    if (!job || !canAcceptJob(job, Date.now())) {
+      await loadJob(true);
+      setError('This offer has expired. Checking for updated availability.');
+      return;
+    }
     setWorking(true);
     setError('');
     try {
       const response = await apiService.acceptJob(jobId);
       setJob({ ...job, ...(response.data || {}), status: response.data?.status || 'accepted' });
     } catch (acceptError: any) {
-      setError(acceptError.response?.data?.message || 'Could not accept this request.');
+      const message = acceptError.response?.data?.message || 'Could not accept this request.';
+      await loadJob(true);
+      setError(message);
     } finally {
       setWorking(false);
     }
@@ -139,6 +168,12 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   }
 
   const isOpen = job.status === 'open';
+  const serviceOfferSecondsLeft = job.jobType === 'service' && job.offerState === 'offered'
+    ? serviceOfferSecondsRemaining(job.offerExpiresAt, now)
+    : null;
+  const offerExpired = serviceOfferSecondsLeft === 0;
+  const waitingForOffer = isOpen && job.jobType === 'service'
+    && (job.offerState !== 'offered' || offerExpired);
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -185,7 +220,7 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.actions}>
-          <AppButton title="Navigate" onPress={navigateToSite} variant="outline" style={styles.actionButton} />
+          {!waitingForOffer ? <AppButton title="Navigate" onPress={navigateToSite} variant="outline" style={styles.actionButton} /> : null}
           {!isOpen ? <AppButton title="Messages" onPress={openMessages} variant="outline" style={styles.actionButton} /> : null}
         </View>
         {!isOpen ? (
@@ -203,8 +238,24 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
         {!isOpen && job.jobType === 'service' ? (
           <JobSchedulePanel jobId={jobId} enabled />
         ) : null}
-        {isOpen ? (
-          <AppButton title="Accept request" onPress={accept} loading={working} style={styles.primaryAction} />
+        {waitingForOffer ? (
+          <View style={styles.waitingCard}>
+            <Text style={styles.waitingTitle}>{offerExpired ? 'Offer expired' : 'Waiting for your turn'}</Text>
+            <Text style={styles.waitingCopy}>
+              {offerExpired
+                ? 'Checking availability for the next partner offer.'
+                : 'This request is currently offered to another nearby partner. If they do not accept in time, it will be offered to you.'}
+            </Text>
+          </View>
+        ) : isOpen ? (
+          <>
+            {serviceOfferSecondsLeft !== null ? (
+              <Text style={styles.waitingCopy}>
+                {offerExpired ? 'This offer has expired.' : `Offer expires in ${serviceOfferSecondsLeft} seconds.`}
+              </Text>
+            ) : null}
+            <AppButton title="Accept request" onPress={accept} loading={working} style={styles.primaryAction} />
+          </>
         ) : (
           <FieldWorkflowScreen
             embedded
@@ -302,6 +353,9 @@ const build_styles = () => StyleSheet.create({
   privacyCard: { backgroundColor: theme.colors.surfaceVariant, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.borderRadius.md, padding: theme.spacing.md, marginVertical: theme.spacing.sm },
   privacyText: { color: theme.colors.secondaryText, fontSize: 11, lineHeight: 16 },
   primaryAction: { marginTop: theme.spacing.sm },
+  waitingCard: { backgroundColor: theme.colors.infoLight, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.borderRadius.md, padding: theme.spacing.md, marginTop: theme.spacing.sm },
+  waitingTitle: { color: theme.colors.infoDark, fontSize: 14, fontWeight: '800' },
+  waitingCopy: { color: theme.colors.infoDark, fontSize: 12, lineHeight: 18, marginTop: 4 },
   disputeAction: { marginTop: theme.spacing.sm },
   disputeSuccess: { color: theme.colors.success, fontSize: 12, fontWeight: '700', marginTop: theme.spacing.sm },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.48)' },

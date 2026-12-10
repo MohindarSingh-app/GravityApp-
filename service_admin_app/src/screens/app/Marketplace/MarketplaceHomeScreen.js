@@ -149,7 +149,7 @@ export function MarketplaceHomeScreen() {
               <Text style={[type.small, { color: colors.textTertiary }]}>
                 {[product.brand, product.category].filter(Boolean).join(' · ')}
               </Text>
-              <Text style={[type.heading, { color: colors.text }]} numberOfLines={2}>{product.name}</Text>
+              <Text style={[type.heading, { color: colors.text }]}>{product.name}</Text>
               <Text style={[type.heading, { color: colors.accentText }]}>{money(product.price, product.currency)}</Text>
               <Text style={[type.small, { color: colors.textSecondary }]}>{stockLabel(product)}</Text>
             </View>

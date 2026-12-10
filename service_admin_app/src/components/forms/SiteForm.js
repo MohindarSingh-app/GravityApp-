@@ -11,8 +11,7 @@ import { Banner } from '../Banner';
 import { Button } from '../Button';
 import { Select } from '../ui/Select';
 import { TextField } from '../TextField';
-
-const { DEMO_MODE_ENABLED } = require('../../../../shared/api-config');
+import { DEMO_MODE_ENABLED } from '../../config/demoMode';
 
 const EMPTY = {
   siteName: '',
@@ -199,7 +198,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   coordinateRow: {
-    flexDirection: 'row',
-    gap: 12,
+    width: '100%',
+    gap: 16,
   },
 });

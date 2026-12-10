@@ -130,7 +130,11 @@ const amcStatusSchema = requestSchema(z.object({
   scheduledTime: dayTime.optional(),
 }).strict(), uuidParam('id'));
 
-const cancelSchema = requestSchema(z.object({ note }).strict(), uuidParam('id'));
+const cancelSchema = requestSchema(z.object({
+  note,
+  confirmCancellationFee: z.boolean().optional(),
+  expectedCancellationFee: z.number().finite().nonnegative().optional(),
+}).strict(), uuidParam('id'));
 
 const createRescheduleSchema = requestSchema(z.object({
   ...identity,

@@ -17,6 +17,8 @@ jest.mock('@react-navigation/native', () => ({
   useRoute: () => ({ params: mockRouteParams }),
 }));
 
+jest.mock('../config/demoMode', () => ({ DEMO_MODE_ENABLED: false }));
+
 jest.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ sendOtp: mockSendOtp, verifyOtp: mockVerifyOtp }),
 }));
@@ -45,8 +47,8 @@ jest.mock('../components/Screen', () => ({
   Screen: ({ children }) => <>{children}</>,
 }));
 
-describe('OTPVerificationScreen development OTP', () => {
-  it('displays the local OTP and fills it when tapped', () => {
+describe('OTPVerificationScreen server-provided OTP', () => {
+  it('displays and fills a server-provided test OTP in a release build', () => {
     let tree;
     act(() => {
       tree = create(<OTPVerificationScreen />);

@@ -17,7 +17,12 @@ import { siteLabel } from '../../../flows/customerFlow';
 import { REPAIR_STEPS } from './repairFlow';
 import { useFormNavigationField } from '../../../components/forms/FormNavigation';
 
-const TIMES = ['9:00 AM', '11:00 AM', '1:00 PM', '3:00 PM', '5:00 PM', 'Emergency'];
+const TIMES = ['9:00 AM', '11:00 AM', '1:00 PM', '3:00 PM', '5:00 PM'];
+const URGENCY_OPTIONS = [
+  { value: 'normal', label: 'Medium', detail: 'Standard repair queue' },
+  { value: 'urgent', label: 'Urgent', detail: 'As soon as possible' },
+  { value: 'emergency', label: 'Emergency', detail: 'Immediate help needed' },
+];
 
 export function RepairBookingSiteScreen() {
   const navigation = useNavigation();
@@ -29,6 +34,10 @@ export function RepairBookingSiteScreen() {
   const activeSites = sites.filter((site) => !site.status || site.status === 'active');
   const siteFieldRef = useRef(null);
   const firstSiteRef = useRef(null);
+  const immediatePriority = draft.priority === 'urgent'
+    || draft.repairUrgency === 'urgent'
+    || draft.repairUrgency === 'emergency';
+  const selectedUrgency = draft.repairUrgency || (immediatePriority ? 'urgent' : 'normal');
   const focusSiteField = useCallback(() => {
     const target = firstSiteRef.current && findNodeHandle(firstSiteRef.current);
     if (target != null) AccessibilityInfo.setAccessibilityFocus(target);
@@ -72,6 +81,24 @@ export function RepairBookingSiteScreen() {
     }
     setSiteError('');
     navigation.navigate('RepairBookingConfirm');
+  }
+
+  function selectUrgency(value) {
+    if (value === 'normal') {
+      patch({
+        repairUrgency: 'normal',
+        priority: 'normal',
+        preferredDate: '',
+        preferredTime: '',
+      });
+      return;
+    }
+    patch({
+      repairUrgency: value,
+      priority: 'urgent',
+      preferredDate: '',
+      preferredTime: value === 'emergency' ? 'Emergency' : 'Urgent',
+    });
   }
 
   return (
@@ -167,40 +194,87 @@ export function RepairBookingSiteScreen() {
         </Text>
       </Card>
       <View style={[styles.divider, { backgroundColor: colors.border }]} />
-      <Text style={type.heading}>Date & Time</Text>
-      <DatePickerField
-        label="Preferred Date"
-        value={draft.preferredDate || ''}
-        onChange={(preferredDate) => patch({ preferredDate })}
-        hint="Optional"
-      />
-      <Text style={type.label}>Preferred Time</Text>
-      <View style={styles.timeGrid}>
-        {TIMES.map((time) => {
-          const selected = draft.preferredTime === time;
+      <Text style={type.heading}>Urgency</Text>
+      <View style={styles.urgencyGrid}>
+        {URGENCY_OPTIONS.map((option) => {
+          const selected = selectedUrgency === option.value;
           return (
             <Pressable
-              key={time}
+              key={option.value}
               accessibilityRole="radio"
               accessibilityState={{ selected }}
-              onPress={() => patch({
-                preferredTime: time,
-                priority: time === 'Emergency' ? 'urgent' : 'normal',
-              })}
+              accessibilityLabel={`${option.label}. ${option.detail}`}
+              onPress={() => selectUrgency(option.value)}
               style={[
-                styles.time,
+                styles.urgency,
                 {
-                  borderColor: selected ? colors.primary : colors.border,
-                  backgroundColor: selected ? colors.primaryLight : colors.surface,
+                  borderColor: selected
+                    ? (option.value === 'emergency' ? colors.danger : colors.primary)
+                    : colors.border,
+                  backgroundColor: selected
+                    ? (option.value === 'emergency' ? colors.dangerSurface : colors.primaryLight)
+                    : colors.surface,
                   borderRadius: radius.md,
                 },
               ]}
             >
-              <Text style={[type.small, { color: selected ? colors.primary : colors.text }]}>{time}</Text>
+              <Text style={[type.heading, { color: selected
+                ? (option.value === 'emergency' ? colors.danger : colors.primary)
+                : colors.text }]}>
+                {option.label}
+              </Text>
+              <Text style={type.small}>{option.detail}</Text>
             </Pressable>
           );
         })}
       </View>
+      {selectedUrgency === 'normal' ? (
+        <>
+          <Text style={type.heading}>Date & Time</Text>
+          <DatePickerField
+            label="Preferred Date"
+            value={draft.preferredDate || ''}
+            onChange={(preferredDate) => patch({ preferredDate })}
+            hint="Optional"
+          />
+          <Text style={type.label}>Preferred Time</Text>
+          <View style={styles.timeGrid}>
+            {TIMES.map((time) => {
+              const selected = draft.preferredTime === time;
+              return (
+                <Pressable
+                  key={time}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  onPress={() => patch({ preferredTime: time })}
+                  style={[
+                    styles.time,
+                    {
+                      borderColor: selected ? colors.primary : colors.border,
+                      backgroundColor: selected ? colors.primaryLight : colors.surface,
+                      borderRadius: radius.md,
+                    },
+                  ]}
+                >
+                  <Text style={[type.small, { color: selected ? colors.primary : colors.text }]}>{time}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      ) : (
+        <Card style={[styles.company, {
+          backgroundColor: selectedUrgency === 'emergency' ? colors.dangerSurface : colors.primaryLight,
+          borderColor: selectedUrgency === 'emergency' ? colors.danger : colors.primary,
+        }]}>
+          <Text style={[type.heading, { color: selectedUrgency === 'emergency' ? colors.danger : colors.primary }]}>
+            {selectedUrgency === 'emergency' ? 'Emergency request selected' : 'Urgent request selected'}
+          </Text>
+          <Text style={type.small}>
+            Date and time are not required. A specialist will be contacted as soon as possible.
+          </Text>
+        </Card>
+      )}
       {draft.siteId ? (
         <Text style={type.muted}>Selected: {siteLabel(sites, draft.siteId)}</Text>
       ) : null}
@@ -229,6 +303,19 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     marginVertical: 4,
+  },
+  urgencyGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  urgency: {
+    width: '48%',
+    minHeight: 78,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
   },
   timeGrid: {
     flexDirection: 'row',

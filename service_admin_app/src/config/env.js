@@ -1,7 +1,6 @@
 import { Platform } from 'react-native';
 import Config from 'react-native-config';
-
-const { resolveApiUrl } = require('../../../shared/api-config');
+import { API_URL } from './apiConfig';
 
 function androidEmulator() {
   if (Platform.OS !== 'android') return false;
@@ -11,7 +10,7 @@ function androidEmulator() {
 }
 
 function devApiBaseUrl() {
-  const configured = resolveApiUrl(Config.EXPO_PUBLIC_API_URL);
+  const configured = Config.EXPO_PUBLIC_API_URL || API_URL;
   if (Platform.OS === 'web') {
     return (configured || 'http://192.168.1.2:3000').replace(/\/$/, '');
   }
@@ -60,14 +59,15 @@ function devApiBaseUrl() {
 }
 
 const DEV_API_BASE_URL = __DEV__ ? devApiBaseUrl() : '';
-const PROD_API_BASE_URL = resolveApiUrl(Config.EXPO_PUBLIC_API_URL) || '';
+const PROD_API_BASE_URL = API_URL;
+const demoBuild = Config.DEMO_BUILD === 'true';
 
 function resolveApiBaseUrl() {
   const url = __DEV__ ? DEV_API_BASE_URL : PROD_API_BASE_URL;
   if (!url) {
-    throw new Error('EXPO_PUBLIC_API_URL must be set when building for production.');
+    throw new Error('API_URL must be set in service_admin_app/src/config/apiConfig.js.');
   }
-  if (!__DEV__ && !url.startsWith('https://')) {
+  if (!__DEV__ && !demoBuild && !url.startsWith('https://')) {
     throw new Error('Production API URL must use HTTPS.');
   }
   return url.replace(/\/$/, '');
@@ -75,5 +75,6 @@ function resolveApiBaseUrl() {
 
 export const config = {
   apiBaseUrl: resolveApiBaseUrl(),
+  mapTilerApiKey: Config.MAPTILER_API_KEY || '',
   isDev: __DEV__,
 };

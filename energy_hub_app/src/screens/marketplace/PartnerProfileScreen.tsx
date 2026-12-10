@@ -1,19 +1,37 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../providers/AuthProvider';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { AppButton } from '../../components/AppButton';
+import { goBackOrHome } from '../../components/AppHeader';
 import { AppTextInput } from '../../components/AppTextInput';
-import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
+import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { apiService } from '../../services/api';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { UserRole } from '../../types';
 import { registerThemeStyles, theme } from '../../components/theme';
-import { AppearanceSwitch } from '../../components/AppearanceSwitch';
 import { categorySkills, readSpecializationState, SpecializationCategoryMap } from './specializationProfile';
+import { normalizeDateOfBirth, normalizeDateOfBirthInput } from '../../utils/dateOfBirth';
+import {
+  calculateProfileCompletion,
+  ProfileCompletionData,
+  ProfileCompletionItem,
+} from '../../utils/profileCompletion';
 
 /* Profile colors follow the active light or dark theme. */
 const build_UI = () => ({
@@ -57,7 +75,7 @@ const SPECIALIZATION_LABELS: Record<string, string> = {
   panelFabrication: 'Panel Fabrication',
 };
 
-interface ProfileData {
+interface ProfileData extends ProfileCompletionData {
   fullName?: string;
   businessName?: string;
   role?: string;
@@ -68,6 +86,8 @@ interface ProfileData {
   jobsCompleted?: number;
   status?: string;
   specializationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
+  registrationId?: string | number | null;
+  registrationStatus?: string | null;
   specializationDetails?: Record<string, { enabled?: boolean; skills?: string[] }>;
   serviceAreaDetails?: Array<{ name: string; pincode: string }>;
   roleAccounts?: Array<{ role: string; status: string; userId: number; registrationId?: number | null }>;
@@ -105,6 +125,11 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
   const [profileError, setProfileError] = useState('');
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [editingPersonal, setEditingPersonal] = useState(false);
+  const [completionModalVisible, setCompletionModalVisible] = useState(false);
+  const [celebrationVisible, setCelebrationVisible] = useState(false);
+  const scrollRef = React.useRef<React.ElementRef<typeof ScrollView>>(null);
+  const sectionOffsets = React.useRef<Record<string, number>>({});
+  const previousCompletion = React.useRef<number | null>(null);
   const [personalDraft, setPersonalDraft] = useState({
     fullName: '',
     dateOfBirth: '',
@@ -113,6 +138,7 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     qualificationDetails: '',
   });
   const [userServiceAreaDetails, setUserServiceAreaDetails] = useState<Array<{ name: string; pincode: string }>>([]);
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -146,6 +172,24 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     return () => { active = false; };
   }, [user]));
 
+  const specializationStateForCompletion = readSpecializationState(profile?.specializations, profile?.specializationDetails);
+  const hasSpecialization = Object.values(specializationStateForCompletion.categories)
+    .some((value) => value?.enabled || categorySkills(value).length > 0);
+  const completion = calculateProfileCompletion(
+    profile,
+    Boolean(avatarUri || profile?.profilePhoto),
+    hasSpecialization,
+  );
+
+  React.useEffect(() => {
+    if (loading || !profile) return;
+    const previous = previousCompletion.current;
+    if (previous !== null && previous < 100 && completion.percentage === 100) {
+      setCelebrationVisible(true);
+    }
+    previousCompletion.current = completion.percentage;
+  }, [completion.percentage, loading, profile]);
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: UI.bg }]}>
@@ -162,7 +206,7 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
   const jobs = Number(profile?.jobsCompleted || 0);
   const isApproved = (profile?.status || user?.status) === 'approved';
 
-  const specializationState = readSpecializationState(profile?.specializations, profile?.specializationDetails);
+  const specializationState = specializationStateForCompletion;
   const expertiseStatus = profile?.specializationStatus || specializationState.status || 'unsubmitted';
   const selectedExpertise = (categories: SpecializationCategoryMap) => Object.fromEntries(
     Object.entries(categories).filter(([, value]) => value?.enabled !== false && (value?.enabled || categorySkills(value).length > 0)),
@@ -185,6 +229,9 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
   const approvedIds = new Set(approvedItems.map((item) => item.id));
   const pendingItems = expertiseItems(pendingExpertise).filter((item) => !approvedIds.has(item.id));
   const savedItems = expertiseItems(savedExpertise).filter((item) => !approvedIds.has(item.id));
+  const approvedPreview = approvedItems.slice(0, 3);
+  const pendingPreview = pendingItems.slice(0, 3);
+  const savedPreview = savedItems.slice(0, 3);
   const activeSpecializationCount = Object.values(approvedExpertise).filter((value) => value.enabled || categorySkills(value).length).length
     || Object.values(savedExpertise).filter((value) => value.enabled || categorySkills(value).length).length;
   const documents: Array<{ type?: string; fileName?: string; status?: string }> = profile?.documents || [];
@@ -221,6 +268,19 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     setProfileError('');
   };
   const savePersonal = async () => {
+    if (personalDraft.fullName.trim().length < 2) {
+      setProfileError('Enter a valid full name.');
+      return;
+    }
+    if (personalDraft.address.trim().length < 5) {
+      setProfileError('Enter a complete address.');
+      return;
+    }
+    const dateOfBirth = normalizeDateOfBirth(personalDraft.dateOfBirth);
+    if (!dateOfBirth) {
+      setProfileError('Enter a valid date of birth in YYYY-MM-DD or DD/MM/YYYY format.');
+      return;
+    }
     const emergencyContact = normalizeIndianMobileInput(personalDraft.emergencyContact);
     if (!isValidIndianMobile(emergencyContact)) {
       setProfileError('Enter a valid 10-digit Indian emergency contact mobile number.');
@@ -229,7 +289,7 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
     setSaving(true);
     setProfileError('');
     try {
-      await apiService.updatePartnerProfile({ ...personalDraft, emergencyContact });
+      await apiService.updatePartnerProfile({ ...personalDraft, dateOfBirth, emergencyContact });
       const refreshed = await apiService.getProfile();
       setProfile(refreshed.data || {});
       setEditingPersonal(false);
@@ -237,6 +297,75 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
       setProfileError(saveError.response?.data?.message || 'Could not save personal details.');
     } finally {
       setSaving(false);
+    }
+  };
+  const chooseProfilePhoto = async () => {
+    try {
+      const result = await launchImageLibraryAsync({ quality: 0.8 });
+      if (!result.canceled && result.assets[0]) await setAvatarUri(result.assets[0].uri);
+    } catch (pickerError) {
+      setProfileError(pickerError instanceof Error ? pickerError.message : 'Could not select a profile photo.');
+    }
+  };
+  const scrollToProfileSection = (section: string) => {
+    const offset = sectionOffsets.current[section];
+    if (offset !== undefined) {
+      requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: Math.max(0, offset - 12), animated: true }));
+    }
+  };
+  const openRegistrationSection = (section: 'personal' | 'professional' | 'documents' | 'serviceArea') => {
+    if (!profile?.registrationId || !['draft', 'needs_information'].includes(profile.registrationStatus || '')) {
+      return false;
+    }
+    navigation.navigate('PersonalInfo', {
+      registrationId: String(profile.registrationId),
+      mobile: profile.mobile || user?.mobile || '',
+      email: profile.email || user?.email || '',
+      partnerRole: currentRole,
+      initialSection: section,
+      resumeFromProfile: true,
+    });
+    return true;
+  };
+  const openCompletionItem = (item: ProfileCompletionItem) => {
+    setCompletionModalVisible(false);
+    switch (item.id) {
+      case 'photo':
+        void chooseProfilePhoto();
+        break;
+      case 'personal':
+        if (!openRegistrationSection('personal')) {
+          beginPersonalEdit();
+          scrollToProfileSection('personal');
+        }
+        break;
+      case 'professional':
+        if (!openRegistrationSection('professional')) {
+          setOpenCard('business');
+          scrollToProfileSection('business');
+        }
+        break;
+      case 'specialization':
+        navigation.navigate(currentRole === 'supplier' ? 'SupplierCatalog' : 'Specializations');
+        break;
+      case 'serviceArea':
+        if (!openRegistrationSection('serviceArea')) {
+          setOpenCard('areas');
+          scrollToProfileSection('areas');
+        }
+        break;
+      case 'bank':
+        if (!openRegistrationSection('documents')) {
+          setOpenCard('bank');
+          scrollToProfileSection('bank');
+        }
+        break;
+      case 'documents':
+        if (!openRegistrationSection('documents')) {
+          setOpenCard('docs');
+          scrollToProfileSection('docs');
+        }
+        break;
     }
   };
   const getInitial = (n: string) => n.slice(0, 2).toUpperCase();
@@ -252,24 +381,24 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
 
   return (
     <View style={[styles.container, { backgroundColor: UI.bg }]}>
-      {/* ══ Sticky .tb header — red back chevron, bold title, gear ══ */}
+      {/* Sticky profile header with completion progress. */}
       <SafeAreaView edges={['top']} style={[styles.headerWrap, { backgroundColor: UI.surface }]}>
         <View style={[styles.tb, { borderBottomColor: UI.bd }]}>
-          <TouchableOpacity accessibilityLabel="Go back" onPress={() => navigation.goBack()} style={styles.tbSide}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => goBackOrHome(navigation)} style={styles.tbSide}>
             <Text style={[styles.tbBack, { color: UI.red }]}>{'‹'}</Text>
           </TouchableOpacity>
           <Text style={[styles.tbTitle, { color: UI.text }]}>My Profile</Text>
-          <TouchableOpacity
-            accessibilityLabel="Edit profile"
-            onPress={beginPersonalEdit}
-            style={styles.tbSide}
-          >
-            <Ionicons name="settings-outline" size={19} color={UI.text2} />
-          </TouchableOpacity>
+          <ProfileCompletionGauge
+            percentage={completion.percentage}
+            accessibilityLabel={`Profile ${completion.percentage}% complete. Tap to see the remaining items.`}
+            onPress={() => setCompletionModalVisible(true)}
+            size={42}
+            showCaption={false}
+          />
         </View>
       </SafeAreaView>
 
-      <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={styles.page}>
+      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={styles.page}>
 
         {/* ══ COMPACT hero — tight paddings so the card height stays small ══ */}
         <View style={[styles.hero, { borderBottomColor: UI.bd, backgroundColor: UI.surface }]}>
@@ -280,16 +409,10 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
               <View style={styles.avatarPlaceholder}><Text style={styles.avatarInitial}>{getInitial(name)}</Text></View>
             )}
             <TouchableOpacity
+              onLayout={(event) => { sectionOffsets.current.specialization = event.nativeEvent.layout.y; }}
               accessibilityRole="button"
               accessibilityLabel="Choose profile photo"
-              onPress={async () => {
-                try {
-                  const result = await launchImageLibraryAsync({ quality: 0.8 });
-                  if (!result.canceled && result.assets[0]) await setAvatarUri(result.assets[0].uri);
-                } catch (pickerError) {
-                  setProfileError(pickerError instanceof Error ? pickerError.message : 'Could not select a profile photo.');
-                }
-              }}
+              onPress={chooseProfilePhoto}
               style={styles.avatarCamera}
             >
               <Ionicons name="camera" size={10} color="#fff" />
@@ -308,12 +431,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
           <View style={styles.roleAccountRow}>
             {availableRoleAccounts.map((account: { role: string; status: string; registrationId?: number | null }) => {
               const active = account.role === currentRole;
+              const approved = account.status === 'approved';
               return (
                 <TouchableOpacity
                   key={account.role}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  disabled={active || saving}
+                  disabled={active || saving || !approved}
                   onPress={async () => {
                     setSaving(true);
                     try {
@@ -324,9 +448,11 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                       setProfileError(switchError.response?.data?.message || 'Could not switch role.');
                     } finally { setSaving(false); }
                   }}
-                  style={[styles.roleAccountButton, active && styles.roleAccountButtonActive]}
+                  style={[styles.roleAccountButton, active && styles.roleAccountButtonActive, !approved && styles.roleAccountButtonDisabled]}
                 >
-                  <Text style={[styles.roleAccountText, active && styles.roleAccountTextActive]}>{theme_roleLabel(account.role)}</Text>
+                  <Text style={[styles.roleAccountText, active && styles.roleAccountTextActive, !approved && styles.roleAccountTextDisabled]}>
+                    {theme_roleLabel(account.role)}{!approved ? ` · ${account.status}` : ''}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -351,7 +477,10 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
           </View>
         </View>
 
-        <View style={[styles.card, { borderColor: UI.bd }]}>
+        <View
+          onLayout={(event) => { sectionOffsets.current.areas = event.nativeEvent.layout.y; }}
+          style={[styles.card, { borderColor: UI.bd }]}
+        >
           <TouchableOpacity activeOpacity={0.85} accessibilityLabel="Service areas" onPress={() => toggleCard('areas')} style={styles.cardHead}>
             <View style={[styles.cardIcon, { backgroundColor: UI.greenLight }]}><Ionicons name="map-outline" size={16} color={UI.greenText} /></View>
             <View style={styles.flexOne}>
@@ -393,11 +522,14 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                 <Text style={[styles.expertiseHeadingText, { color: UI.greenText }]}>Approved · active for matching</Text>
               </View>
               <View style={styles.chipWrap}>
-                {approvedItems.map((item) => (
+                {approvedPreview.map((item) => (
                   <View key={item.id} style={styles.approvedTag}>
                     <Text style={styles.approvedTagText}>{item.label}</Text>
                   </View>
                 ))}
+                {approvedItems.length > approvedPreview.length ? (
+                  <View style={styles.approvedTag}><Text style={styles.approvedTagText}>+{approvedItems.length - approvedPreview.length} more</Text></View>
+                ) : null}
               </View>
             </View>
           ) : null}
@@ -408,21 +540,27 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
                 <Text style={[styles.expertiseHeadingText, { color: UI.amberText2 }]}>Waiting for approval</Text>
               </View>
               <View style={styles.chipWrap}>
-                {pendingItems.map((item) => (
+                {pendingPreview.map((item) => (
                   <View key={item.id} style={styles.pendingTag}>
                     <Text style={styles.pendingTagText}>{item.label}</Text>
                   </View>
                 ))}
+                {pendingItems.length > pendingPreview.length ? (
+                  <View style={styles.pendingTag}><Text style={styles.pendingTagText}>+{pendingItems.length - pendingPreview.length} more</Text></View>
+                ) : null}
               </View>
             </View>
           ) : null}
           {savedItems.length ? (
             <View style={styles.chipWrap}>
-              {savedItems.map((item) => (
+              {savedPreview.map((item) => (
                 <View key={item.id} style={styles.approvedTag}>
                   <Text style={styles.approvedTagText}>{item.label}</Text>
                 </View>
               ))}
+              {savedItems.length > savedPreview.length ? (
+                <View style={styles.approvedTag}><Text style={styles.approvedTagText}>+{savedItems.length - savedPreview.length} more</Text></View>
+              ) : null}
             </View>
           ) : null}
           {!approvedItems.length && !pendingItems.length && !savedItems.length ? (
@@ -447,7 +585,10 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
         </TouchableOpacity>
 
         {/* ══ PERSONAL & CONTACT — collapsed card, tap to open ══ */}
-        <View style={[styles.card, { borderColor: UI.bd }]}>
+        <View
+          onLayout={(event) => { sectionOffsets.current.personal = event.nativeEvent.layout.y; }}
+          style={[styles.card, { borderColor: UI.bd }]}
+        >
           <TouchableOpacity activeOpacity={0.85} accessibilityLabel="Personal details" onPress={() => toggleCard('personal')} style={styles.cardHead}>
             <View style={[styles.cardIcon, { backgroundColor: UI.blueLight }]}><Ionicons name="person-outline" size={16} color={UI.blueText} /></View>
             <View style={styles.flexOne}>
@@ -461,9 +602,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
               {editingPersonal ? (
                 <>
                   <AppTextInput label="Full name" value={personalDraft.fullName} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, fullName: value }))} />
-                  <AppTextInput label="Date of birth (YYYY-MM-DD)" value={personalDraft.dateOfBirth} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, dateOfBirth: value }))} />
+                  <AppTextInput label="Date of birth (YYYY-MM-DD)" value={personalDraft.dateOfBirth} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, dateOfBirth: normalizeDateOfBirthInput(value) }))} maxLength={10} />
                   <AppTextInput label="Address" value={personalDraft.address} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, address: value }))} multiline />
-                  <AppTextInput label="Emergency contact" value={personalDraft.emergencyContact} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, emergencyContact: normalizeIndianMobileInput(value) }))} keyboardType="phone-pad" maxLength={16} />
+                  <PhoneNumberInput
+                    label="Emergency contact"
+                    value={personalDraft.emergencyContact}
+                    onChangeText={(value) => setPersonalDraft((current) => ({ ...current, emergencyContact: normalizeIndianMobileInput(value) }))}
+                  />
                   <AppTextInput label="Qualification details" value={personalDraft.qualificationDetails} onChangeText={(value) => setPersonalDraft((current) => ({ ...current, qualificationDetails: value }))} />
                   <AppButton title="Save personal details" onPress={savePersonal} loading={saving} />
                 </>
@@ -481,7 +626,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
         </View>
 
         {/* ══ BUSINESS & SERVICE — collapsed card ══ */}
-        <TouchableOpacity activeOpacity={0.85} accessibilityLabel="Business details" onPress={() => toggleCard('business')} style={[styles.card, { borderColor: UI.bd }]}>
+        <TouchableOpacity
+          onLayout={(event) => { sectionOffsets.current.business = event.nativeEvent.layout.y; }}
+          activeOpacity={0.85}
+          accessibilityLabel="Business details"
+          onPress={() => toggleCard('business')}
+          style={[styles.card, { borderColor: UI.bd }]}
+        >
           <View style={styles.cardHead}>
             <View style={[styles.cardIcon, { backgroundColor: UI.purpleLight }]}><Ionicons name="business-outline" size={16} color={UI.purple} /></View>
             <View style={styles.flexOne}>
@@ -502,7 +653,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
         </TouchableOpacity>
 
         {/* ══ BANKING & PAYOUT — collapsed card (example.html menu item) ══ */}
-        <TouchableOpacity activeOpacity={0.85} accessibilityLabel="Bank and payout details" onPress={() => toggleCard('bank')} style={[styles.card, { borderColor: UI.bd }]}>
+        <TouchableOpacity
+          onLayout={(event) => { sectionOffsets.current.bank = event.nativeEvent.layout.y; }}
+          activeOpacity={0.85}
+          accessibilityLabel="Bank and payout details"
+          onPress={() => toggleCard('bank')}
+          style={[styles.card, { borderColor: UI.bd }]}
+        >
           <View style={styles.cardHead}>
             <View style={[styles.cardIcon, { backgroundColor: UI.amberLight }]}><Ionicons name="server-outline" size={16} color={UI.amberText2} /></View>
             <View style={styles.flexOne}>
@@ -523,7 +680,13 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
         </TouchableOpacity>
 
         {/* ══ DOCUMENTS & CERTIFICATIONS — collapsed card ══ */}
-        <TouchableOpacity activeOpacity={0.85} accessibilityLabel="Documents" onPress={() => toggleCard('docs')} style={[styles.card, { borderColor: UI.bd }]}>
+        <TouchableOpacity
+          onLayout={(event) => { sectionOffsets.current.docs = event.nativeEvent.layout.y; }}
+          activeOpacity={0.85}
+          accessibilityLabel="Documents"
+          onPress={() => toggleCard('docs')}
+          style={[styles.card, { borderColor: UI.bd }]}
+        >
           <View style={styles.cardHead}>
             <View style={[styles.cardIcon, { backgroundColor: UI.greenLight }]}><Ionicons name="document-text-outline" size={16} color={UI.greenText} /></View>
             <View style={styles.flexOne}>
@@ -554,10 +717,15 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
           ) : null}
         </TouchableOpacity>
 
-        <AppearanceSwitch />
-
         {/* ══ Menu — Help + Edit + Logout ══ */}
         <View style={[styles.menuBlock, { marginTop: 18 }]}>
+          <MenuRow
+            emoji="🔗"
+            bg={UI.purpleLight}
+            label="Referral program"
+            sub="Share your link · 20% on up to 3 accepted services"
+            onPress={() => navigation.navigate('Referrals')}
+          />
           <MenuRow
             emoji="🎧"
             bg={UI.blueLight}
@@ -584,6 +752,176 @@ export const PartnerProfileScreen: React.FC<{ navigation: any }> = ({ navigation
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
+      <ProfileCompletionModal
+        visible={completionModalVisible}
+        percentage={completion.percentage}
+        pendingItems={completion.items.filter((item) => !item.complete)}
+        onClose={() => setCompletionModalVisible(false)}
+        onSelectItem={openCompletionItem}
+      />
+      {celebrationVisible ? (
+        <CelebrationRain
+          width={screenWidth}
+          height={screenHeight}
+          onComplete={() => setCelebrationVisible(false)}
+        />
+      ) : null}
+    </View>
+  );
+};
+
+const PROFILE_GAUGE_DOTS = 28;
+
+const ProfileCompletionGauge: React.FC<{
+  percentage: number;
+  accessibilityLabel: string;
+  onPress: () => void;
+  size?: number;
+  showCaption?: boolean;
+}> = ({ percentage, accessibilityLabel, onPress, size = 58, showCaption = true }) => {
+  const activeDots = Math.round((percentage / 100) * PROFILE_GAUGE_DOTS);
+  const isComplete = percentage === 100;
+  const dotSize = Math.max(3, size * 0.07);
+  const center = size / 2;
+  const radius = center - dotSize * 1.5;
+  const activeColor = isComplete ? UI.green : UI.amber;
+
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      activeOpacity={0.8}
+      style={[styles.gaugeWrap, { width: size, height: showCaption ? undefined : size }]}
+    >
+      <View style={[styles.gaugeCircle, { width: size, height: size }]}>
+        {Array.from({ length: PROFILE_GAUGE_DOTS }, (_, index) => {
+          const angle = (index / PROFILE_GAUGE_DOTS) * Math.PI * 2 - Math.PI / 2;
+          return (
+            <View
+              key={index}
+              style={[
+                styles.gaugeDot,
+                {
+                  width: dotSize,
+                  height: dotSize,
+                  borderRadius: dotSize / 2,
+                  left: center + Math.cos(angle) * radius - dotSize / 2,
+                  top: center + Math.sin(angle) * radius - dotSize / 2,
+                  backgroundColor: index < activeDots ? activeColor : UI.bd,
+                },
+              ]}
+            />
+          );
+        })}
+        <Text style={[styles.gaugeValue, { color: isComplete ? UI.greenText : UI.text, fontSize: size * (isComplete ? 0.33 : 0.24) }]}>
+          {isComplete ? '😄' : `${percentage}%`}
+        </Text>
+      </View>
+      {showCaption ? <Text style={[styles.gaugeCaption, { color: UI.text3 }]}>Profile</Text> : null}
+    </TouchableOpacity>
+  );
+};
+
+const ProfileCompletionModal: React.FC<{
+  visible: boolean;
+  percentage: number;
+  pendingItems: ProfileCompletionItem[];
+  onClose: () => void;
+  onSelectItem: (item: ProfileCompletionItem) => void;
+}> = ({ visible, percentage, pendingItems, onClose, onSelectItem }) => (
+  <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <View style={styles.completionBackdrop}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      <View style={styles.completionModal}>
+        <View style={styles.completionModalHeader}>
+          <View style={styles.completionModalHeading}>
+            <Text style={[styles.completionTitle, { color: UI.text }]}>Profile completeness</Text>
+            <Text style={[styles.completionSubtitle, { color: UI.text2 }]}>
+              {percentage}% complete · {pendingItems.length} {pendingItems.length === 1 ? 'item' : 'items'} left
+            </Text>
+          </View>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.completionClose}>
+            <Ionicons name="close" size={20} color={UI.text2} />
+          </TouchableOpacity>
+        </View>
+        {pendingItems.length ? (
+          <>
+            <Text style={[styles.completionHint, { color: UI.text3 }]}>Tap an item to open that section.</Text>
+            {pendingItems.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() => onSelectItem(item)}
+                activeOpacity={0.8}
+                style={[styles.completionItem, { borderTopColor: UI.bd }]}
+              >
+                <View style={[styles.completionItemIcon, { backgroundColor: UI.amberLight }]}>
+                  <Ionicons name="alert-circle-outline" size={18} color={UI.amberText2} />
+                </View>
+                <Text style={[styles.completionItemText, { color: UI.text }]}>{item.title}</Text>
+                <Ionicons name="chevron-forward" size={18} color={UI.text3} />
+              </TouchableOpacity>
+            ))}
+          </>
+        ) : (
+          <View style={styles.completionDone}>
+            <Text style={styles.completionSmile}>😄</Text>
+            <Text style={[styles.completionDoneTitle, { color: UI.greenText }]}>Your profile is complete!</Text>
+            <Text style={[styles.completionHint, { color: UI.text3 }]}>Great work — your profile is ready.</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  </Modal>
+);
+
+const RAIN_COLORS = ['#EA4335', '#4285F4', '#FBBC05', '#34A853', '#9B59B6', '#FF7A59'];
+
+const CelebrationRain: React.FC<{ width: number; height: number; onComplete: () => void }> = ({
+  width,
+  height,
+  onComplete,
+}) => {
+  const progressValues = React.useRef(RAIN_COLORS.map(() => new Animated.Value(0))).current;
+  const onCompleteRef = React.useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  React.useEffect(() => {
+    const animations = progressValues.map((progress, index) => Animated.timing(progress, {
+      toValue: 1,
+      duration: 1700 + (index % 5) * 120,
+      delay: (index % 6) * 90,
+      useNativeDriver: true,
+    }));
+    animations.forEach((animation) => animation.start());
+    const timeout = setTimeout(() => onCompleteRef.current(), 2600);
+
+    return () => {
+      clearTimeout(timeout);
+      animations.forEach((animation) => animation.stop());
+    };
+  }, [height, progressValues]);
+
+  return (
+    <View pointerEvents="none" style={styles.celebrationRain}>
+      {progressValues.map((progress, index) => (
+        <Animated.View
+          key={index}
+          style={[
+            styles.confettiPiece,
+            {
+              left: (index * 47 + 13) % Math.max(1, width - 10),
+              backgroundColor: RAIN_COLORS[index],
+              opacity: progress.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0, 1, 0.35] }),
+              transform: [
+                { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-24, height + 24] }) },
+                { rotate: progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${360 + index * 45}deg`] }) },
+              ],
+            },
+          ]}
+        />
+      ))}
     </View>
   );
 };
@@ -637,10 +975,10 @@ const build_styles = () => StyleSheet.create({
   flexOne: { flex: 1 },
 
   headerWrap: { backgroundColor: UI.surface },
-  tb: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 46, paddingHorizontal: 18, borderBottomWidth: 1 },
+  tb: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingHorizontal: 18, borderBottomWidth: 1 },
   tbSide: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center' },
   tbBack: { fontSize: 25, fontWeight: '700', marginTop: -3 },
-  tbTitle: { fontSize: 15, fontWeight: '700' },
+  tbTitle: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '700' },
 
   page: { paddingBottom: 32 },
 
@@ -651,10 +989,32 @@ const build_styles = () => StyleSheet.create({
   avatarInitial: { fontSize: 22, fontWeight: '800', color: UI.blueText },
   avatarImage: { width: 64, height: 64, borderRadius: 32 },
   avatarCamera: { position: 'absolute', bottom: -2, right: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: UI.red, borderWidth: 2, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  heroCenter: { flex: 1 },
+  heroCenter: { flex: 1, minWidth: 0 },
   heroName: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
   heroRole: { fontSize: 12.5, fontWeight: '500', marginTop: 2 },
   heroMeta: { fontSize: 11.5, fontWeight: '500', marginTop: 3 },
+  gaugeWrap: { width: 58, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  gaugeCircle: { width: 58, height: 58, alignItems: 'center', justifyContent: 'center' },
+  gaugeDot: { position: 'absolute', width: 4, height: 4, borderRadius: 2 },
+  gaugeValue: { fontSize: 14, fontWeight: '800' },
+  gaugeCaption: { fontSize: 9, fontWeight: '700', marginTop: -1 },
+
+  completionBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'center', alignItems: 'center', padding: 22 },
+  completionModal: { width: '100%', maxWidth: 420, borderRadius: 18, backgroundColor: UI.surface, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 10 },
+  completionModalHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
+  completionModalHeading: { flex: 1 },
+  completionTitle: { fontSize: 18, fontWeight: '800' },
+  completionSubtitle: { fontSize: 12, fontWeight: '600', marginTop: 4 },
+  completionClose: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: UI.bg },
+  completionHint: { fontSize: 12, lineHeight: 18, marginBottom: 8 },
+  completionItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, borderTopWidth: StyleSheet.hairlineWidth },
+  completionItemIcon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  completionItemText: { flex: 1, fontSize: 13, fontWeight: '700' },
+  completionDone: { alignItems: 'center', paddingVertical: 16 },
+  completionSmile: { fontSize: 42, marginBottom: 6 },
+  completionDoneTitle: { fontSize: 16, fontWeight: '800' },
+  celebrationRain: { ...StyleSheet.absoluteFill, zIndex: 20, overflow: 'hidden' },
+  confettiPiece: { position: 'absolute', top: 0, width: 8, height: 13, borderRadius: 2 },
 
   /* mini badge strip below the hero */
   stripRow: { flexDirection: 'row', gap: 8, marginTop: 12, paddingHorizontal: 18, flexWrap: 'wrap' },
@@ -699,8 +1059,10 @@ const build_styles = () => StyleSheet.create({
   roleAccountRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 18, marginTop: 12 },
   roleAccountButton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: UI.bd2, backgroundColor: UI.surface },
   roleAccountButtonActive: { backgroundColor: UI.blueLight, borderColor: UI.blue, borderWidth: 1.5 },
+  roleAccountButtonDisabled: { opacity: 0.55 },
   roleAccountText: { fontSize: 11.5, fontWeight: '700', color: UI.text2 },
   roleAccountTextActive: { color: UI.blueText },
+  roleAccountTextDisabled: { color: UI.text3 },
   profileError: { fontSize: 11.5, fontWeight: '600', color: UI.red, marginHorizontal: 18, marginTop: 10 },
 
   areaEditRow: { gap: 8, marginBottom: 12 },

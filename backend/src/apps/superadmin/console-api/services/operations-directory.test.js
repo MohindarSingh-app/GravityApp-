@@ -152,6 +152,49 @@ test('open job value uses stored customer quote or stored base and service charg
   assert.equal(quoted.amount, 1250);
   assert.equal(quoted.amountSource, 'customer quote');
 
+  const serviceDetails = mapJob({
+    ...baseRow,
+    total_bill: 1250,
+    service_quote_revision: 2,
+    service_quote_status: 'pending_customer',
+    service_quote_service_charge: 800,
+    service_quote_parts_total: 450,
+    service_quote_total_amount: 1250,
+    trip_distance_km: '3.2',
+    trip_tracking_status: 'tracking',
+    trip_tracking_quality: 'verified',
+    trip_fee_status: 'not_calculated',
+    trip_fee_amount: 0,
+    travel_fee_payment_status: 'paid',
+    travel_fee_payment_amount_paise: '22400',
+    travel_fee_payment_provider_status: 'demo_paid',
+  }, activity);
+  assert.deepEqual(serviceDetails.serviceQuote, {
+    revision: 2,
+    status: 'pending_customer',
+    serviceCharge: 800,
+    partsTotal: 450,
+    totalAmount: 1250,
+  });
+  assert.equal(serviceDetails.tripEstimate.travelledKm, 3.2);
+  assert.equal(serviceDetails.tripEstimate.cancellationEstimateAmount, 77);
+  assert.equal(serviceDetails.tripEstimate.visitEstimateAmount, null);
+  assert.equal(serviceDetails.travelFeePaymentStatus, 'paid');
+  assert.equal(serviceDetails.travelFeePaymentAmount, 224);
+  assert.equal(serviceDetails.travelFeePaymentDemo, true);
+
+  const readyForPayment = mapJob({
+    ...baseRow,
+    job_type: 'service',
+    stage: 'photos_done',
+    service_quote_status: 'approved',
+    service_quote_service_charge: 800,
+    service_quote_total_amount: 1250,
+    parts_total: 450,
+  }, activity);
+  assert.equal(readyForPayment.customerPaymentStatus, 'due');
+  assert.equal(readyForPayment.customerPaymentAmount, 1250);
+
   const unpriced = mapJob({ ...baseRow, base_pay: 0, service_charge: 0 }, activity);
   assert.equal(unpriced.amount, 0);
   assert.equal(unpriced.amountSource, null);

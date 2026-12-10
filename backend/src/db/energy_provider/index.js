@@ -11,7 +11,7 @@
 const path = require('path');
 const config = require('../../config/energy_provider/env');
 const { tables } = require('./schema');
-const { renderTable, renderIndex, renderType, quote } = require('./dialect');
+const { renderTable, renderIndex, renderType, renderDefault, quote } = require('./dialect');
 
 const BACKEND_ROOT = path.join(__dirname, '..', '..', '..');
 
@@ -248,6 +248,18 @@ class Database {
           `ALTER TABLE ${quote(this.driver, 'notifications')} ADD COLUMN ${quote(this.driver, 'idempotency_key')} ${renderType(this.driver, tables.notifications.columns.idempotency_key)}`
         );
       }
+      const additiveColumns = {
+        users: ['current_latitude', 'current_longitude', 'location_accuracy_m', 'location_updated_at'],
+        job_partner_responses: ['offer_expires_at'],
+        jobs: ['service_gst_amount'],
+        job_quotes: ['gst_rate', 'gst_amount'],
+      }[tableName] || [];
+      for (const columnName of additiveColumns) {
+        if (await this.hasColumn(tableName, columnName)) continue;
+        await this.run(
+          `ALTER TABLE ${quote(this.driver, tableName)} ADD COLUMN ${quote(this.driver, columnName)} ${renderType(this.driver, table.columns[columnName])}`
+        );
+      }
       for (const index of table.indexes || []) {
         try {
           await this.run(renderIndex(this.driver, tableName, index));
@@ -275,11 +287,25 @@ class Database {
       'schedule_status',
       'work_paused_at',
       'pause_reason',
+      'trip_start_latitude',
+      'trip_start_longitude',
+      'trip_last_latitude',
+      'trip_last_longitude',
+      'trip_distance_km',
+      'trip_tracking_status',
+      'trip_tracking_quality',
+      'trip_tracking_accuracy_m',
+      'trip_tracking_gap_detected',
+      'trip_tracking_started_at',
+      'trip_tracking_updated_at',
+      'trip_tracking_stopped_at',
+      'trip_fee_amount',
+      'trip_fee_status',
     ]) {
       if (await this.hasColumn('jobs', columnName)) continue;
       const spec = tables.jobs.columns[columnName];
       await this.run(
-        `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, columnName)} ${renderType(this.driver, spec)}`
+        `ALTER TABLE ${quote(this.driver, 'jobs')} ADD COLUMN ${quote(this.driver, columnName)} ${renderType(this.driver, spec)}${renderDefault(this.driver, spec)}`
       );
     }
     for (const columnName of ['accuracy_m', 'heading_degrees', 'speed_mps']) {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, AppState, RefreshControl, ScrollView, StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { registerThemeStyles, theme } from '../../components/theme';
@@ -10,6 +10,7 @@ import { PartnerHeaderIcon } from '../../navigation/PartnerNavigationBar';
 import { ProfileAvatarButton } from '../../components/AppHeader';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { captureJobLocation, watchPartnerAvailabilityLocation } from '../../services/jobLocation';
 
 interface RoleBasedDashboardProps {
   navigation: any;
@@ -17,7 +18,7 @@ interface RoleBasedDashboardProps {
 
 export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigation }) => {
   const { user, login, previewRole } = useAuth();
-  const { avatarUri, colors } = useUserPreferences();
+  const { avatarUri, appearance, colors, setAppearance } = useUserPreferences();
   const [dashboard, setDashboard] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,6 +118,79 @@ export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigati
   const isOnline = !!profile.isOnline;
   const currentJob = sortedActiveJobs[0];
 
+  useEffect(() => {
+    if (role !== 'service_partner' || !isOnline || profile.isBusy) return undefined;
+    let cancelled = false;
+    let starting = false;
+    let sendingLocation = false;
+    let watcher: { status: 'watching' | 'denied'; stop: () => void } | null = null;
+
+    const startWatching = async () => {
+      if (starting || watcher || (AppState.currentState && AppState.currentState !== 'active')) return;
+      starting = true;
+      try {
+        const result = await watchPartnerAvailabilityLocation(
+          async (location) => {
+            if (sendingLocation || AppState.currentState !== 'active') return;
+            sendingLocation = true;
+            try {
+              const response = await apiService.updatePartnerMatchingLocation(location);
+              if (response.data?.offersCreated > 0) {
+                const jobs = await apiService.listOpenJobs();
+                setRecommendedJobs(jobs.data || []);
+              }
+            } catch (locationError: any) {
+              if (locationError.response?.status === 409) {
+                try {
+                  const profileResponse = await apiService.getProfile();
+                  setDashboard((current: any) => ({
+                    ...current,
+                    profile: { ...current?.profile, ...profileResponse.data },
+                  }));
+                } catch (profileError: any) {
+                  setError(profileError.response?.data?.message || 'Could not refresh your availability.');
+                }
+              } else {
+                setError(locationError.response?.data?.message || 'Could not update your matching location.');
+              }
+            } finally {
+              sendingLocation = false;
+            }
+          },
+          (permissionDenied) => {
+            if (permissionDenied) setError('Foreground location permission is required for nearby job matching.');
+          },
+        );
+        if (cancelled || (AppState.currentState && AppState.currentState !== 'active')) {
+          result.stop();
+        } else if (result.status === 'denied') {
+          setError('Foreground location permission is required for nearby job matching.');
+        } else {
+          watcher = result;
+        }
+      } catch (locationError: any) {
+        if (!cancelled) setError(locationError.response?.data?.message || 'Could not start foreground location sharing.');
+      } finally {
+        starting = false;
+      }
+    };
+
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void startWatching();
+      } else {
+        watcher?.stop();
+        watcher = null;
+      }
+    });
+    void startWatching();
+    return () => {
+      cancelled = true;
+      watcher?.stop();
+      appStateSubscription.remove();
+    };
+  }, [isOnline, profile.isBusy, role]);
+
   const toggleAvailability = async () => {
     if (previewRole && previewRole !== user?.role) {
       setError('Availability cannot be changed while previewing another role.');
@@ -125,11 +199,24 @@ export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigati
     setWorking(true);
     setError('');
     try {
+      let location: Awaited<ReturnType<typeof captureJobLocation>> | null = null;
+      if (!isOnline && role === 'service_partner') {
+        location = await captureJobLocation();
+        if (location.status !== 'granted') {
+          setError(location.status === 'denied'
+            ? 'Allow foreground location to receive nearby service jobs.'
+            : 'Could not determine your location. Try again when GPS is available.');
+          return;
+        }
+      }
       const response = await apiService.setOnlineStatus(!isOnline);
       setDashboard((current: any) => ({
         ...current,
         profile: { ...current?.profile, ...response.data },
       }));
+      if (!isOnline && location?.status === 'granted') {
+        await apiService.updatePartnerMatchingLocation(location.location);
+      }
     } catch (statusError: any) {
       setError(statusError.response?.data?.message || 'Could not update availability.');
     } finally {
@@ -234,6 +321,33 @@ export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigati
                   </View>
                 ) : null}
               </TouchableOpacity>
+              <View style={styles.themeModeGroup} accessibilityLabel="Theme">
+                {([
+                  { mode: 'light', icon: 'sunny-outline', label: 'Light theme' },
+                  { mode: 'dark', icon: 'moon-outline', label: 'Dark theme' },
+                ] as const).map(({ mode, icon, label }) => {
+                  const selected = appearance === mode;
+                  return (
+                    <TouchableOpacity
+                      key={mode}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      accessibilityState={{ selected }}
+                      onPress={() => { void setAppearance(mode); }}
+                      style={[
+                        styles.themeModeButton,
+                        selected && styles.themeModeButtonSelected,
+                      ]}
+                    >
+                      <Ionicons
+                        name={icon}
+                        size={16}
+                        color={selected ? colors.primary : theme.colors.white}
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
               <ProfileAvatarButton
                 uri={avatarUri}
                 initial={partnerName.charAt(0).toUpperCase()}
@@ -431,6 +545,9 @@ const build_styles = () => StyleSheet.create({
   previewText: { color: theme.colors.warningDark, fontSize: 11, lineHeight: 16, marginTop: 3 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   notificationButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  themeModeGroup: { flexDirection: 'row', alignItems: 'center', padding: 2, borderRadius: 13, borderWidth: 1, borderColor: 'rgba(255,255,255,0.42)', backgroundColor: 'rgba(255,255,255,0.12)' },
+  themeModeButton: { width: 29, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  themeModeButtonSelected: { backgroundColor: '#FFFFFF' },
   notificationBadge: {
     position: 'absolute',
     right: 0,

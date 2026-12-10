@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,7 +18,7 @@ import { AppButton } from '../../components/AppButton';
 import { AppHeader, goBackOrHome } from '../../components/AppHeader';
 import { AppTextInput } from '../../components/AppTextInput';
 import { ErrorMessage } from '../../components/ErrorMessage';
-import { isValidIndianMobile, normalizeIndianMobileInput } from '../../components/PhoneNumberInput';
+import { isValidIndianMobile, normalizeIndianMobileInput, PhoneNumberInput } from '../../components/PhoneNumberInput';
 import { SelectionCard } from '../../components/SelectionCard';
 import { StepProgress } from '../../components/StepProgress';
 import { theme } from '../../components/theme';
@@ -28,6 +28,10 @@ import { apiService } from '../../services/api';
 import { readFileAsBase64 } from '../../services/fileStorage';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { PersonalDetails, ProfessionalDetails, UserRole } from '../../types';
+import { normalizeDateOfBirth, normalizeDateOfBirthInput } from '../../utils/dateOfBirth';
+import { DOCUMENTS_BY_ROLE } from '../../utils/profileCompletion';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createDocumentIdentity, isDuplicateDocumentIdentity } from '../../utils/documentIdentity';
 
 type SectionId = 'personal' | 'professional' | 'documents' | 'serviceArea' | 'review';
 type DocumentStatus = 'pending' | 'uploading' | 'uploaded' | 'rejected';
@@ -36,6 +40,7 @@ interface RegistrationDocument {
   required: boolean;
   status: DocumentStatus;
   fileName?: string;
+  identity?: string;
 }
 
 const PARTNER_TYPES: Array<{ value: UserRole; label: string }> = [
@@ -100,35 +105,6 @@ const CATEGORIES_BY_ROLE: Record<UserRole, { title: string; options: string[] }>
     options: ['Switchgear', 'Cables & Wires', 'VFD / Drives', 'PLC / Automation', 'Panel Components', 'Tools & Safety Gear', 'Lighting'],
   },
 };
-const DOCUMENTS_BY_ROLE: Record<UserRole, Array<{ id: string; label: string; required: boolean }>> = {
-  service_partner: [
-    { id: 'id_proof', label: 'ID Proof', required: true },
-    { id: 'address_proof', label: 'Address Proof', required: true },
-    { id: 'educational_certificate', label: 'Educational Certificate', required: true },
-    { id: 'certification', label: 'Professional Certifications', required: false },
-  ],
-  repairing_partner: [
-    { id: 'business_registration', label: 'Business Registration', required: true },
-    { id: 'gst', label: 'GST Certificate', required: true },
-    { id: 'workshop_address', label: 'Workshop Address Proof', required: true },
-    { id: 'owner_id', label: "Owner's ID Proof", required: true },
-    { id: 'oem_certificate', label: 'Brand / OEM Certifications', required: false },
-  ],
-  panel_maker: [
-    { id: 'gst', label: 'GST Certificate', required: true },
-    { id: 'shop_license', label: 'Shop License', required: true },
-    { id: 'fabrication_unit_address', label: 'Fabrication Unit Address Proof', required: true },
-    { id: 'owner_id', label: "Owner's ID Proof", required: true },
-    { id: 'oem_certificate', label: 'Brand / OEM Certifications', required: false },
-  ],
-  supplier: [
-    { id: 'gst', label: 'GST Certificate', required: true },
-    { id: 'shop_license', label: 'Shop License', required: true },
-    { id: 'address_proof', label: 'Business Address Proof', required: true },
-    { id: 'owner_id', label: "Owner's ID Proof", required: true },
-  ],
-};
-
 const SECTION_LABELS: Record<SectionId, string> = {
   personal: 'Personal',
   professional: 'Professional',
@@ -171,17 +147,27 @@ const INFO_BOXES: Record<SectionId, { icon: string; text: string }> = {
 };
 
 interface RegistrationFlowProps {
-  route: { params: { registrationId: string; mobile: string; email: string; partnerRole?: UserRole } };
+  route: {
+    params: {
+      registrationId: string;
+      mobile: string;
+      email: string;
+      partnerRole?: UserRole;
+      initialSection?: SectionId;
+      resumeFromProfile?: boolean;
+    };
+  };
   navigation: any;
 }
 
 export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route, navigation }) => {
-  const { registrationId, mobile, email, partnerRole } = route.params;
+  const { registrationId, mobile, email, partnerRole, initialSection, resumeFromProfile } = route.params;
   const { draft, saveDraft, clearDraft } = useRegistration();
   const { colors } = useUserPreferences();
-  const [activeSection, setActiveSection] = useState<SectionId | null>('personal');
+  const [activeSection, setActiveSection] = useState<SectionId | null>(initialSection || 'personal');
   const [completedSections, setCompletedSections] = useState<SectionId[]>([]);
   const [working, setWorking] = useState(false);
+  const [loadingRegistration, setLoadingRegistration] = useState(Boolean(resumeFromProfile));
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [personal, setPersonal] = useState<PersonalDetails>({
@@ -221,6 +207,59 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
     });
   }, [searchQuery]);
   const [consent, setConsent] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const scrollRef = useRef<any>(null);
+  const fieldPositions = useRef<Record<string, number>>({});
+  const fieldRefs = useRef<Record<string, any>>({});
+  const [documentIdentities, setDocumentIdentities] = useState<Record<string, string>>(() => (
+    (draft?.documents || []).reduce((acc: Record<string, string>, document: RegistrationDocument) => {
+      if (document.identity) acc[document.id] = document.identity;
+      return acc;
+    }, {})
+  ));
+
+  useEffect(() => {
+    if (!resumeFromProfile) return;
+    let active = true;
+    apiService.getRegistration(registrationId)
+      .then((response) => {
+        if (!active) return;
+        const application = response.data || {};
+        const savedPersonal = application.personalDetails || {};
+        const savedProfessional = application.professionalDetails || {};
+        const savedBank = application.bankDetails || {};
+        setPersonal((current) => ({
+          ...current,
+          fullName: savedPersonal.fullName || current.fullName,
+          dateOfBirth: savedPersonal.dateOfBirth || current.dateOfBirth,
+          address: savedPersonal.address || current.address,
+          emergencyContactName: savedPersonal.emergencyContactName || current.emergencyContactName || '',
+          emergencyContact: savedPersonal.emergencyContact || current.emergencyContact,
+          profilePhoto: savedPersonal.profilePhoto || current.profilePhoto,
+        }));
+        setPartnerType(application.partnerRole || partnerRole || null);
+        setExperience(savedProfessional.experience || '');
+        setQualification(savedProfessional.qualification || '');
+        setCategories(Array.isArray(savedProfessional.categories) ? savedProfessional.categories : application.categories || []);
+        setBankDetails({
+          accountNumber: savedBank.accountNumber || '',
+          ifscCode: savedBank.ifscCode || '',
+          accountHolderName: savedBank.accountHolderName || '',
+          bankName: savedBank.bankName || '',
+        });
+        setServiceAreas(typeof application.serviceAreas === 'string'
+          ? application.serviceAreas.split(',').map((area: string) => area.trim()).filter(Boolean)
+          : []);
+        setTravelRadiusKm(application.travelRadiusKm ?? 15);
+      })
+      .catch((loadError: any) => {
+        if (active) setError(loadError.response?.data?.message || 'Could not load your saved profile details.');
+      })
+      .finally(() => {
+        if (active) setLoadingRegistration(false);
+      });
+    return () => { active = false; };
+  }, [registrationId, resumeFromProfile, partnerRole]);
 
   const needsServiceArea = partnerType === 'service_partner' || partnerType === 'repairing_partner';
   const sections = useMemo<Array<{ id: SectionId; title: string; caption: string }>>(() => {
@@ -251,6 +290,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
         required: item.required,
         status: saved?.status || previous?.status || 'pending',
         fileName: saved?.fileName || previous?.fileName,
+        identity: saved?.identity || previous?.identity,
       };
     }));
   }, [partnerType]);
@@ -270,63 +310,112 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       });
   }, [registrationId, partnerType]);
 
+  const setFieldError = (field: string, message?: string) => {
+    setFieldErrors((current) => {
+      const next = { ...current };
+      if (message) next[field] = message;
+      else delete next[field];
+      return next;
+    });
+  };
+
+  const validatePersonalFields = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    if (!personal.fullName.trim()) errors.fullName = 'Full name is required.';
+    else if (personal.fullName.trim().length < 2) errors.fullName = 'Enter a valid full name.';
+    const dateOfBirth = normalizeDateOfBirth(personal.dateOfBirth);
+    if (!personal.dateOfBirth.trim()) errors.dateOfBirth = 'Date of birth is required.';
+    else if (!dateOfBirth) errors.dateOfBirth = 'Enter a valid date of birth in DD/MM/YYYY format.';
+    if (!personal.address.trim()) errors.address = 'Current address is required.';
+    else if (personal.address.trim().length < 5) errors.address = 'Enter a complete current address.';
+    if (!personal.emergencyContactName?.trim()) errors.emergencyContactName = 'Emergency contact name is required.';
+    else if (personal.emergencyContactName.trim().length < 2) errors.emergencyContactName = 'Enter a valid emergency contact name.';
+    if (!personal.emergencyContact.trim()) errors.emergencyContact = 'Emergency contact phone is required.';
+    else if (!isValidIndianMobile(normalizeIndianMobileInput(personal.emergencyContact))) {
+      errors.emergencyContact = 'Enter a valid 10-digit Indian emergency contact mobile number.';
+    }
+    return errors;
+  };
+
+  const validateProfessionalFields = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    if (!partnerType) errors.partnerType = 'Choose a partner role.';
+    else if (!EXPERIENCE_OPTIONS.includes(experience)) errors.experience = 'Choose your years of experience.';
+    if (!partnerType) return errors;
+    if (!QUALIFICATION_OPTIONS.includes(qualification)) errors.qualification = 'Choose your highest qualification.';
+    if (!categories.some((category) => CATEGORIES_BY_ROLE[partnerType].options.includes(category))) {
+      errors.categories = 'Choose at least one category for your partner role.';
+    }
+    return errors;
+  };
+
+  const validateDocumentFields = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    if (!partnerType) {
+      errors.partnerType = 'Select your partner role first.';
+      return errors;
+    }
+    if (documents.some((document) => document.required && document.status !== 'uploaded')) {
+      errors.documents = 'Upload all required documents to continue.';
+    }
+    if (!bankDetails.accountNumber.trim()) errors.accountNumber = 'Bank account number is required.';
+    else if (!/^\d{9,18}$/.test(bankDetails.accountNumber.trim())) errors.accountNumber = 'Enter a valid bank account number with 9 to 18 digits.';
+    if (!bankDetails.ifscCode.trim()) errors.ifscCode = 'IFSC code is required.';
+    else if (!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bankDetails.ifscCode.trim())) errors.ifscCode = 'Enter a valid 11-character IFSC code.';
+    if (!bankDetails.accountHolderName.trim()) errors.accountHolderName = 'Account holder or business name is required.';
+    return errors;
+  };
+
+  const validateServiceAreaFields = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    if (!serviceAreas.length) errors.serviceAreas = 'Select at least one service area to continue.';
+    return errors;
+  };
+
+  useEffect(() => {
+    setCompletedSections((current) => {
+      if (!current.length) return current;
+      const next: SectionId[] = [];
+      for (const section of sections) {
+        if (!current.includes(section.id)) break;
+        const invalid = section.id === 'personal'
+          ? Object.keys(validatePersonalFields()).length > 0
+          : section.id === 'professional'
+            ? Object.keys(validateProfessionalFields()).length > 0
+            : section.id === 'documents'
+              ? Object.keys(validateDocumentFields()).length > 0
+              : section.id === 'serviceArea'
+                ? Object.keys(validateServiceAreaFields()).length > 0
+                : false;
+        if (invalid) break;
+        next.push(section.id);
+      }
+      if (next.length === current.length && next.every((section, index) => section === current[index])) return current;
+      return next;
+    });
+  }, [personal, partnerType, experience, qualification, categories, documents, bankDetails, serviceAreas, needsServiceArea, sections]);
+
   const markCompleted = (section: SectionId) => {
     setCompletedSections((current) => current.includes(section) ? current : [...current, section]);
   };
 
   const savePersonal = async () => {
-    if (!personal.fullName.trim() || !personal.dateOfBirth.trim() || !personal.address.trim() || !personal.emergencyContactName?.trim() || !personal.emergencyContact.trim()) {
-      setError('Complete all required personal details to continue.');
+    const errors = validatePersonalFields();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) {
+      setError('Please correct the highlighted personal details.');
       return false;
     }
-    const emergencyContact = normalizeIndianMobileInput(personal.emergencyContact);
-    if (!isValidIndianMobile(emergencyContact)) {
-      setError('Enter a valid 10-digit Indian emergency contact mobile number.');
-      return false;
-    }
-    let encodedPhoto = photoBase64;
-    let mimeType = photoMimeType;
-    if (personal.profilePhoto && !encodedPhoto) {
-      encodedPhoto = await readFileAsBase64(personal.profilePhoto);
-      mimeType = personal.profilePhoto.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-    }
-    await apiService.savePersonalDetails(registrationId, {
-      fullName: personal.fullName,
-      dateOfBirth: personal.dateOfBirth,
-      address: personal.address,
-      emergencyContactName: personal.emergencyContactName,
-      emergencyContact,
-      ...(encodedPhoto ? { profilePhotoBase64: `data:${mimeType};base64,${encodedPhoto}` } : {}),
-    });
-    await saveDraft({ registrationId, mobile, email, currentStep: 1, personalDetails: { ...personal, emergencyContact } });
     return true;
   };
 
   const saveProfessional = async () => {
-    if (!partnerType) {
-      setError('Choose a partner role.');
+    const errors = validateProfessionalFields();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) {
+      setError('Please correct the highlighted professional details.');
       return false;
     }
-    if (!EXPERIENCE_OPTIONS.includes(experience)) {
-      setError('Choose your years of experience.');
-      return false;
-    }
-    if (!QUALIFICATION_OPTIONS.includes(qualification)) {
-      setError('Choose your highest qualification.');
-      return false;
-    }
-    if (!categories.some((category) => CATEGORIES_BY_ROLE[partnerType].options.includes(category))) {
-      setError('Choose at least one category for your partner role.');
-      return false;
-    }
-    const professionalDetails: ProfessionalDetails = {
-      partnerType,
-      experience,
-      qualification,
-      categories: categories.filter((category) => CATEGORIES_BY_ROLE[partnerType].options.includes(category)),
-    };
-    await apiService.saveProfessionalDetails(registrationId, professionalDetails);
-    await saveDraft({ registrationId, mobile, email, currentStep: 2, personalDetails: personal, professionalDetails });
     return true;
   };
 
@@ -341,25 +430,46 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
         if (isErrorWithCode(pickerError) && pickerError.code === errorCodes.OPERATION_CANCELED) return;
         throw pickerError;
       }
-      if (!asset.hasRequestedType) throw new Error('Choose a PDF or image document.');
-      setDocuments((current) => current.map((document) => (
-        document.id === documentId ? { ...document, status: 'uploading' } : document
-      )));
+      const mime = String(asset.type || '').toLowerCase();
+      const name = asset.name || 'upload';
+      if (!(mime.includes('pdf') || mime.startsWith('image/') || /\.pdf$/i.test(name))) {
+        throw new Error('Choose a PDF or image document.');
+      }
+      if (typeof asset.size === 'number' && asset.size > 10 * 1024 * 1024) {
+        throw new Error('Document size must be 10 MB or less.');
+      }
       const [copy] = await keepLocalCopy({
-        files: [{ uri: asset.uri, fileName: asset.name || 'upload' }],
+        files: [{ uri: asset.uri, fileName: name }],
         destination: 'cachesDirectory',
       });
       if (copy.status !== 'success') throw new Error(copy.copyError);
       const base64 = await readFileAsBase64(copy.localUri);
-      const fileName = asset.name || 'upload';
+      const identity = createDocumentIdentity({ name, size: asset.size, base64 });
+      const duplicate = isDuplicateDocumentIdentity(identity, documentIdentities)
+        || documents.some((document) => document.identity === identity);
+      if (duplicate) {
+        setDocuments((current) => current.map((document) => (
+          document.id === documentId ? { ...document, status: 'rejected', fileName: name, identity: undefined } : document
+        )));
+        setFieldError(documentId, 'This document is already uploaded. Choose a different file.');
+        setError('This document is already uploaded. Duplicate files are not accepted.');
+        return;
+      }
+      setDocuments((current) => current.map((document) => (
+        document.id === documentId ? { ...document, status: 'uploading', fileName: name, identity } : document
+      )));
+      const fileName = name;
       await apiService.uploadDocument(registrationId, base64, documentId, fileName);
       setDocuments((current) => current.map((document) => (
-        document.id === documentId ? { ...document, status: 'uploaded', fileName } : document
+        document.id === documentId ? { ...document, status: 'uploaded', fileName, identity } : document
       )));
+      setDocumentIdentities((current) => ({ ...current, [documentId]: identity }));
+      setFieldError(documentId);
     } catch (uploadError: any) {
       setDocuments((current) => current.map((document) => (
-        document.id === documentId ? { ...document, status: 'pending' } : document
+        document.id === documentId ? { ...document, status: 'rejected' } : document
       )));
+      setFieldError(documentId, uploadError.message || 'This document could not be accepted.');
       setError(uploadError.response?.data?.message || uploadError.message || 'Could not upload this document.');
     } finally {
       setUploadingId(null);
@@ -367,48 +477,33 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
   };
 
   const saveDocumentsAndBank = async () => {
-    if (!partnerType || !bankDetails.accountNumber.trim() || !bankDetails.ifscCode.trim()
-      || !bankDetails.accountHolderName.trim()) {
-      setError('Complete all bank and payout details to continue.');
+    const errors = validateDocumentFields();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) {
+      setError('Please complete the highlighted documents and payout details.');
       return false;
     }
-    if (documents.some((document) => document.required && document.status !== 'uploaded')) {
-      setError('Upload all required documents to continue.');
-      return false;
-    }
-    await apiService.saveBankDetails(registrationId, bankDetails);
-    await saveDraft({
-      registrationId,
-      mobile,
-      email,
-      currentStep: 3,
-      personalDetails: personal,
-      professionalDetails: { partnerType, experience, qualification, categories },
-      bankDetails,
-      documents,
-    });
     return true;
   };
 
   const saveServiceArea = async () => {
-    if (!serviceAreas.length) {
-      setError('Select at least one service area to continue.');
+    const errors = validateServiceAreaFields();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) {
+      setError('Please select at least one service area.');
       return false;
     }
-    await apiService.saveServiceArea(registrationId, serviceAreas, travelRadiusKm);
-    await saveDraft({
-      registrationId,
-      mobile,
-      email,
-      currentStep: 4,
-      personalDetails: personal,
-      professionalDetails: { partnerType, experience, qualification, categories },
-      bankDetails,
-      documents,
-      serviceArea: serviceAreas.join(', '),
-      travelRadiusKm,
-    });
     return true;
+  };
+
+  const focusFirstField = (errors: Record<string, string>) => {
+    const first = Object.keys(errors)[0];
+    if (!first) return;
+    setTimeout(() => {
+      const y = fieldPositions.current[first];
+      if (typeof y === 'number') scrollRef.current?.scrollTo({ y: Math.max(0, y - 24), animated: true });
+      fieldRefs.current[first]?.focus?.();
+    }, 80);
   };
 
   const continueSection = async (section: SectionId) => {
@@ -420,7 +515,17 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       if (section === 'professional') saved = await saveProfessional();
       if (section === 'documents') saved = await saveDocumentsAndBank();
       if (section === 'serviceArea') saved = await saveServiceArea();
-      if (!saved) return;
+      if (!saved) {
+        const errors = section === 'personal'
+          ? validatePersonalFields()
+          : section === 'professional'
+            ? validateProfessionalFields()
+            : section === 'documents'
+              ? validateDocumentFields()
+              : validateServiceAreaFields();
+        focusFirstField(errors);
+        return;
+      }
 
       markCompleted(section);
       const nextSection = sections[sections.findIndex((item) => item.id === section) + 1];
@@ -431,6 +536,14 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
       setWorking(false);
     }
   };
+
+  if (loadingRegistration) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.primary} />
+      </SafeAreaView>
+    );
+  }
 
   const choosePhoto = async () => {
     setError('');
@@ -452,18 +565,90 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
 
   const submitApplication = async () => {
     setError('');
+    const personalErrors = validatePersonalFields();
+    const professionalErrors = validateProfessionalFields();
+    const documentErrors = validateDocumentFields();
+    const serviceAreaErrors = needsServiceArea ? validateServiceAreaFields() : {};
+    if (Object.keys(personalErrors).length
+      || Object.keys(professionalErrors).length
+      || Object.keys(documentErrors).length
+      || Object.keys(serviceAreaErrors).length) {
+      const firstSection = Object.keys(personalErrors).length
+        ? 'personal'
+        : Object.keys(professionalErrors).length
+          ? 'professional'
+          : Object.keys(documentErrors).length
+            ? 'documents'
+            : 'serviceArea';
+      setActiveSection(firstSection);
+      setFieldErrors({
+        ...personalErrors,
+        ...professionalErrors,
+        ...documentErrors,
+        ...serviceAreaErrors,
+      });
+      setError('Correct all highlighted fields before submitting.');
+      const firstErrors = Object.keys(personalErrors).length
+        ? personalErrors
+        : Object.keys(professionalErrors).length
+          ? professionalErrors
+          : Object.keys(documentErrors).length
+            ? documentErrors
+            : serviceAreaErrors;
+      focusFirstField(firstErrors);
+      return;
+    }
     if (!consent) {
       setError('Confirm that the information is accurate before submitting.');
       return;
     }
     setWorking(true);
     try {
+      const dateOfBirth = normalizeDateOfBirth(personal.dateOfBirth);
+      let encodedPhoto = photoBase64;
+      let mimeType = photoMimeType;
+      if (personal.profilePhoto && !encodedPhoto) {
+        encodedPhoto = await readFileAsBase64(personal.profilePhoto);
+        mimeType = personal.profilePhoto.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+      }
+      await apiService.savePersonalDetails(registrationId, {
+        fullName: personal.fullName.trim(),
+        dateOfBirth,
+        address: personal.address.trim(),
+        emergencyContactName: personal.emergencyContactName?.trim(),
+        emergencyContact: normalizeIndianMobileInput(personal.emergencyContact),
+        ...(encodedPhoto ? { profilePhotoBase64: `data:${mimeType};base64,${encodedPhoto}` } : {}),
+      });
+      await apiService.saveProfessionalDetails(registrationId, {
+        partnerType,
+        experience,
+        qualification,
+        categories: categories.filter((category) => CATEGORIES_BY_ROLE[partnerType as UserRole].options.includes(category)),
+      });
+      await apiService.saveBankDetails(registrationId, bankDetails);
+      if (needsServiceArea) {
+        await apiService.saveServiceArea(registrationId, serviceAreas, travelRadiusKm);
+      }
+      await saveDraft({
+        registrationId,
+        mobile,
+        email,
+        currentStep: 5,
+        personalDetails: { ...personal, dateOfBirth, emergencyContact: normalizeIndianMobileInput(personal.emergencyContact) },
+        professionalDetails: { partnerType, experience, qualification, categories },
+        bankDetails,
+        documents,
+        serviceArea: serviceAreas.join(', '),
+        travelRadiusKm,
+      });
+      await AsyncStorage.setItem('@energyhub/partnerApplicationName', personal.fullName.trim());
       await apiService.submitApplication(registrationId, true);
       await clearDraft();
       navigation.replace('Status', {
         registrationId,
         status: 'under_review',
         message: 'Your application has been submitted and is under review.',
+        partnerName: personal.fullName.trim(),
       });
     } catch (submitError: any) {
       setError(submitError.response?.data?.message || 'Could not submit the application. Please try again.');
@@ -476,6 +661,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
     setCategories((current) => current.includes(category)
       ? current.filter((value) => value !== category)
       : [...current, category]);
+    setFieldError('categories');
   };
 
   const renderSection = (section: SectionId) => {
@@ -500,20 +686,65 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
             )}
             <Text style={[styles.photoLabel, { color: colors.primary }]}>{personal.profilePhoto ? 'Change profile photo' : 'Add profile photo'}</Text>
           </TouchableOpacity>
-          <AppTextInput label="Full Name" value={personal.fullName} onChangeText={(value) => setPersonal({ ...personal, fullName: value })} />
-          <AppTextInput label="Date of Birth" value={personal.dateOfBirth} onChangeText={(value) => setPersonal({ ...personal, dateOfBirth: value })} placeholder="DD/MM/YYYY" />
-          <AppTextInput label="Current Address" value={personal.address} onChangeText={(value) => setPersonal({ ...personal, address: value })} multiline />
-          <Text style={styles.fieldLabel}>Emergency contact</Text>
-          <AppTextInput label="Emergency Contact Name" value={personal.emergencyContactName || ''} onChangeText={(value) => setPersonal({ ...personal, emergencyContactName: value })} />
           <AppTextInput
+            label="Full Name"
+            value={personal.fullName}
+            error={fieldErrors.fullName}
+            onChangeText={(value) => {
+              setPersonal({ ...personal, fullName: value });
+              setFieldError('fullName');
+            }}
+            inputRef={(ref) => { fieldRefs.current.fullName = ref; }}
+            onLayout={(event) => { fieldPositions.current.fullName = event.nativeEvent.layout.y; }}
+          />
+          <AppTextInput
+            label="Date of Birth"
+            value={personal.dateOfBirth}
+            error={fieldErrors.dateOfBirth}
+            onChangeText={(value) => {
+              setPersonal({ ...personal, dateOfBirth: normalizeDateOfBirthInput(value) });
+              setFieldError('dateOfBirth');
+            }}
+            placeholder="DD/MM/YYYY"
+            maxLength={10}
+            inputRef={(ref) => { fieldRefs.current.dateOfBirth = ref; }}
+            onLayout={(event) => { fieldPositions.current.dateOfBirth = event.nativeEvent.layout.y; }}
+          />
+          <AppTextInput
+            label="Current Address"
+            value={personal.address}
+            error={fieldErrors.address}
+            onChangeText={(value) => {
+              setPersonal({ ...personal, address: value });
+              setFieldError('address');
+            }}
+            multiline
+            inputRef={(ref) => { fieldRefs.current.address = ref; }}
+            onLayout={(event) => { fieldPositions.current.address = event.nativeEvent.layout.y; }}
+          />
+          <Text style={styles.fieldLabel}>Emergency contact</Text>
+          <AppTextInput
+            label="Emergency Contact Name"
+            value={personal.emergencyContactName || ''}
+            error={fieldErrors.emergencyContactName}
+            onChangeText={(value) => {
+              setPersonal({ ...personal, emergencyContactName: value });
+              setFieldError('emergencyContactName');
+            }}
+            inputRef={(ref) => { fieldRefs.current.emergencyContactName = ref; }}
+            onLayout={(event) => { fieldPositions.current.emergencyContactName = event.nativeEvent.layout.y; }}
+          />
+          <PhoneNumberInput
             label="Emergency Contact Phone"
             value={personal.emergencyContact}
-            onChangeText={(value) => setPersonal({ ...personal, emergencyContact: normalizeIndianMobileInput(value) })}
-            keyboardType="phone-pad"
-            maxLength={16}
-            styleOverride={{ paddingLeft: 40 }}
+            error={fieldErrors.emergencyContact}
+            onChangeText={(value) => {
+              setPersonal({ ...personal, emergencyContact: normalizeIndianMobileInput(value) });
+              setFieldError('emergencyContact');
+            }}
+            inputRef={(ref) => { fieldRefs.current.emergencyContact = ref; }}
+            onLayout={(event) => { fieldPositions.current.emergencyContact = event.nativeEvent.layout.y; }}
           />
-          <Text style={styles.helper}>+91 India</Text>
           <View style={styles.infoBox}>
             <Text style={styles.infoIcon}>💡</Text>
             <Text style={styles.infoText}>Keep your details accurate. They will be verified during onboarding.</Text>
@@ -544,6 +775,8 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                     if (partnerType !== option.value) {
                       setCategories([]);
                       setPartnerType(option.value);
+                      setFieldError('partnerType');
+                      setFieldError('categories');
                     }
                   }}
                 />
@@ -565,6 +798,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                   />
                 ))}
               </View>
+              {fieldErrors.categories ? <Text style={[styles.helper, { color: theme.colors.error }]}>{fieldErrors.categories}</Text> : null}
             </>
           ) : null}
           <Text style={styles.fieldLabel}>Years of Experience</Text>
@@ -575,10 +809,14 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                 title={option}
                 value={option}
                 selected={experience === option}
-                onPress={() => setExperience(option)}
+                onPress={() => {
+                  setExperience(option);
+                  setFieldError('experience');
+                }}
               />
             ))}
           </View>
+          {fieldErrors.experience ? <Text style={[styles.helper, { color: theme.colors.error }]}>{fieldErrors.experience}</Text> : null}
           <Text style={styles.fieldLabel}>Highest Qualification</Text>
           <View style={styles.roleGrid}>
             {QUALIFICATION_OPTIONS.map((option) => (
@@ -587,10 +825,14 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                 title={option}
                 value={option}
                 selected={qualification === option}
-                onPress={() => setQualification(option)}
+                onPress={() => {
+                  setQualification(option);
+                  setFieldError('qualification');
+                }}
               />
             ))}
           </View>
+          {fieldErrors.qualification ? <Text style={[styles.helper, { color: theme.colors.error }]}>{fieldErrors.qualification}</Text> : null}
           <View style={styles.infoBox}>
             <Text style={styles.infoIcon}>ℹ️</Text>
             <Text style={styles.infoText}>After approval, you will be able to set up your detailed Specializations & Brand matrix in your profile.</Text>
@@ -615,7 +857,13 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                 return (
                   <TouchableOpacity
                     key={item.id}
-                    style={[styles.documentRow, { backgroundColor: colors.background, borderColor: colors.border }]}
+                    style={[
+                      styles.documentRow,
+                      {
+                        backgroundColor: colors.background,
+                        borderColor: fieldErrors[item.id] || status === 'rejected' ? theme.colors.error : colors.border,
+                      },
+                    ]}
                     onPress={() => uploadDocument(item.id)}
                     disabled={uploadingId === item.id}
                     accessibilityRole="button"
@@ -630,16 +878,59 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                     </View>
                     {uploadingId === item.id
                       ? <ActivityIndicator size="small" color={colors.primary} />
-                      : <Text style={[styles.documentStatus, { color: status === 'uploaded' ? theme.colors.success : colors.primary }]}>{status === 'uploaded' ? 'Uploaded' : 'Upload'}</Text>}
+                      : <Text style={[styles.documentStatus, {
+                        color: status === 'uploaded'
+                          ? theme.colors.success
+                          : status === 'rejected'
+                            ? theme.colors.error
+                            : colors.primary,
+                      }]}>{status === 'uploaded' ? 'Uploaded' : status === 'rejected' ? 'Rejected' : 'Upload'}</Text>}
                   </TouchableOpacity>
                 );
               })}
+              {roleDocuments.map((item) => fieldErrors[item.id] ? (
+                <Text key={`${item.id}-error`} style={[styles.helper, { color: theme.colors.error, marginTop: -theme.spacing.xs }]}>
+                  {fieldErrors[item.id]}
+                </Text>
+              ) : null)}
             </>
           )}
           <Text style={styles.fieldLabel}>Bank and payout details</Text>
-          <AppTextInput label="Account Number" value={bankDetails.accountNumber} onChangeText={(value) => setBankDetails({ ...bankDetails, accountNumber: value })} keyboardType="numeric" />
-          <AppTextInput label="IFSC Code" value={bankDetails.ifscCode} onChangeText={(value) => setBankDetails({ ...bankDetails, ifscCode: value })} autoCapitalize="characters" />
-          <AppTextInput label={partnerType === 'service_partner' ? 'Account Holder Name' : 'Business Name'} value={bankDetails.accountHolderName} onChangeText={(value) => setBankDetails({ ...bankDetails, accountHolderName: value })} />
+          <AppTextInput
+            label="Account Number"
+            value={bankDetails.accountNumber}
+            error={fieldErrors.accountNumber}
+            onChangeText={(value) => {
+              setBankDetails({ ...bankDetails, accountNumber: value.replace(/\D/g, '') });
+              setFieldError('accountNumber');
+            }}
+            keyboardType="numeric"
+            inputRef={(ref) => { fieldRefs.current.accountNumber = ref; }}
+            onLayout={(event) => { fieldPositions.current.accountNumber = event.nativeEvent.layout.y; }}
+          />
+          <AppTextInput
+            label="IFSC Code"
+            value={bankDetails.ifscCode}
+            error={fieldErrors.ifscCode}
+            onChangeText={(value) => {
+              setBankDetails({ ...bankDetails, ifscCode: value.toUpperCase() });
+              setFieldError('ifscCode');
+            }}
+            autoCapitalize="characters"
+            inputRef={(ref) => { fieldRefs.current.ifscCode = ref; }}
+            onLayout={(event) => { fieldPositions.current.ifscCode = event.nativeEvent.layout.y; }}
+          />
+          <AppTextInput
+            label={partnerType === 'service_partner' ? 'Account Holder Name' : 'Business Name'}
+            value={bankDetails.accountHolderName}
+            error={fieldErrors.accountHolderName}
+            onChangeText={(value) => {
+              setBankDetails({ ...bankDetails, accountHolderName: value });
+              setFieldError('accountHolderName');
+            }}
+            inputRef={(ref) => { fieldRefs.current.accountHolderName = ref; }}
+            onLayout={(event) => { fieldPositions.current.accountHolderName = event.nativeEvent.layout.y; }}
+          />
           <View style={styles.infoBox}>
             <Text style={styles.infoIcon}>📄</Text>
             <Text style={styles.infoText}>All documents must be clear and valid.</Text>
@@ -660,6 +951,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="e.g. 302022 or Sitapura"
+            onLayout={(event) => { fieldPositions.current.serviceAreas = event.nativeEvent.layout.y; }}
           />
           <Text style={styles.helper}>Search results ({filteredAreas.length})</Text>
           <View style={styles.roleGrid}>
@@ -783,7 +1075,12 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <AppHeader title="Partner registration" subtitle="Complete each section to submit your application" onBack={() => goBackOrHome(navigation)} />
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.page}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.introCard}>
             <View style={styles.introTop}>
               <Text style={styles.introTitle}>Your application, one step at a time</Text>
@@ -837,7 +1134,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
           <View style={styles.stickyAction}>
             <View style={styles.stickyActionInner}>
               {activeSection === 'review' ? (
-                <AppButton title="Submit application" onPress={submitApplication} loading={working} disabled={!consent} />
+                <AppButton title="Save & Continue" onPress={submitApplication} loading={working} disabled={!consent} />
               ) : (
                 <AppButton
                   title={activeSection === 'personal' ? 'Save personal details'

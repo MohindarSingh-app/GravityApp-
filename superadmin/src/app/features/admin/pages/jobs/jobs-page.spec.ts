@@ -49,6 +49,25 @@ describe('JobsPage', () => {
       slaMinsLeft: 30,
       amount: 4200,
       site: 'Test Site',
+      jobType: 'service',
+      serviceQuote: {
+        revision: 2,
+        status: 'pending_customer',
+        serviceCharge: 1000,
+        partsTotal: 250,
+        totalAmount: 1250,
+      },
+      tripEstimate: {
+        trackingStatus: 'tracking',
+        trackingQuality: 'verified',
+        travelledKm: 2,
+        visitEstimateAmount: null,
+        cancellationEstimateAmount: 48,
+        minimumVisitFee: 200,
+        perKmRate: 12,
+        currency: 'INR',
+        isEstimate: true,
+      },
       asset: 'Delta VFD',
       createdAt: new Date().toISOString(),
       scheduledAt: new Date(Date.now() + 60_000).toISOString(),
@@ -56,6 +75,11 @@ describe('JobsPage', () => {
       totalBill: 4200,
       payoutAmount: 3000,
       partsTotal: 400,
+      customerPaymentStatus: 'due',
+      customerPaymentAmount: 1250,
+      travelFeePaymentStatus: 'paid',
+      travelFeePaymentAmount: 224,
+      travelFeePaymentDemo: true,
       beforePhotoCount: 1,
       afterPhotoCount: 0,
       stageHistory: [{
@@ -153,5 +177,18 @@ describe('JobsPage', () => {
     expect(element.textContent).not.toContain('Advance to');
     expect(element.textContent).not.toContain('Save work note');
     expect(element.querySelector('.session-only-label')).toBeNull();
+  });
+
+  it('shows the latest Quick Service quote and estimated travel fees', () => {
+    page.openDetails('EC-IND-0140');
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('Partner quote and travel estimate');
+    expect(element.textContent).toContain('pending customer · revision 2');
+    expect(element.textContent).toContain('2.00 km · verified');
+    expect(element.textContent).toContain('₹48');
+    expect(element.textContent).toContain('Demo paid · ₹224');
+    expect(element.textContent).toContain('Travel and cancellation figures are estimates');
   });
 });

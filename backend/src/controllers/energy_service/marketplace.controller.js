@@ -21,7 +21,8 @@ async function setCartItemQuantity(req, res) {
 }
 
 async function checkout(req, res) {
-  sendSuccess(res, await marketplace.checkout(req.user, req.body), 201, 'Sandbox order created.');
+  const result = await marketplace.checkout(req.user, req.body);
+  sendSuccess(res, result, 201, result.sandbox ? 'Sandbox order created.' : 'Marketplace payment prepared.');
 }
 
 async function orders(req, res) {

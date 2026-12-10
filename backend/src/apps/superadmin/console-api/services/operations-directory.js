@@ -10,6 +10,7 @@ const { createAdminRazorpayXPayouts } = require('./admin-razorpayx-payouts');
 const { createAdminServiceMilestones } = require('./admin-service-milestones');
 const JobMilestoneService = require('../../../../services/energy_provider/jobMilestoneService');
 const RegistrationService = require('../../../../services/energy_provider/registrationService');
+const { presentTripEstimate } = require('../../../../services/energy_provider/tripFees');
 const companyAccounts = createAdminCompanyAccounts(servicePool);
 const serviceMilestones = createAdminServiceMilestones(servicePool);
 
@@ -232,12 +233,26 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
   const totalBill = numeric(row.total_bill);
   const basePay = numeric(row.base_pay);
   const serviceCharge = numeric(row.service_charge);
+  const servicePaymentAmount = optionalNumeric(row.customer_payment_amount_paise);
+  const quoteTotal = optionalNumeric(row.service_quote_total_amount);
+  const fallbackServicePaymentAmount = row.status === 'completed' && totalBill > 0
+    ? totalBill
+    : quoteTotal ?? serviceCharge + numeric(row.parts_total);
   const paymentStatus = text(row.customer_payment_status).toLowerCase();
+  const servicePaymentDue = row.job_type === 'service'
+    && ((row.stage === 'photos_done' && row.service_quote_status === 'approved')
+      || row.status === 'completed');
   const customerPaymentStatus = row.job_type === 'service'
     ? ({ creating: 'processing', created: 'pending' }[paymentStatus]
       || paymentStatus
-      || (row.status === 'completed' ? 'due' : 'not_due'))
+      || (servicePaymentDue ? 'due' : 'not_due'))
     : null;
+  const travelFeePaymentStatus = row.job_type !== 'service'
+    ? null
+    : text(row.travel_fee_payment_status).toLowerCase()
+      || (row.trip_fee_status === 'payment_due' ? 'due'
+        : row.trip_fee_status === 'paid' ? 'paid'
+          : row.trip_fee_status === 'cancellation_estimate' ? 'estimate_only' : 'not_due');
   const lastLocationAt = isoDate(row.live_location_updated_at);
   const locationAge = lastLocationAt ? Date.now() - Date.parse(lastLocationAt) : Infinity;
   const liveLocation = optionalNumeric(row.live_latitude) !== null &&
@@ -263,6 +278,24 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
       : null,
     amount: totalBill > 0 ? totalBill : basePay + serviceCharge,
     amountSource: totalBill > 0 ? 'customer quote' : basePay + serviceCharge > 0 ? 'base pay and service charge' : null,
+    serviceQuote: row.job_type === 'service' && row.service_quote_status
+      ? {
+          revision: optionalNumeric(row.service_quote_revision),
+          status: text(row.service_quote_status),
+          serviceCharge: optionalNumeric(row.service_quote_service_charge),
+          partsTotal: optionalNumeric(row.service_quote_parts_total),
+          totalAmount: optionalNumeric(row.service_quote_total_amount),
+        }
+      : null,
+    tripEstimate: row.job_type === 'service' ? presentTripEstimate({
+      trip_distance_km: row.trip_distance_km,
+      trip_tracking_status: row.trip_tracking_status,
+      trip_tracking_quality: row.trip_tracking_quality,
+      trip_tracking_accuracy_m: row.trip_tracking_accuracy_m,
+      trip_tracking_updated_at: row.trip_tracking_updated_at,
+      trip_fee_amount: row.trip_fee_amount,
+      trip_fee_status: row.trip_fee_status,
+    }) : null,
     site: text(row.site_area || row.site_address) || '—',
     companyAmc,
     companyCreditHold: row.company_credit_hold === true,
@@ -298,9 +331,17 @@ function mapJob(row, activityByJob, stageHistoryByJob = new Map()) {
     payoutAmount: optionalNumeric(row.payout_amount),
     partsTotal: optionalNumeric(row.parts_total),
     customerPaymentStatus,
-    customerPaymentAmount: optionalNumeric(row.customer_payment_amount_paise) === null
-      ? null
-      : Number(row.customer_payment_amount_paise) / 100,
+    customerPaymentDemo: row.customer_payment_provider_status === 'demo_paid',
+    customerPaymentAmount: servicePaymentAmount === null
+      ? servicePaymentDue ? fallbackServicePaymentAmount : null
+      : servicePaymentAmount / 100,
+    travelFeePaymentStatus,
+    travelFeePaymentAmount: optionalNumeric(row.travel_fee_payment_amount_paise) === null
+      ? (['due', 'paid', 'estimate_only'].includes(travelFeePaymentStatus)
+        ? optionalNumeric(row.trip_fee_amount)
+        : null)
+      : Number(row.travel_fee_payment_amount_paise) / 100,
+    travelFeePaymentDemo: row.travel_fee_payment_provider_status === 'demo_paid',
     beforePhotoCount: numeric(row.before_photo_count),
     afterPhotoCount: numeric(row.after_photo_count),
     rawStage: text(row.stage) || null,
@@ -323,8 +364,20 @@ async function getJobs() {
               job.customer_company, job.customer_phone, job.site_address, job.site_area,
               job.latitude, job.longitude, job.total_bill, job.base_pay, job.service_charge,
               job.payout_amount, job.parts_total, job.completed_at,
+              job.trip_distance_km, job.trip_tracking_status, job.trip_tracking_quality,
+              job.trip_tracking_accuracy_m, job.trip_tracking_updated_at,
+              job.trip_fee_amount, job.trip_fee_status,
+              service_quote.revision AS service_quote_revision,
+              service_quote.status AS service_quote_status,
+              service_quote.service_charge AS service_quote_service_charge,
+              service_quote.parts_total AS service_quote_parts_total,
+              service_quote.total_amount + COALESCE(service_quote.gst_amount, 0) AS service_quote_total_amount,
               customer_payment.status AS customer_payment_status,
               customer_payment.amount_paise AS customer_payment_amount_paise,
+              customer_payment.provider_status AS customer_payment_provider_status,
+              travel_fee_payment.status AS travel_fee_payment_status,
+              travel_fee_payment.amount_paise AS travel_fee_payment_amount_paise,
+              travel_fee_payment.provider_status AS travel_fee_payment_provider_status,
               job.status, job.stage, job.assigned_partner_id, job.assigned_at,
               job.scheduled_at, job.estimated_duration_hours, job.schedule_revision,
               job.schedule_status, job.work_paused_at, job.pause_reason,
@@ -386,12 +439,27 @@ async function getJobs() {
          LEFT JOIN energy_provider.users partner ON partner.id = job.assigned_partner_id
          LEFT JOIN energy_provider.job_live_locations live ON live.job_id = job.id
          LEFT JOIN LATERAL (
-           SELECT payment.status, payment.amount_paise
+           SELECT payment.status, payment.amount_paise, payment.provider_status
              FROM public.service_job_payments payment
             WHERE payment.job_id = job.id
             ORDER BY payment.attempt_number DESC
             LIMIT 1
          ) customer_payment ON job.job_type = 'service'
+         LEFT JOIN LATERAL (
+           SELECT payment.status, payment.amount_paise, payment.provider_status
+             FROM public.service_travel_fee_payments payment
+            WHERE payment.job_id = job.id
+            ORDER BY payment.paid_at DESC
+            LIMIT 1
+         ) travel_fee_payment ON job.job_type = 'service'
+         LEFT JOIN LATERAL (
+           SELECT quote.revision, quote.status, quote.service_charge,
+                  quote.parts_total, quote.total_amount
+             FROM energy_provider.job_quotes quote
+            WHERE quote.job_id = job.id
+            ORDER BY quote.revision DESC
+            LIMIT 1
+         ) service_quote ON job.job_type = 'service'
          LEFT JOIN LATERAL (
            SELECT company.id, company.account_id
              FROM public.companies company
@@ -613,8 +681,9 @@ function repairStage(status) {
     case 'diagnosis':
       return 'diagnosis';
     case 'estimate_required':
-    case 'approved':
       return 'quote_approval';
+    case 'approved':
+      return 'repairing';
     case 'repair_in_progress':
       return 'repairing';
     case 'ready':
@@ -694,12 +763,14 @@ async function getRepairs(query = (sql, values) => servicePool.query(sql, values
       });
       historyByTicket.set(key, events);
       const remark = text(row.remarks);
-      const metadataMatch = remark.match(/GH_REPAIR_METADATA:(\{.*?\})(?:\n|$)/);
-      if (metadataMatch) {
+      const metadataPrefix = 'GH_REPAIR_METADATA:';
+      const metadataStart = remark.indexOf(metadataPrefix);
+      if (metadataStart !== -1) {
         try {
+          const jsonText = remark.slice(metadataStart + metadataPrefix.length).split(/\r?\n/, 1)[0].trim();
           metadataByTicket.set(key, {
             ...(metadataByTicket.get(key) || {}),
-            ...JSON.parse(metadataMatch[1]),
+            ...JSON.parse(jsonText),
           });
         } catch {}
       }

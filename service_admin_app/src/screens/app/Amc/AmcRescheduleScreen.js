@@ -157,7 +157,7 @@ export function AmcRescheduleScreen() {
                   : ''}
               </Text>
             </View>
-            <Text style={[type.small, { color: colors.textSecondary }]} numberOfLines={2}>
+            <Text style={[type.small, { color: colors.textSecondary }]}>
               {[
                 contract.assignedService && contract.assignedService.engineerName
                   ? `Engineer: ${contract.assignedService.engineerName}`

@@ -78,7 +78,7 @@ async function createCompany(user, input, req) {
         pincode: input.pincode,
         address: input.address,
         status: 'active',
-        approvalStatus: 'pending',
+        approvalStatus: 'approved',
         ownerUserId: user.id,
       }, client);
       const owner = await roleModel.findByName(ROLES.OWNER, client);

@@ -3,6 +3,7 @@ import { OperationsService } from '../../../../core/services/operations.service'
 import type { AnalyticsEvent } from '../../../../core/services/operations.service';
 import { apiUrl } from '../../../../core/http/api-url';
 import { AdminChart } from '../../../../shared/admin-chart/admin-chart';
+import { ReferralDashboard } from './referral-dashboard';
 
 type CategoryId = AnalyticsEvent['category'];
 type CategoryFilter = CategoryId | 'all';
@@ -202,7 +203,7 @@ function csvCell(value: string | number | null): string {
 
 @Component({
   selector: 'app-analytics-page',
-  imports: [AdminChart],
+  imports: [AdminChart, ReferralDashboard],
   templateUrl: './analytics-page.html',
   styleUrl: './analytics-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

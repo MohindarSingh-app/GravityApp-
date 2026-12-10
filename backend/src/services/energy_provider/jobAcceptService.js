@@ -20,6 +20,22 @@ const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const { FIELD_WORKFLOW_STEPS } = require('../../utils/energy_provider/constants');
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 
+const TRIP_LOCATION_FRESHNESS_MS = 2 * 60 * 1000;
+const MAX_TRIP_LOCATION_ACCURACY_M = 100;
+
+function acceptedTripOrigin(location) {
+  const updatedAt = new Date(location && location.location_updated_at).getTime();
+  const age = Date.now() - updatedAt;
+  const accuracy = Number(location && location.location_accuracy_m);
+  const latitude = Number(location && location.current_latitude);
+  const longitude = Number(location && location.current_longitude);
+  const available = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+    && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+    && Number.isFinite(age) && age >= 0 && age <= TRIP_LOCATION_FRESHNESS_MS
+    && Number.isFinite(accuracy) && accuracy > 0 && accuracy <= MAX_TRIP_LOCATION_ACCURACY_M;
+  return available ? { latitude, longitude, accuracy } : null;
+}
+
 const JobAcceptService = {
   /** Accept a job for the authenticated partner. */
   async acceptJob(user, jobId) {
@@ -34,24 +50,54 @@ const JobAcceptService = {
     if (job.target_role !== user.role) {
       throw ApiError.forbidden('This job is not published to your marketplace');
     }
-    const eligibleJobs = await JobCoreService.listOpenJobs(user);
-    if (!eligibleJobs.some((eligible) => String(eligible.id) === String(job.id))) {
-      throw ApiError.forbidden('This job does not match your approved expertise');
-    }
     if (!user.is_online) {
       throw ApiError.badRequest('Go online to accept jobs');
     }
     if (user.is_busy) {
       throw ApiError.conflict('You already have an active job. Complete it first.');
     }
+    const eligibleJobs = await JobCoreService.listOpenJobs(user);
+    const eligibleJob = eligibleJobs.find((eligible) => String(eligible.id) === String(job.id));
+    if (!eligibleJob) {
+      throw ApiError.forbidden('This job does not match your approved expertise or is not currently offered to you');
+    }
+    if (job.job_type === 'service' && eligibleJob.offerState !== 'offered') {
+      throw ApiError.forbidden('This service request is waiting for its current offer to expire');
+    }
 
     const firstStage = (JobModel.STAGE_FLOWS[job.job_type] || JobModel.STAGE_FLOWS.service)[0];
 
     await db.transaction(async (handle) => {
+        if (!await JobModel.lockOpenJob(job.id, handle)) {
+          throw ApiError.conflict('This job has already been taken');
+        }
+        if (job.job_type === 'service'
+          && !await PartnerResponseModel.claimOffer(job.id, user.id, nowIso(), handle)) {
+          throw ApiError.forbidden('This service offer has expired or belongs to another partner');
+        }
+
+        const partnerLocation = job.job_type === 'service'
+          ? await handle.get(
+            `SELECT current_latitude, current_longitude, location_accuracy_m, location_updated_at
+             FROM \`users\` WHERE \`id\` = ?`,
+            [user.id],
+          )
+          : null;
+        const tripOrigin = acceptedTripOrigin(partnerLocation);
+        const tripTrackingStatus = job.job_type !== 'service'
+          ? 'not_started'
+          : tripOrigin ? 'tracking' : 'awaiting_location';
         const busy = await handle.run(
-          `UPDATE \`users\` SET \`is_busy\` = 1, \`updated_at\` = ?
-            WHERE \`id\` = ? AND \`is_busy\` = 0 AND \`is_online\` = 1`,
-          [nowIso(), user.id]
+          `UPDATE \`users\`
+              SET \`is_busy\` = 1,
+                  \`current_latitude\` = NULL,
+                  \`current_longitude\` = NULL,
+                  \`location_accuracy_m\` = NULL,
+                  \`location_updated_at\` = NULL,
+                  \`updated_at\` = ?
+            WHERE \`id\` = ? AND \`is_busy\` = 0 AND \`is_online\` = 1
+              AND \`role\` = ? AND \`status\` = 'approved'`,
+          [nowIso(), user.id, job.target_role]
         );
         if (!busy.affectedRows) {
           throw ApiError.conflict('You already have an active job. Complete it first.');
@@ -64,9 +110,38 @@ const JobAcceptService = {
                   \`assigned_partner_id\` = ?,
                   \`stage\` = ?,
                   \`assigned_at\` = ?,
+                  \`trip_start_latitude\` = ?,
+                  \`trip_start_longitude\` = ?,
+                  \`trip_last_latitude\` = ?,
+                  \`trip_last_longitude\` = ?,
+                  \`trip_distance_km\` = 0,
+                  \`trip_tracking_status\` = ?,
+                  \`trip_tracking_quality\` = ?,
+                  \`trip_tracking_accuracy_m\` = ?,
+                  \`trip_tracking_gap_detected\` = 0,
+                  \`trip_tracking_started_at\` = ?,
+                  \`trip_tracking_updated_at\` = ?,
+                  \`trip_tracking_stopped_at\` = NULL,
+                  \`trip_fee_amount\` = 0,
+                  \`trip_fee_status\` = 'not_calculated',
                   \`updated_at\` = ?
             WHERE \`id\` = ? AND \`status\` = 'open' AND \`assigned_partner_id\` IS NULL`,
-          [user.id, firstStage, assignedAt, assignedAt, job.id]
+          [
+            user.id,
+            firstStage,
+            assignedAt,
+            tripOrigin ? tripOrigin.latitude : null,
+            tripOrigin ? tripOrigin.longitude : null,
+            tripOrigin ? tripOrigin.latitude : null,
+            tripOrigin ? tripOrigin.longitude : null,
+            tripTrackingStatus,
+            tripOrigin ? 'verified' : 'unverified',
+            tripOrigin ? tripOrigin.accuracy : null,
+            assignedAt,
+            tripOrigin ? assignedAt : null,
+            assignedAt,
+            job.id,
+          ]
         );
         if (!result.affectedRows) {
           throw ApiError.conflict('This job has already been taken');
@@ -100,20 +175,19 @@ const JobAcceptService = {
           [job.id, firstStage, user.id, 'Job accepted by partner', nowIso()]
         );
 
-        // A declined offer can be flipped to accepted — use upsert semantics
-        // against the unique (job_id, partner_id) index.
+        // Keep the unique response row in sync with this accepted job.
         await handle.run(
           db.driver === 'postgres'
             ? `INSERT INTO job_partner_responses (job_id, partner_id, response, created_at)
                VALUES (?, ?, 'accepted', ?)
-               ON CONFLICT (job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, created_at = EXCLUDED.created_at`
+               ON CONFLICT (job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, offer_expires_at = NULL, created_at = EXCLUDED.created_at`
             : db.driver === 'mysql'
               ? `INSERT INTO job_partner_responses (job_id, partner_id, response, created_at)
                  VALUES (?, ?, 'accepted', ?)
-                 ON DUPLICATE KEY UPDATE response = 'accepted', decline_reason = NULL, created_at = VALUES(created_at)`
+                 ON DUPLICATE KEY UPDATE response = 'accepted', decline_reason = NULL, offer_expires_at = NULL, created_at = VALUES(created_at)`
               : `INSERT INTO job_partner_responses (job_id, partner_id, response, created_at)
                  VALUES (?, ?, 'accepted', ?)
-                 ON CONFLICT(job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, created_at = excluded.created_at`,
+                 ON CONFLICT(job_id, partner_id) DO UPDATE SET response = 'accepted', decline_reason = NULL, offer_expires_at = NULL, created_at = excluded.created_at`,
           [job.id, user.id, nowIso()]
         );
     });
@@ -150,21 +224,33 @@ const JobAcceptService = {
       throw ApiError.forbidden('This job is not published to your marketplace');
     }
 
-    const existing = await PartnerResponseModel.findByJob(job.id);
-    const already = existing.find((row) => String(row.partner_id) === String(user.id));
-    if (already) {
-      await PartnerResponseModel.updateById(already.id, {
-        response: 'declined',
-        declineReason: reason || already.decline_reason,
-      });
-    } else {
-      await PartnerResponseModel.create({
-        jobId: job.id,
-        partnerId: user.id,
-        response: 'declined',
-        declineReason: reason || '',
-      });
-    }
+    await db.transaction(async (handle) => {
+      if (!await JobModel.lockOpenJob(job.id, handle)) {
+        throw ApiError.conflict('This job is no longer open');
+      }
+      const responses = await PartnerResponseModel.findByJob(job.id, handle);
+      const existing = responses.find((row) => String(row.partner_id) === String(user.id));
+      if (job.job_type === 'service'
+        && (!existing || existing.response !== 'offered'
+          || !existing.offer_expires_at
+          || new Date(existing.offer_expires_at).getTime() <= Date.now())) {
+        throw ApiError.forbidden('This service offer has expired or belongs to another partner');
+      }
+      if (existing) {
+        await PartnerResponseModel.updateById(existing.id, {
+          response: 'declined',
+          declineReason: reason || existing.decline_reason,
+          offerExpiresAt: null,
+        }, handle);
+      } else {
+        await PartnerResponseModel.create({
+          jobId: job.id,
+          partnerId: user.id,
+          response: 'declined',
+          declineReason: reason || '',
+        }, handle);
+      }
+    });
 
     await AuditLogModel.create({
       actorId: user.id,

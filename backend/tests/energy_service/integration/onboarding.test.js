@@ -92,7 +92,15 @@ test('email OTP registers an account and signs in existing accounts', async () =
   });
   assert.equal(registered.status, 200, registered.text);
   assert.equal(registered.payload.data.user.emailVerified, true);
-  assert.equal(registered.payload.data.onboardingStatus, 'COMPANY_PENDING');
+  assert.equal(registered.payload.data.onboardingStatus, 'PROFILE_PENDING');
+
+  const profile = await api(harness.base, '/api/profile', {
+    method: 'POST',
+    token: registered.payload.data.accessToken,
+    body: { fullName: 'Email User' },
+  });
+  assert.equal(profile.status, 200, profile.text);
+  assert.equal(profile.payload.data.onboardingStatus, 'COMPANY_PENDING');
 
   const company = await api(harness.base, '/api/companies', {
     method: 'POST',
@@ -106,6 +114,11 @@ test('email OTP registers an account and signs in existing accounts', async () =
   });
   assert.equal(company.status, 201, company.text);
   assert.equal(company.payload.data.onboardingStatus, 'SITES_PENDING');
+  assert.equal(company.payload.data.company.approvalStatus, 'approved');
+  const serviceCategories = await api(harness.base, '/api/customer/service-categories', {
+    token: registered.payload.data.accessToken,
+  });
+  assert.equal(serviceCategories.status, 200, serviceCategories.text);
   const companyId = company.payload.data.company.id;
 
   const site = await api(harness.base, `/api/companies/${companyId}/sites`, {
@@ -121,15 +134,7 @@ test('email OTP registers an account and signs in existing accounts', async () =
     },
   });
   assert.equal(site.status, 201, site.text);
-  assert.equal(site.payload.data.onboardingStatus, 'PROFILE_PENDING');
-
-  const profile = await api(harness.base, '/api/profile', {
-    method: 'POST',
-    token: registered.payload.data.accessToken,
-    body: { fullName: 'Email User' },
-  });
-  assert.equal(profile.status, 200, profile.text);
-  assert.equal(profile.payload.data.onboardingStatus, 'ONBOARDING_COMPLETED');
+  assert.equal(site.payload.data.onboardingStatus, 'ONBOARDING_COMPLETED');
 
   const loginSend = await api(harness.base, '/api/auth/send-otp', {
     method: 'POST',

@@ -13,7 +13,10 @@
     "typecheck": "tsc --noEmit"
   },
   "jest": {
-    "preset": "@react-native/jest-preset"
+    "preset": "@react-native/jest-preset",
+    "moduleNameMapper": {
+      "^react-native-config$": "<rootDir>/src/test/reactNativeConfigMock.js"
+    }
   },
   "dependencies": {
     "@bam.tech/react-native-image-resizer": "^3.0.11",

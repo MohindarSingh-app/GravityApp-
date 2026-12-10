@@ -10,6 +10,7 @@ import { Glyph } from '../../../components/Glyph';
 import { SkeletonStack } from '../../../components/Skeleton';
 import { TextField } from '../../../components/TextField';
 import { ErrorState } from '../../../components/ui/ErrorState';
+import { PhotoPreviewGrid } from '../../../components/ui/PhotoPreviewGrid';
 import { useFlowDraft } from '../../../flows/FlowDraft';
 import { useCompanySites } from '../../../flows/useCompanySites';
 import { useAuth } from '../../../hooks/useAuth';
@@ -335,6 +336,9 @@ export function ServiceStepScreen() {
 
   function renderPhotos(stepCode) {
     const attachments = draft.pendingAttachments || [];
+    const photoPreviews = attachments
+      .map((attachment, attachmentIndex) => ({ ...attachment, attachmentIndex }))
+      .filter((attachment) => Boolean(attachment.previewUri || attachment.uri));
     const isMccDetail = categoryCode === 'panel_mcc' && stepCode === 'mcc_details';
     const documentCards = [
       { kind: 'photo', label: 'Photos', detail: 'Site / equipment' },
@@ -344,6 +348,7 @@ export function ServiceStepScreen() {
     ];
     return (
       <View style={styles.group}>
+        <PhotoPreviewGrid photos={photoPreviews} onRemove={removeAttachment} />
         {isMccDetail ? (
           <View style={[styles.documentBox, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.card }]}>
             <Text style={type.heading}>Upload documents — faster, better quote</Text>
@@ -367,8 +372,8 @@ export function ServiceStepScreen() {
                   ]}
                 >
                   <Glyph name={document.kind === 'photo' ? 'camera' : 'document'} color={colors.primary} size={20} />
-                  <Text style={[type.label, styles.documentTitle]} numberOfLines={2}>{document.label}</Text>
-                  <Text style={[type.small, styles.documentDetail]} numberOfLines={2}>{document.detail}</Text>
+                  <Text style={[type.label, styles.documentTitle]}>{document.label}</Text>
+                  <Text style={[type.small, styles.documentDetail]}>{document.detail}</Text>
                 </Pressable>
               ))}
             </View>
@@ -383,12 +388,12 @@ export function ServiceStepScreen() {
           </>
         )}
         {photoError ? <Text style={[type.small, { color: colors.danger }]}>{photoError}</Text> : null}
-        {attachments.map((attachment, index) => (
+        {attachments.map((attachment, index) => (!attachment.previewUri && !attachment.uri ? (
           <View key={`${attachment.fileName}-${index}`} style={styles.photoRow}>
             <Text style={[type.small, styles.photoName]}>{attachment.fileName}</Text>
             <Button title="Remove" variant="ghost" onPress={() => removeAttachment(index)} />
           </View>
-        ))}
+        ) : null))}
       </View>
     );
   }

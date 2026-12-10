@@ -1,5 +1,5 @@
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../providers/AuthProvider';
@@ -27,6 +27,8 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(30);
   const [canResend, setCanResend] = useState(false);
+  const verifyInProgress = useRef(false);
+  const lastAutoSubmittedOtp = useRef('');
 
   const { login } = useAuth();
 
@@ -42,12 +44,14 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
   }, [resendTimer]);
 
   const handleVerifyOtp = async () => {
+    if (verifyInProgress.current) return;
     const cleanOtp = otp.trim();
     if (!cleanOtp || cleanOtp.length !== 6 || !/^\d{6}$/.test(cleanOtp)) {
       setError('Please enter a valid 6-digit OTP');
       return;
     }
 
+    verifyInProgress.current = true;
     setLoading(true);
     setError('');
     setErrorMessage(null);
@@ -62,12 +66,16 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
 
       const { token, refreshToken, user, requiresRegistration, registrationId, requiresRoleSelection, roleSelectionToken, availableRoles } = response.data || {};
 
-      if (requiresRoleSelection && roleSelectionToken && Array.isArray(availableRoles) && availableRoles.length) {
-        navigation.replace('RoleSelect', {
-          mobile,
-          roleSelectionToken,
-          roles: availableRoles,
-        });
+      if (requiresRoleSelection) {
+        if (roleSelectionToken && Array.isArray(availableRoles) && availableRoles.length) {
+          navigation.replace('RoleSelect', {
+            mobile,
+            roleSelectionToken,
+            roles: availableRoles,
+          });
+        } else {
+          setError('No approved partner role is available for this number yet. Please check your application status.');
+        }
         return;
       }
 
@@ -110,20 +118,35 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
         refreshToken: refreshToken || '',
       }, nextRoute);
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.message || 'Verification failed. Please try again.');
+      const message = err.response?.data?.message || 'Verification failed. Please try again.';
+      if (message.includes('Too many incorrect attempts')) setOtp('');
+      setErrorMessage(message);
     } finally {
+      verifyInProgress.current = false;
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    if (loading || !/^\d{6}$/.test(otp) || lastAutoSubmittedOtp.current === otp) return;
+    lastAutoSubmittedOtp.current = otp;
+    void handleVerifyOtp();
+  }, [loading, otp]);
+
   const handleResendOtp = async () => {
+    if (loading || !canResend) return;
     setLoading(true);
+    setError('');
+    setErrorMessage(null);
     try {
       const response = await apiService.loginRequestOtp(mobile, purpose);
       if (response.success) {
         setResendTimer(30);
         setCanResend(false);
         setOtp('');
+        lastAutoSubmittedOtp.current = '';
+        setError('');
+        setErrorMessage(null);
         setDevOtp(response.data?.devOtp ? String(response.data.devOtp) : '');
       } else {
         setError(response.message || 'Failed to resend OTP');
@@ -220,7 +243,7 @@ export const OtpScreen: React.FC<OtpScreenProps> = ({ route, navigation }) => {
                 onPress={() => setOtp(devOtp)}
               >
                 <Text style={styles.developmentOtp}>
-                  Development OTP: {devOtp} · Tap to fill
+                  Development OTP: {devOtp} · Tap to fill and verify
                 </Text>
               </TouchableOpacity>
             ) : null}

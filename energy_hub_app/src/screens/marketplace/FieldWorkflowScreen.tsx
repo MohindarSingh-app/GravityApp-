@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { isAxiosError } from 'axios';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -9,7 +9,7 @@ import { SignaturePad } from '../../components/SignaturePad';
 import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { captureJobLocation, watchActiveJobLocation } from '../../services/jobLocation';
-import { DEMO_MODE_ENABLED } from '../../../../shared/api-config';
+import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 import { launchImageLibraryAsync } from '../../services/imagePicker';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 
@@ -77,6 +77,8 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   );
   const [appIsActive, setAppIsActive] = useState(AppState.currentState === 'active');
   const [completion, setCompletion] = useState<any>(null);
+  const [customerPayment, setCustomerPayment] = useState<any>(null);
+  const tripLocationUpload = useRef(false);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -92,6 +94,12 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       const nextJob = response.data;
       setJob(nextJob);
       onJobChange?.(nextJob);
+      if (nextJob.stage === 'photos_done' && /^QS-\d{4}-\d{6}$/.test(String(nextJob.referenceId || ''))) {
+        const paymentResponse = await apiService.getCustomerPaymentStatus(jobId);
+        setCustomerPayment(paymentResponse.data || null);
+      } else {
+        setCustomerPayment(null);
+      }
       if (nextJob.quote?.status === 'rejected') {
         setServiceCharge(String(nextJob.quote.serviceCharge || 0));
         setParts((nextJob.quote.parts || []).length
@@ -107,6 +115,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
         checked_in: 2,
         diagnosed: 3,
         parts_used: 4,
+        customer_declined: 3,
         photos_done: 5,
         completed: 6,
       };
@@ -146,6 +155,81 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     }, 8000);
     return () => clearInterval(timer);
   }, [appIsActive, job?.quote?.status, jobId]);
+
+  useEffect(() => {
+    if (job?.stage !== 'photos_done' || job?.status !== 'in_progress' || !appIsActive) return undefined;
+    const timer = setInterval(() => {
+      void loadJob(true);
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [appIsActive, job?.stage, job?.status, jobId]);
+
+  useEffect(() => {
+    const travelling = job?.jobType === 'service'
+      && job?.status === 'accepted'
+      && job?.stage === 'accepted';
+    if (!travelling || !appIsActive || locationTrackingAllowed === false) {
+      if (travelling && !appIsActive) {
+        setTrackingNotice('Trip GPS pauses while the app is in the background; the distance estimate may be incomplete.');
+      }
+      return;
+    }
+
+    let disposed = false;
+    let stopWatching: (() => void) | null = null;
+    setTrackingNotice('Trip GPS is active only while this app is open.');
+    void watchActiveJobLocation(
+      async (location) => {
+        if (disposed || tripLocationUpload.current) return;
+        tripLocationUpload.current = true;
+        try {
+          const response = await apiService.recordTripLocation(jobId, location);
+          const trip = response.data?.trip;
+          if (trip && !disposed) {
+            setJob((current: any) => current ? { ...current, trip } : current);
+            if (job) onJobChange?.({ ...job, trip });
+            setTrackingNotice('Trip distance is being estimated from foreground GPS. No payment is collected automatically.');
+          }
+        } catch (locationError: unknown) {
+          if (isAxiosError(locationError) && locationError.response?.status === 409) {
+            stopWatching?.();
+            setTrackingNotice('Trip tracking has stopped because the job is no longer travelling to the site.');
+          } else {
+            setTrackingNotice('Trip GPS could not update. The travel estimate may be incomplete.');
+          }
+        } finally {
+          tripLocationUpload.current = false;
+        }
+      },
+      (permissionDenied) => {
+        if (permissionDenied) {
+          setLocationTrackingAllowed(false);
+          setTrackingNotice('Location permission is off. Trip distance cannot be verified.');
+        } else {
+          setTrackingNotice('GPS is temporarily unavailable; trip distance may be incomplete.');
+        }
+      },
+    ).then((watch) => {
+      if (disposed) {
+        watch.stop();
+        return;
+      }
+      if (watch.status === 'denied') {
+        setLocationTrackingAllowed(false);
+        setTrackingNotice('Location permission is off. Trip distance cannot be verified.');
+      } else {
+        stopWatching = watch.stop;
+        setLocationTrackingAllowed(true);
+      }
+    }).catch(() => {
+      if (!disposed) setTrackingNotice('GPS could not start. Trip distance may be incomplete.');
+    });
+
+    return () => {
+      disposed = true;
+      stopWatching?.();
+    };
+  }, [appIsActive, job?.jobType, job?.stage, job?.status, jobId, locationTrackingAllowed, onJobChange]);
 
   useEffect(() => {
     const activeStages = ['checked_in', 'diagnosed', 'parts_used', 'photos_done'];
@@ -221,6 +305,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
         const updatedJob = job
           ? {
             ...job,
+            ...(response.data?.trip ? { trip: response.data.trip } : {}),
             stage: ['accepted', 'checked_in', 'diagnosed', 'parts_used', 'photos_done', 'completed'][nextStep - 1],
             status: nextStep >= 2 ? 'in_progress' : job.status,
           }
@@ -342,6 +427,10 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   };
 
   const requestCustomerOtp = async () => {
+    if (customerPayment?.status !== 'paid') {
+      setError('The customer must pay the approved service amount before sign-off.');
+      return;
+    }
     setOtpDeliveryMessage('');
     setDevelopmentOtp('');
     const response = await runAction(() => apiService.requestCompletionOtp(jobId));
@@ -355,14 +444,23 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   };
 
   const savePhotos = async () => {
-    if (!beforePhoto || !afterPhoto) {
+    if ((!beforePhoto || !afterPhoto) && !DEMO_MODE_ENABLED) {
       setError('Both before and after photos are required.');
       return;
     }
-    await runAction(() => apiService.savePhotos(jobId, [
-      { type: 'before', fileName: beforePhoto.fileName, fileRef: beforePhoto.uri },
-      { type: 'after', fileName: afterPhoto.fileName, fileRef: afterPhoto.uri },
+    const response = await runAction(() => apiService.savePhotos(jobId, [
+      {
+        type: 'before',
+        fileName: beforePhoto?.fileName || 'demo-before-photo-not-uploaded.jpg',
+        fileRef: beforePhoto?.uri || 'demo://not-uploaded/before',
+      },
+      {
+        type: 'after',
+        fileName: afterPhoto?.fileName || 'demo-after-photo-not-uploaded.jpg',
+        fileRef: afterPhoto?.uri || 'demo://not-uploaded/after',
+      },
     ]), 5);
+    if (response?.success) await loadJob(true);
   };
 
   if (loading) return <View style={[styles.center, embedded && styles.embeddedLoading]}><ActivityIndicator color={theme.colors.primary} /></View>;
@@ -407,6 +505,24 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
         </View>
         {jobLocation ? <Text style={styles.locationText} numberOfLines={2}>{jobLocation}</Text> : null}
         {trackingNotice ? <Text style={styles.notice}>{trackingNotice}</Text> : null}
+        {job?.jobType === 'service' && job?.trip ? (
+          <View style={styles.progressCard}>
+            <Text style={styles.progressTitle}>Travel estimate · ₹{job.trip.perKmRate}/km</Text>
+            <Text style={styles.notice}>Travelled {Number(job.trip.travelledKm || 0).toFixed(2)} km</Text>
+            <Text style={styles.notice}>
+              Visit after arrival: {job.trip.visitEstimateAmount == null
+                ? `₹${job.trip.minimumVisitFee} minimum + ₹${job.trip.perKmRate}/km`
+                : `₹${Number(job.trip.visitEstimateAmount).toLocaleString('en-IN')}`}
+            </Text>
+            <Text style={styles.notice}>
+              Cancellation now (outbound + estimated return): ₹{Number(job.trip.cancellationEstimateAmount || 0).toLocaleString('en-IN')}
+            </Text>
+            {job.trip.trackingQuality !== 'verified' ? (
+              <Text style={styles.notice}>GPS distance is incomplete and requires review; these amounts are estimates only.</Text>
+            ) : null}
+            <Text style={styles.notice}>Foreground GPS only. No automatic payment or charge is made in this app.</Text>
+          </View>
+        ) : null}
         {isTrackingJobActive && locationTrackingAllowed === false ? (
           <AppButton title="Enable live location" onPress={enableLiveLocation} style={styles.finishButton} />
         ) : null}
@@ -486,7 +602,9 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 ) : null}
                 {number === 3 ? (
                   <>
-                    {job?.quote?.status === 'approved' ? (
+                    {job?.stage === 'customer_declined' ? (
+                      <Text style={styles.notice}>The customer declined the estimate. Do not continue repair work; the customer is completing the visit-fee flow.</Text>
+                    ) : job?.quote?.status === 'approved' ? (
                       <Text style={styles.notice}>The customer approved this estimate. Continue with the agreed work.</Text>
                     ) : job?.quote?.status === 'pending_customer' ? (
                       <>
@@ -524,24 +642,42 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                 ) : null}
                 {number === 4 ? (
                   <>
-                    <Text style={styles.body}>Add the required before and after photos as proof of the work.</Text>
+                    <Text style={styles.body}>
+                      {DEMO_MODE_ENABLED
+                        ? 'Select before and after photos if available; demo mode lets you continue without uploading them.'
+                        : 'Add the required before and after photos as proof of the work.'}
+                    </Text>
                     <PhotoPicker label="Before" photo={beforePhoto} onPress={() => choosePhoto('before')} />
                     <PhotoPicker label="After" photo={afterPhoto} onPress={() => choosePhoto('after')} />
                     <Text style={styles.notice}>Photo references are saved with the job. Cloud image upload is not configured.</Text>
-                    <AppButton title="Save photos" onPress={savePhotos} loading={working} disabled={!active} />
+                    {DEMO_MODE_ENABLED ? (
+                      <Text style={styles.notice}>Demo mode: photos are optional; continue with placeholder references to test payment and sign-off. No image is uploaded.</Text>
+                    ) : null}
+                    <AppButton
+                      title={DEMO_MODE_ENABLED ? 'Continue to sign-off (demo)' : 'Save photos'}
+                      onPress={savePhotos}
+                      loading={working}
+                      disabled={!active}
+                    />
                   </>
                 ) : null}
                 {number === 5 ? (
                   <>
-                    <Text style={styles.body}>Confirm each item with the customer and enter their sign-off OTP to complete the job.</Text>
+                    <Text style={styles.body}>The customer pays the approved amount after the photo step is complete. Then request their sign-off OTP to complete the job.</Text>
                     {/^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || '')) ? (
                       <>
+                        <Text style={styles.notice}>
+                          Customer payment: {customerPayment?.status || 'checking'} · ₹{Number(customerPayment?.amount || 0).toLocaleString('en-IN')}
+                        </Text>
+                        {customerPayment?.status !== 'paid' ? (
+                          <Text style={styles.notice}>Waiting for the customer to complete payment. Sign-off OTP is locked until payment is confirmed.</Text>
+                        ) : null}
                         <AppButton
                           title="Send customer sign-off OTP"
                           variant="outline"
                           onPress={requestCustomerOtp}
                           loading={working}
-                          disabled={!active}
+                          disabled={!active || customerPayment?.status !== 'paid'}
                         />
                         {otpDeliveryMessage ? <Text style={styles.notice}>{otpDeliveryMessage}</Text> : null}
                         {developmentOtp ? (
@@ -560,7 +696,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                     <AppTextInput label="Customer OTP" value={customerOtp} onChangeText={(value) => setCustomerOtp(value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit OTP" keyboardType="number-pad" maxLength={6} />
                     <Text style={styles.sigLabel}>Customer signature</Text>
                     <SignaturePad onChange={setCustomerSigned} />
-                    <AppButton title="Complete job" onPress={complete} loading={working} disabled={!active || !customerOtp || !customerSigned || CHECKLIST.some((item) => !checklist[item.id])} />
+                    <AppButton title="Complete job" onPress={complete} loading={working} disabled={!active || ( /^QS-\d{4}-\d{6}$/.test(String(job?.referenceId || '')) && customerPayment?.status !== 'paid') || !customerOtp || !customerSigned || CHECKLIST.some((item) => !checklist[item.id])} />
                   </>
                 ) : null}
                 {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

@@ -70,6 +70,12 @@ export function ServiceReviewScreen() {
   const categoryCode = draft.categoryCode || '';
   const progress = phaseProgress(trail, 'review');
   const site = sites.find((item) => item.id === draft.siteId) || null;
+  const siteHasPin = !!site
+    && site.latitude !== null && site.latitude !== undefined && site.latitude !== ''
+    && site.longitude !== null && site.longitude !== undefined && site.longitude !== ''
+    && Number.isFinite(Number(site.latitude)) && Number(site.latitude) >= -90 && Number(site.latitude) <= 90
+    && Number.isFinite(Number(site.longitude)) && Number(site.longitude) >= -180 && Number(site.longitude) <= 180;
+  const needsSitePin = /map pin/i.test(formError);
   const activeSites = sites.filter((item) => !item.status || item.status === 'active');
   const rows = [
     { label: 'Company', value: company && company.companyName },
@@ -79,6 +85,7 @@ export function ServiceReviewScreen() {
       address: draft.siteAddress,
       siteType: draft.siteType,
     }),
+    { label: 'Site map pin', value: siteHasPin ? 'Pinned' : 'Missing — required for partner matching' },
   ];
 
   useFocusEffect(useCallback(() => {
@@ -145,6 +152,10 @@ export function ServiceReviewScreen() {
     const siteProblem = siteErrors(draft);
     if (pathProblem || siteProblem) {
       setFormError(pathProblem || siteProblem.siteId);
+      return;
+    }
+    if (site && !siteHasPin) {
+      setFormError('Add a map pin to this site before requesting an Energy Hub specialist.');
       return;
     }
     setFormError('');
@@ -266,6 +277,16 @@ export function ServiceReviewScreen() {
     >
       <Text style={type.display} accessibilityRole="header">Confirm the request</Text>
       <Text style={type.muted}>Tap any detail to change it. Nothing is saved until you submit.</Text>
+      {needsSitePin ? (
+        <Button
+          title="Update site location"
+          variant="secondary"
+          onPress={() => {
+            const parent = navigation.getParent();
+            if (parent) parent.navigate('SitesList');
+          }}
+        />
+      ) : null}
       <View style={[styles.card, {
         backgroundColor: colors.surface,
         borderColor: colors.border,

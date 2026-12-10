@@ -18,10 +18,11 @@ jest.mock('../../../services/api', () => ({
   },
 }));
 
-jest.mock('../../../../../shared/api-config', () => ({ DEMO_MODE_ENABLED: false }));
+jest.mock('../../../config/demoBuild', () => ({ DEMO_MODE_ENABLED: false }));
 
 describe('OtpScreen', () => {
-  it('shows and fills a server-provided development OTP without demo-build mode', () => {
+  it('shows and fills a server-provided development OTP without demo-build mode', async () => {
+    mockVerifyOtp.mockClear().mockResolvedValue({ success: false, message: 'OTP verification failed' });
     const navigation = { replace: jest.fn() };
     const screen = render(
       <UserPreferencesProvider>
@@ -32,9 +33,77 @@ describe('OtpScreen', () => {
       </UserPreferencesProvider>
     );
 
-    expect(screen.getByText('Development OTP: 482910 · Tap to fill')).toBeTruthy();
+    expect(screen.getByText('Development OTP: 482910 · Tap to fill and verify')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Fill development OTP'));
     expect(screen.getByLabelText('One-time password').props.value).toBe('482910');
+    await waitFor(() => expect(screen.getByText('OTP verification failed')).toBeTruthy());
+  });
+
+  it('auto-verifies a filled development OTP and routes an approved partner to Home', async () => {
+    mockLogin.mockClear().mockResolvedValue(undefined);
+    mockVerifyOtp.mockClear().mockResolvedValue({
+      success: true,
+      data: {
+        token: 'partner-token',
+        refreshToken: 'partner-refresh-token',
+        user: {
+          id: 12,
+          mobile: '9000000015',
+          email: 'partner@example.com',
+          role: 'service_partner',
+          status: 'approved',
+        },
+        requiresRegistration: false,
+      },
+    });
+    const navigation = { replace: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <OtpScreen
+          route={{ params: { mobile: '9000000015', purpose: 'login', devOtp: '482910' } }}
+          navigation={navigation}
+        />
+      </UserPreferencesProvider>
+    );
+
+    fireEvent.press(screen.getByLabelText('Fill development OTP'));
+
+    await waitFor(() => expect(mockLogin).toHaveBeenCalledWith(
+      'partner-token',
+      expect.objectContaining({ id: 12, role: 'service_partner' }),
+      { name: 'Home' },
+    ));
+    expect(mockVerifyOtp).toHaveBeenCalledWith('9000000015', '482910', 'login');
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('explains when a stale server response has no approved role to select', async () => {
+    mockLogin.mockClear();
+    mockVerifyOtp.mockClear().mockResolvedValue({
+      success: true,
+      data: {
+        requiresRoleSelection: true,
+        roleSelectionToken: 'role-token',
+        availableRoles: [],
+      },
+    });
+    const navigation = { replace: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <OtpScreen
+          route={{ params: { mobile: '9000000015', purpose: 'login', devOtp: '482910' } }}
+          navigation={navigation}
+        />
+      </UserPreferencesProvider>
+    );
+
+    fireEvent.press(screen.getByLabelText('Fill development OTP'));
+
+    await waitFor(() => expect(
+      screen.getByText('No approved partner role is available for this number yet. Please check your application status.')
+    ).toBeTruthy());
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it('routes a provisioned administrator to dispatcher scheduling', async () => {
@@ -73,5 +142,28 @@ describe('OtpScreen', () => {
       { name: 'AdminSchedule' },
     ));
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('clears the exhausted OTP and shows the server attempt-limit message', async () => {
+    mockVerifyOtp.mockRejectedValue({
+      response: { data: { message: 'Too many incorrect attempts. Request a new OTP.' } },
+    });
+    const navigation = { replace: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <OtpScreen
+          route={{ params: { mobile: '9000000015', purpose: 'login', devOtp: '482910' } }}
+          navigation={navigation}
+        />
+      </UserPreferencesProvider>
+    );
+
+    fireEvent.press(screen.getByLabelText('Fill development OTP'));
+    fireEvent.press(screen.getByText('Verify & Continue'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Too many incorrect attempts. Request a new OTP.')).toBeTruthy();
+      expect(screen.getByLabelText('One-time password').props.value).toBe('');
+    });
   });
 });

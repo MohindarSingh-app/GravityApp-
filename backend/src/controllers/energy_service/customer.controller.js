@@ -130,6 +130,15 @@ async function ticketHistory(req, res) {
   sendSuccess(res, await repair.ticketHistory(req.user, req.params.id));
 }
 
+async function getRepairRating(req, res) {
+  sendSuccess(res, await repair.getRepairRating(req.user, req.params.id));
+}
+
+async function submitRepairRating(req, res) {
+  const result = await repair.submitRepairRating(req.user, req.params.id, req.body, req);
+  sendSuccess(res, result, result.alreadySubmitted ? 200 : 201);
+}
+
 async function listProjectCategories(req, res) {
   sendSuccess(res, await project.listCategories(req.user));
 }
@@ -183,6 +192,10 @@ async function getServiceRequest(req, res) {
   sendSuccess(res, await services.getRequest(req.user, req.params.id));
 }
 
+async function getServiceCancellationEstimate(req, res) {
+  sendSuccess(res, await services.getCancellationEstimate(req.user, req.params.id));
+}
+
 async function getServiceRating(req, res) {
   sendSuccess(res, await services.getServiceRating(req.user, req.params.id));
 }
@@ -194,6 +207,10 @@ async function submitServiceRating(req, res) {
 
 async function getServiceLiveLocation(req, res) {
   sendSuccess(res, await services.getLiveLocation(req.user, req.params.id));
+}
+
+async function getNearbyServicePartners(req, res) {
+  sendSuccess(res, await services.getNearbyPartners(req.user, req.params.id));
 }
 
 async function listServiceMessages(req, res) {
@@ -231,6 +248,15 @@ async function createServicePaymentLink(req, res) {
 
 async function completeDemoServicePayment(req, res) {
   sendSuccess(res, await servicePayments.completeDemoPayment(req.user, req.params.id), 200, 'Demo payment completed without a charge.');
+}
+
+async function completeDemoServiceTravelPayment(req, res) {
+  sendSuccess(
+    res,
+    await services.completeTravelFeePayment(req.user, req.params.id, req),
+    200,
+    'Demo visit-fee payment completed without a charge.',
+  );
 }
 
 async function getServiceSchedule(req, res) {
@@ -343,6 +369,8 @@ module.exports = {
   cancelTicket,
   setTicketStatus,
   ticketHistory,
+  getRepairRating,
+  submitRepairRating,
   listProjectCategories,
   listProjectRequests,
   getProjectRequest,
@@ -356,9 +384,11 @@ module.exports = {
   categoryServices,
   listServiceRequests,
   getServiceRequest,
+  getServiceCancellationEstimate,
   getServiceRating,
   submitServiceRating,
   getServiceLiveLocation,
+  getNearbyServicePartners,
   listServiceMessages,
   sendServiceMessage,
   blockServiceConversation,
@@ -368,6 +398,7 @@ module.exports = {
   getServicePayment,
   createServicePaymentLink,
   completeDemoServicePayment,
+  completeDemoServiceTravelPayment,
   getServiceSchedule,
   decideServiceSchedule,
   getServiceMilestonePayment,

@@ -25,12 +25,22 @@ if ($serial) {
 }
 
 $env:ANDROID_SERIAL = $serial
+$apiListening = Test-NetConnection -ComputerName 127.0.0.1 -Port 3000 -InformationLevel Quiet
+if (-not $apiListening) {
+  throw 'The local API is not reachable at 127.0.0.1:3000. Start the backend before installing the app.'
+}
+
 $androidDirectory = Join-Path $PSScriptRoot '..\android'
 Push-Location $androidDirectory
 try {
   & .\gradlew.bat app:installDebug
   if ($LASTEXITCODE -ne 0) {
     throw "Gradle failed to build or install the debug app (exit code $LASTEXITCODE)."
+  }
+
+  & $adbCommand.Source -s $serial reverse tcp:3000 tcp:3000
+  if ($LASTEXITCODE -ne 0) {
+    throw "Failed to forward the local API (port 3000) to the Wi-Fi device (exit code $LASTEXITCODE)."
   }
 
   & $adbCommand.Source -s $serial reverse tcp:8081 tcp:8081

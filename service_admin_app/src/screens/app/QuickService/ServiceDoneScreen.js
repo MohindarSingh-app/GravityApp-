@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
@@ -7,20 +7,26 @@ import { EmptyState } from '../../../components/EmptyState';
 import { Facts } from '../../../components/Facts';
 import { FlowScreen } from '../../../components/FlowScreen';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
+import { ServicePartnerMap } from '../../../components/tracking/ServicePartnerMap';
+import { JobMessagesPanel } from '../../../components/tracking/JobMessagesPanel';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
-
-const { DEMO_MODE_ENABLED } = require('../../../../../shared/api-config');
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 
 const ACTION_ROUTES = {
   repair_center: 'RepairCenter',
 };
+const CANCELLABLE_STATUSES = ['searching', 'assigned', 'scheduled', 'in_progress'];
 
 function whenLabel(value) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleString();
+}
+
+function formatMoney(value) {
+  return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function acceptedRequest(request, confirmation) {
@@ -41,9 +47,13 @@ export function ServiceDoneScreen() {
   const confirmation = route.params && route.params.confirmation;
   const [request, setRequest] = useState(initial);
   const [payment, setPayment] = useState(null);
+  const [travelPayment, setTravelPayment] = useState(null);
+  const [mapData, setMapData] = useState(null);
   const [error, setError] = useState('');
+  const [estimateModalVisible, setEstimateModalVisible] = useState(false);
   const [quoteWorking, setQuoteWorking] = useState(false);
   const [paymentWorking, setPaymentWorking] = useState(false);
+  const [cancellationWorking, setCancellationWorking] = useState(false);
   const [ratingInfo, setRatingInfo] = useState(null);
   const [selectedRating, setSelectedRating] = useState(0);
   const [ratingFeedback, setRatingFeedback] = useState('');
@@ -51,8 +61,34 @@ export function ServiceDoneScreen() {
   const [ratingError, setRatingError] = useState('');
   const requestId = request && request.id;
   const requestStatus = request && request.status;
+  const quoteId = request && request.quote && request.quote.id;
+  const quoteRevision = request && request.quote && request.quote.revision;
+  const quoteStatus = request && request.quote && request.quote.status;
   const paymentStatus = payment && payment.status;
   const ok = acceptedRequest(request, confirmation);
+  const previousStatus = useRef(requestStatus);
+  const shownEstimate = useRef(null);
+
+  useEffect(() => {
+    if (quoteStatus === 'pending_customer') {
+      const quoteKey = String(quoteId || quoteRevision || '');
+      if (quoteKey && shownEstimate.current !== quoteKey) {
+        shownEstimate.current = quoteKey;
+        setEstimateModalVisible(true);
+      }
+    } else {
+      setEstimateModalVisible(false);
+    }
+  }, [quoteId, quoteRevision, quoteStatus]);
+
+  const refreshMap = useCallback(async () => {
+    if (!ok || !requestId) return;
+    try {
+      setMapData(await customerApi.serviceNearbyPartners(requestId));
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  }, [ok, requestId]);
 
   const loadRating = useCallback(async () => {
     if (!ok || !requestId) return;
@@ -75,19 +111,33 @@ export function ServiceDoneScreen() {
       const data = await customerApi.serviceRequest(requestId);
       if (data && data.serviceRequest && data.serviceRequest.requestNumber) {
         const nextRequest = data.serviceRequest;
+        if (previousStatus.current === 'searching' && nextRequest.status === 'assigned') {
+          Alert.alert(
+            'Specialist accepted your request',
+            `${nextRequest.assignedEngineerName || 'An Energy Hub specialist'} accepted request ${nextRequest.requestNumber}.`,
+          );
+        }
+        previousStatus.current = nextRequest.status;
         setRequest(nextRequest);
-        if (nextRequest.status === 'completed') {
+        const finalPaymentReady = nextRequest.status === 'completed'
+          || (nextRequest.status === 'in_progress' && nextRequest.marketplaceJobStage === 'photos_done');
+        const travelFeeFlow = nextRequest.marketplaceJobStage === 'customer_declined'
+          || nextRequest.tripFeeStatus === 'paid';
+        if (finalPaymentReady || travelFeeFlow) {
           const paymentData = await customerApi.servicePayment(requestId);
           setPayment(paymentData && paymentData.payment ? paymentData.payment : null);
+          setTravelPayment(paymentData && paymentData.travelFee ? paymentData.travelFee : null);
         } else {
           setPayment(null);
+          setTravelPayment(null);
         }
+        refreshMap();
         setError('');
       }
     } catch (err) {
       setError(getErrorMessage(err));
     }
-  }, [ok, requestId]);
+  }, [ok, refreshMap, requestId]);
 
   useFocusEffect(useCallback(() => {
     const active = ['searching', 'assigned', 'scheduled', 'in_progress'].includes(requestStatus);
@@ -97,6 +147,14 @@ export function ServiceDoneScreen() {
     const timer = setInterval(refresh, 12000);
     return () => clearInterval(timer);
   }, [ok, refresh, requestId, requestStatus, paymentStatus]));
+
+  useFocusEffect(useCallback(() => {
+    const active = ['searching', 'assigned', 'scheduled', 'in_progress'].includes(requestStatus);
+    if (!ok || !requestId || !active) return undefined;
+    refreshMap();
+    const timer = setInterval(refreshMap, 5000);
+    return () => clearInterval(timer);
+  }, [ok, refreshMap, requestId, requestStatus]));
 
   useFocusEffect(useCallback(() => {
     if (requestStatus !== 'completed') return undefined;
@@ -126,6 +184,21 @@ export function ServiceDoneScreen() {
     }
   }
 
+  async function payVisitFee() {
+    setPaymentWorking(true);
+    setError('');
+    try {
+      const data = await customerApi.completeDemoServiceTravelPayment(requestId);
+      if (data && data.serviceRequest) setRequest(data.serviceRequest);
+      setTravelPayment(data && data.travelFee ? data.travelFee : null);
+      await refresh();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setPaymentWorking(false);
+    }
+  }
+
   async function decideQuote(decision) {
     setQuoteWorking(true);
     setError('');
@@ -136,10 +209,76 @@ export function ServiceDoneScreen() {
       } else {
         await refresh();
       }
+      setEstimateModalVisible(false);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setQuoteWorking(false);
+    }
+  }
+
+  function confirmCancellation(estimate) {
+    const amount = Number(estimate.amount || 0);
+    const distance = Number(estimate.totalBillableDistanceKm || 0);
+    const detail = amount > 0
+      ? `Estimated travel: ${distance.toFixed(2)} km · ₹${amount.toLocaleString('en-IN')}. This is an estimate only; no payment is collected in the app.`
+      : 'No partner travel fee is currently estimated. No payment is collected in the app.';
+    const quality = estimate.trackingQuality === 'verified'
+      ? ''
+      : '\nGPS tracking was incomplete, so the estimate may need manual review.';
+    Alert.alert('Review cancellation estimate', `${detail}${quality}`, [
+      { text: 'Keep request', style: 'cancel' },
+      {
+        text: 'Confirm cancellation',
+        style: 'destructive',
+        onPress: () => submitCancellation(estimate),
+      },
+    ]);
+  }
+
+  async function submitCancellation(estimate) {
+    setCancellationWorking(true);
+    setError('');
+    try {
+      const data = await customerApi.cancelServiceRequest(requestId, {
+        note: 'Cancelled by customer from Quick Service.',
+        confirmCancellationFee: true,
+        expectedCancellationFee: estimate.amount,
+      });
+      if (data && data.serviceRequest) {
+        setRequest(data.serviceRequest);
+      } else {
+        await refresh();
+      }
+    } catch (err) {
+      if (['CANCELLATION_FEE_CHANGED', 'CANCELLATION_FEE_CONFIRMATION_REQUIRED'].includes(err && err.code)) {
+        try {
+          const updatedEstimate = err.details && typeof err.details.amount === 'number'
+            ? err.details
+            : (await customerApi.serviceCancellationEstimate(requestId)).cancellationEstimate;
+          setError('The travel estimate changed. Review the updated amount before cancelling.');
+          confirmCancellation(updatedEstimate);
+        } catch (estimateError) {
+          setError(getErrorMessage(estimateError));
+        }
+      } else {
+        setError(getErrorMessage(err));
+      }
+    } finally {
+      setCancellationWorking(false);
+    }
+  }
+
+  async function cancelRequest() {
+    setCancellationWorking(true);
+    setError('');
+    try {
+      const data = await customerApi.serviceCancellationEstimate(requestId);
+      confirmCancellation(data.cancellationEstimate || { amount: 0 });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setCancellationWorking(false);
     }
   }
 
@@ -189,6 +328,12 @@ export function ServiceDoneScreen() {
     .join(' · ');
   const address = [request.siteAddress, request.siteCity].filter(Boolean).join(', ');
   const actionRoute = request.nextAction ? ACTION_ROUTES[request.nextAction] : '';
+  const finalPaymentReady = request.status === 'completed'
+    || (request.status === 'in_progress' && request.marketplaceJobStage === 'photos_done');
+  const visitFeeFlow = request.marketplaceJobStage === 'customer_declined' || request.tripFeeStatus === 'paid';
+  const travelFeeDue = request.marketplaceJobStage === 'customer_declined'
+    && request.tripFeeStatus === 'payment_due'
+    && travelPayment?.status !== 'paid';
 
   return (
     <FlowScreen
@@ -210,15 +355,30 @@ export function ServiceDoneScreen() {
               }}
             />
           ) : null}
-          {request.status === 'completed' && payment && payment.amount > 0 && payment.status !== 'paid' && payment.status !== 'not_due' ? (
+          {finalPaymentReady && payment && payment.amount > 0 && payment.status !== 'paid' && payment.status !== 'not_due' ? (
             <Button
               title={paymentWorking
                 ? (DEMO_MODE_ENABLED ? 'Completing demo payment…' : 'Preparing secure payment…')
                 : DEMO_MODE_ENABLED
-                  ? `Complete demo payment · ₹${Number(payment.amount || 0).toLocaleString('en-IN')}`
+                  ? 'Simulate payment success'
                   : `Pay ₹${Number(payment.amount || 0).toLocaleString('en-IN')} online`}
               loading={paymentWorking}
               onPress={payOnline}
+            />
+          ) : null}
+          {travelFeeDue && DEMO_MODE_ENABLED ? (
+            <Button
+              title={paymentWorking ? 'Completing demo visit payment…' : `Simulate visit-fee payment · ₹${Number(request.tripFeeAmount || 0).toLocaleString('en-IN')}`}
+              loading={paymentWorking}
+              onPress={payVisitFee}
+            />
+          ) : null}
+          {CANCELLABLE_STATUSES.includes(request.status) && request.marketplaceJobStage !== 'customer_declined' ? (
+            <Button
+              title="Cancel request"
+              variant="danger"
+              loading={cancellationWorking}
+              onPress={cancelRequest}
             />
           ) : null}
           <Button title="Back to dashboard" onPress={dashboard} />
@@ -229,7 +389,14 @@ export function ServiceDoneScreen() {
       <Text style={type.muted}>
         {request.statusLabel || request.status}
         {request.status === 'searching' ? ' A specialist is shown here after the service assigns one.' : ''}
+        {request.status === 'cancelled' && request.tripFeeStatus !== 'paid' ? ' No payment was collected in the app.' : ''}
+        {request.status === 'cancelled' && request.tripFeeStatus === 'paid' ? ' The visit/travel fee was simulated as paid; no real money was charged.' : ''}
       </Text>
+      {request.assignedEngineerName ? (
+        <Text style={[type.muted, { fontWeight: '700' }]}>
+          Accepted by {request.assignedEngineerName}
+        </Text>
+      ) : null}
       {confirmation.offerDispatchStatus === 'offers_created' ? (
         <Text style={type.muted}>Matching online specialists have been notified about this request.</Text>
       ) : confirmation.offerDispatchStatus === 'no_matching_online_partners' ? (
@@ -238,29 +405,164 @@ export function ServiceDoneScreen() {
         <Text style={type.muted}>The request was saved, but partner offers could not be sent yet. It remains visible in the service queue.</Text>
       ) : null}
       <StatusBadge label={request.statusLabel || request.status} status={request.status} />
-      <Text style={type.muted}>
-        Completion OTP: after the partner finishes the work and requests sign-off, a 6-digit code is sent to your registered phone (or email if no phone is available). Share it with the partner; it is entered in the Energy Hub app, not on this screen.
-      </Text>
-      {request.status === 'completed' && payment ? (
+      {['searching', 'assigned', 'scheduled', 'in_progress'].includes(request.status) ? (
         <View style={{ gap: 8 }}>
-          <Text style={[type.display, { fontSize: 18 }]}>Customer payment</Text>
-          {payment.demo ? (
-            <Text style={[type.muted, { color: colors.success }]}>
-              Demo payment completed. No real money was charged.
-            </Text>
-          ) : null}
+          <Text style={[type.display, { fontSize: 18 }]}>
+            {request.marketplacePartnerAssigned
+              ? 'Assigned specialist live location'
+              : `Nearby Energy Hub specialists · ${mapData?.nearbyCount || 0}`}
+          </Text>
+          <ServicePartnerMap
+            site={mapData?.site || { latitude: request.siteLatitude, longitude: request.siteLongitude }}
+            nearbyPartners={mapData?.nearbyPartners || []}
+            assigned={mapData?.assigned || null}
+          />
+        </View>
+      ) : null}
+      {request.marketplacePartnerAssigned && ['assigned', 'in_progress'].includes(request.status) ? (
+        <JobMessagesPanel requestId={requestId} />
+      ) : null}
+      {request.tripEstimate && request.marketplacePartnerAssigned ? (
+        <View style={{ gap: 6, padding: 12, borderWidth: 1, borderRadius: 12 }}>
+          <Text style={[type.display, { fontSize: 17 }]}>Travel estimate</Text>
           <Facts rows={[
-            { label: 'Amount', value: `₹${Number(payment.amount || 0).toLocaleString('en-IN')}` },
-            { label: 'Status', value: payment.status === 'paid' ? 'Payment confirmed' : payment.status === 'pending' ? 'Payment due' : payment.status === 'processing' ? 'Payment link is being prepared' : payment.status },
+            { label: 'Distance tracked', value: `${Number(request.tripEstimate.travelledKm || 0).toFixed(2)} km` },
+            { label: 'Visit after arrival', value: request.tripEstimate.visitEstimateAmount == null
+              ? `₹${request.tripEstimate.minimumVisitFee} minimum + ₹${request.tripEstimate.perKmRate}/km`
+              : `₹${Number(request.tripEstimate.visitEstimateAmount).toLocaleString('en-IN')}` },
+            { label: 'Cancel now', value: `₹${Number(request.tripEstimate.cancellationEstimateAmount || 0).toLocaleString('en-IN')} estimated` },
+            { label: 'GPS status', value: request.tripEstimate.trackingQuality === 'verified'
+              ? request.tripEstimate.trackingStatus
+              : 'Incomplete; manual review may be needed' },
           ]} />
-          {payment.status === 'paid' && payment.demo ? (
-            <Text style={type.muted}>Demo only — no real payment or partner payout was made.</Text>
-          ) : payment.status === 'paid' ? (
-            <Text style={type.muted}>Payment received. The partner payout will be processed separately.</Text>
-          ) : payment.amount <= 0 ? (
-            <Text style={type.muted}>The final service amount is not available yet. Contact support before making a payment.</Text>
+          <Text style={type.muted}>Travel GPS is foreground-only. These are estimates; no payment is collected automatically.</Text>
+        </View>
+      ) : null}
+      {request.marketplaceJobStage === 'photos_done' ? (
+        <Text style={type.muted}>
+          Review and pay the final service amount after the work photos are uploaded. The partner can request the sign-off OTP only after payment is confirmed.
+        </Text>
+      ) : null}
+      {request.quote && request.quote.status === 'pending_customer' ? (
+        <Modal
+          visible={estimateModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setEstimateModalVisible(false)}
+        >
+          <View style={styles.estimateBackdrop}>
+            <View style={[styles.estimateDialog, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <ScrollView contentContainerStyle={styles.estimateContent}>
+                <Text style={[type.display, { fontSize: 20 }]}>Review service estimate</Text>
+                <Text style={type.muted}>
+                  Estimate revision {request.quote.revision}. Approve before the specialist starts repair work.
+                </Text>
+                <View style={styles.estimateRows}>
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>Service charge</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.serviceCharge)}</Text>
+                  </View>
+                  {(request.quote.parts || []).map((part, index) => (
+                    <View key={`${part.name}-${index}`} style={styles.estimatePart}>
+                      <Text style={type.body}>{part.name} × {part.quantity}</Text>
+                      <Text style={type.muted}>
+                        {formatMoney(part.unitCost)} each · {formatMoney(part.lineTotal)}
+                      </Text>
+                    </View>
+                  ))}
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>Parts subtotal</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.partsTotal)}</Text>
+                  </View>
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>Subtotal</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.subtotalAmount)}</Text>
+                  </View>
+                  <View style={styles.estimateRow}>
+                    <Text style={type.body}>{`GST (${Number(request.quote.gstRate || 0)}%)`}</Text>
+                    <Text style={type.body}>{formatMoney(request.quote.gstAmount)}</Text>
+                  </View>
+                  <View style={[styles.estimateRow, styles.estimateTotal]}>
+                    <Text style={[type.display, { fontSize: 16 }]}>Total payable if approved</Text>
+                    <Text style={[type.display, { fontSize: 16 }]}>{formatMoney(request.quote.totalAmount)}</Text>
+                  </View>
+                </View>
+                <Text style={type.muted}>
+                  If you decline, no repair or parts charge is payable. Only the visit/travel fee applies
+                  {request.tripEstimate && request.tripEstimate.visitEstimateAmount != null
+                    ? `: ${formatMoney(request.tripEstimate.visitEstimateAmount)}`
+                    : ` (${formatMoney(request.tripEstimate && request.tripEstimate.minimumVisitFee)} minimum + ${formatMoney(request.tripEstimate && request.tripEstimate.perKmRate)}/km)`}.
+                </Text>
+                <Button
+                  title="Approve estimate"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('approve')}
+                />
+                <Button
+                  title="Decline · pay visit/travel fee only"
+                  variant="danger"
+                  loading={quoteWorking}
+                  onPress={() => decideQuote('reject')}
+                />
+                <Button
+                  title="Review later"
+                  variant="secondary"
+                  disabled={quoteWorking}
+                  onPress={() => setEstimateModalVisible(false)}
+                />
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+      {(finalPaymentReady || visitFeeFlow) && payment ? (
+        <View style={{ gap: 8 }}>
+          {visitFeeFlow ? (
+            <>
+              <Text style={[type.display, { fontSize: 18 }]}>Visit / travel fee</Text>
+              <Facts rows={[
+                { label: 'Amount', value: `₹${Number(request.tripFeeAmount || 0).toLocaleString('en-IN')}` },
+                { label: 'Status', value: travelPayment?.status === 'paid' ? 'Payment confirmed' : 'Payment due' },
+              ]} />
+              {travelPayment?.demo ? (
+                <Text style={[type.muted, { color: colors.success }]}>
+                  Demo visit payment completed. No real money was charged; the request is closed.
+                </Text>
+              ) : DEMO_MODE_ENABLED ? (
+                <Text style={type.muted}>
+                  Demo only: this simulates paying the server-calculated visit and travel estimate. No money is transferred.
+                </Text>
+              ) : (
+                <Text style={type.muted}>Travel-fee payments are not configured on this server.</Text>
+              )}
+            </>
           ) : (
-            <Text style={type.muted}>Pay securely online after the partner completes the service. Payment is confirmed by the server before partner payout.</Text>
+            <>
+              <Text style={[type.display, { fontSize: 18 }]}>Customer payment</Text>
+              {DEMO_MODE_ENABLED && payment.status !== 'paid' ? (
+                <Text style={type.muted}>
+                  Demo only: this marks the approved service total as simulated paid before sign-off. No real money is charged or transferred.
+                </Text>
+              ) : null}
+              {payment.demo ? (
+                <Text style={[type.muted, { color: colors.success }]}>
+                  Demo payment completed. No real money was charged.
+                </Text>
+              ) : null}
+              <Facts rows={[
+                { label: 'Amount', value: `₹${Number(payment.amount || 0).toLocaleString('en-IN')}` },
+                { label: 'Status', value: payment.status === 'paid' ? 'Payment confirmed' : payment.status === 'pending' ? 'Payment due' : payment.status === 'processing' ? 'Payment link is being prepared' : payment.status },
+              ]} />
+              {payment.status === 'paid' && payment.demo ? (
+                <Text style={type.muted}>Demo only — no real payment or partner payout was made.</Text>
+              ) : payment.status === 'paid' ? (
+                <Text style={type.muted}>Payment received. The partner payout will be processed separately.</Text>
+              ) : payment.amount <= 0 ? (
+                <Text style={type.muted}>The final service amount is not available yet. Contact support before making a payment.</Text>
+              ) : (
+                <Text style={type.muted}>Payment is confirmed by the server before sign-off and partner payout.</Text>
+              )}
+            </>
           )}
         </View>
       ) : null}
@@ -271,7 +573,13 @@ export function ServiceDoneScreen() {
             rows={[
               { label: 'Service charge', value: `₹${Number(request.quote.serviceCharge || 0).toLocaleString('en-IN')}` },
               { label: 'Parts', value: `₹${Number(request.quote.partsTotal || 0).toLocaleString('en-IN')}` },
-              { label: 'Total', value: `₹${Number(request.quote.totalAmount || 0).toLocaleString('en-IN')}` },
+              ...(request.quote.subtotalAmount === undefined
+                ? []
+                : [{ label: 'Subtotal', value: formatMoney(request.quote.subtotalAmount) }]),
+              ...(request.quote.gstAmount === undefined
+                ? []
+                : [{ label: `GST (${Number(request.quote.gstRate || 0)}%)`, value: formatMoney(request.quote.gstAmount) }]),
+              { label: 'Estimated total', value: formatMoney(request.quote.totalAmount) },
               { label: 'Decision', value: request.quote.status.replace(/_/g, ' ') },
             ]}
           />
@@ -284,13 +592,16 @@ export function ServiceDoneScreen() {
           {request.quote.status === 'pending_customer' ? (
             <>
               <Text style={type.muted}>Review the estimate before the partner continues with parts and repair work.</Text>
-              <Button title="Approve estimate" loading={quoteWorking} onPress={() => decideQuote('approve')} />
-              <Button title="Reject and request revision" variant="danger" loading={quoteWorking} onPress={() => decideQuote('reject')} />
+              <Button title="Review full estimate" variant="secondary" onPress={() => setEstimateModalVisible(true)} />
             </>
           ) : request.quote.status === 'approved' ? (
             <Text style={type.muted}>Estimate approved. The partner can continue the work.</Text>
           ) : request.quote.status === 'rejected' ? (
-            <Text style={type.muted}>The partner has been asked to submit a revised estimate.</Text>
+            <Text style={type.muted}>
+              {request.tripFeeStatus === 'paid'
+                ? 'Service declined and the visit/travel fee was paid. The request is closed.'
+                : 'Service declined. The server calculated a visit and travel fee; pay it to close the request and release the specialist.'}
+            </Text>
           ) : null}
         </View>
       ) : null}
@@ -380,6 +691,39 @@ export function ServiceDoneScreen() {
 }
 
 const styles = {
+  estimateBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  estimateDialog: {
+    maxHeight: '85%',
+    borderWidth: 1,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  estimateContent: {
+    gap: 14,
+    padding: 20,
+  },
+  estimateRows: {
+    gap: 8,
+  },
+  estimateRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  estimatePart: {
+    gap: 2,
+    paddingLeft: 12,
+  },
+  estimateTotal: {
+    borderTopWidth: 1,
+    borderTopColor: '#cbd2dc',
+    paddingTop: 10,
+  },
   ratingCard: {
     gap: 10,
     padding: 14,

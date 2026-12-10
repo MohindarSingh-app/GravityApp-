@@ -23,6 +23,7 @@ import { WorkshopJobDetailScreen } from '../screens/marketplace/WorkshopJobDetai
 import { SupplierCatalogScreen } from '../screens/marketplace/SupplierCatalogScreen';
 import { ScheduleScreen } from '../screens/marketplace/ScheduleScreen';
 import { PartnerProfileScreen } from '../screens/marketplace/PartnerProfileScreen';
+import { ReferralsScreen } from '../screens/marketplace/ReferralsScreen';
 import { EarningsScreen } from '../screens/marketplace/EarningsScreen';
 import { SpecializationsScreen } from '../screens/marketplace/SpecializationsScreen';
 import { JobCompletedScreen } from '../screens/marketplace/JobCompletedScreen';
@@ -43,8 +44,15 @@ export type RootStackParamList = {
   Otp: { mobile: string; purpose: 'login' | 'registration'; devOtp?: string };
   RoleSelect: { mobile: string; roleSelectionToken: string; roles: Array<{ userId: number; role: UserRole; status: string; registrationId?: number | null }> };
   Register: undefined;
-  PersonalInfo: { registrationId: string; mobile: string; email: string; partnerRole?: UserRole } | undefined;
-  Status: { registrationId: string; status: ApplicationStatus; message?: string };
+  PersonalInfo: {
+    registrationId: string;
+    mobile: string;
+    email: string;
+    partnerRole?: UserRole;
+    initialSection?: 'personal' | 'professional' | 'documents' | 'serviceArea';
+    resumeFromProfile?: boolean;
+  } | undefined;
+  Status: { registrationId: string; status: ApplicationStatus; message?: string; partnerName?: string };
   Jobs: { mode?: 'open' | 'mine' | 'delivery' } | undefined;
   JobDetail: { jobId: number; job?: any };
   MaskedCall: { jobId: number; job?: any };
@@ -56,6 +64,7 @@ export type RootStackParamList = {
   Schedule: undefined;
   AdminSchedule: undefined;
   PartnerProfile: undefined;
+  Referrals: undefined;
   Notifications: undefined;
   HelpSupport: undefined;
   Specializations: undefined;
@@ -111,6 +120,7 @@ const AuthenticatedScreens = (
     <Stack.Screen name="Earnings" component={EarningsScreen} />
     <Stack.Screen name="Schedule" component={ScheduleScreen} />
     <Stack.Screen name="PartnerProfile" component={PartnerProfileScreen} />
+    <Stack.Screen name="Referrals" component={ReferralsScreen} />
     <Stack.Screen name="Notifications" component={NotificationsScreen} />
     <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
     <Stack.Screen name="Specializations" component={SpecializationsScreen} />

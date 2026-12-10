@@ -13,6 +13,8 @@ export function Select({
   onChange,
   error,
   helper,
+  loading = false,
+  emptyMessage,
 }) {
   const { colors, radius, type } = useTheme();
   const [open, setOpen] = useState(false);
@@ -46,7 +48,6 @@ export function Select({
       >
         <Text
           style={[styles.value, { color: selected ? colors.text : colors.placeholder }]}
-          numberOfLines={1}
         >
           {selected ? selected.label : placeholder}
         </Text>
@@ -54,9 +55,11 @@ export function Select({
       </Pressable>
       {error ? (
         <Text style={[styles.error, { color: colors.danger }]}>{error}</Text>
+      ) : options.length === 0 && loading ? (
+        <Text style={[styles.emptyMessage, { color: colors.textTertiary }]}>Loading choices…</Text>
       ) : options.length === 0 ? (
-        <Text style={[styles.error, { color: colors.warning }]}>
-          Choices are not available for this field. Please try again later or contact support.
+        <Text style={[styles.emptyMessage, { color: emptyMessage ? colors.danger : colors.warning }]}>
+          {emptyMessage || 'Choices are not available for this field. Please try again later or contact support.'}
         </Text>
       ) : helper ? (
         <Text style={type.small}>{helper}</Text>
@@ -108,7 +111,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
   },
-  error: {
+  emptyMessage: {
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '600',

@@ -65,10 +65,13 @@ function workflowError(message, statusCode) {
 function parseMetadata(rows) {
   const metadata = {};
   for (const row of rows) {
-    const match = String(row.remarks || '').match(/GH_REPAIR_METADATA:(\{.*?\})(?:\n|$)/);
-    if (!match) continue;
+    const remark = String(row.remarks || '');
+    const prefix = 'GH_REPAIR_METADATA:';
+    const start = remark.indexOf(prefix);
+    if (start === -1) continue;
     try {
-      Object.assign(metadata, JSON.parse(match[1]));
+      const jsonText = remark.slice(start + prefix.length).split(/\r?\n/, 1)[0].trim();
+      Object.assign(metadata, JSON.parse(jsonText));
     } catch {}
   }
   return metadata;

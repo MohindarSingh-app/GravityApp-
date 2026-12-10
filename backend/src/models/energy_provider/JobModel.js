@@ -1,5 +1,6 @@
 const { db, nowIso } = require('../../db/energy_provider/index');
 const { insertInto, updateTable, parseJson } = require('./helpers');
+const { presentTripEstimate } = require('../../services/energy_provider/tripFees');
 
 const TABLE = 'jobs';
 
@@ -20,6 +21,29 @@ const JobModel = {
 
   findByReference: async (referenceId, handle = db) =>
     handle.get(`SELECT * FROM \`${TABLE}\` WHERE \`reference_id\` = ?`, [referenceId]),
+
+  lockOpenJob: async (id, handle = db) =>
+    handle.get(
+      `SELECT * FROM \`${TABLE}\` WHERE \`id\` = ? AND \`status\` = 'open'${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+      [id]
+    ),
+
+  lockOpenServiceJob: async (id, handle = db) =>
+    handle.get(
+      `SELECT * FROM \`${TABLE}\`
+        WHERE \`id\` = ? AND \`job_type\` = 'service'
+          AND \`target_role\` = 'service_partner' AND \`status\` = 'open'${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+      [id]
+    ),
+
+  lockAssignedServiceJob: async (id, partnerId, handle = db) =>
+    handle.get(
+      `SELECT * FROM \`${TABLE}\`
+        WHERE \`id\` = ? AND \`job_type\` = 'service'
+          AND \`assigned_partner_id\` = ? AND \`status\` = 'accepted'
+          AND \`stage\` = 'accepted'${db.driver === 'sqlite' ? '' : ' FOR UPDATE'}`,
+      [id, partnerId]
+    ),
 
   findAll: async (handle = db) => handle.query(`SELECT * FROM \`${TABLE}\` ORDER BY \`id\``),
 
@@ -81,6 +105,8 @@ const JobModel = {
         customer_otp: jobData.customerOtp || null,
         site_address: jobData.siteAddress || '',
         site_area: jobData.siteArea || '',
+        latitude: jobData.latitude ?? null,
+        longitude: jobData.longitude ?? null,
         distance_km: jobData.distanceKm || 0,
         estimated_drive_minutes: jobData.estimatedDriveMinutes || 0,
         base_pay: jobData.basePay || 0,
@@ -142,6 +168,7 @@ const JobModel = {
       equipmentModel: row.equipment_model,
       brand: row.brand,
       issueTags: parseJson(row.issue_tags, []),
+      trip: presentTripEstimate(row),
       urgency: row.urgency,
       customerCompany: row.customer_company,
       siteArea: row.site_area,
@@ -169,6 +196,12 @@ const JobModel = {
     if (includePii) {
       api.customerName = row.customer_name;
       api.customerPhone = includeCustomerPhone ? row.customer_phone : null;
+      api.siteLatitude = row.job_type === 'service' && row.latitude != null
+        ? Number(row.latitude)
+        : null;
+      api.siteLongitude = row.job_type === 'service' && row.longitude != null
+        ? Number(row.longitude)
+        : null;
     } else {
       // Panel makers / workshop partners must not see customer contact details.
       api.customerName = 'Hidden';

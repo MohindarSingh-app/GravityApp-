@@ -497,6 +497,44 @@
             </div>
           </section>
 
+          @if (job.jobType === 'service') {
+            <section class="drawer-section">
+              <div class="drawer-section-heading">
+                <div>
+                  <span class="section-kicker">QUICK SERVICE</span>
+                  <h3>Partner quote and travel estimate</h3>
+                </div>
+              </div>
+              <div class="detail-grid delivery-facts">
+                <div class="detail-block">
+                  <span>Latest customer quote</span>
+                  <strong>{{ job.serviceQuote ? job.serviceQuote.status.replaceAll('_', ' ') + ' · revision ' + (job.serviceQuote.revision ?? '—') : 'Not submitted' }}</strong>
+                </div>
+                <div class="detail-block">
+                  <span>Quote total</span>
+                  <strong>{{ job.serviceQuote ? formatCurrency(job.serviceQuote.totalAmount ?? 0) : 'Not submitted' }}</strong>
+                </div>
+                <div class="detail-block">
+                  <span>Tracked partner travel</span>
+                  <strong>{{ job.tripEstimate ? job.tripEstimate.travelledKm.toFixed(2) + ' km · ' + job.tripEstimate.trackingQuality : 'Not available' }}</strong>
+                </div>
+                <div class="detail-block">
+                  <span>Visit estimate</span>
+                  <strong>{{ job.tripEstimate?.visitEstimateAmount === null || job.tripEstimate?.visitEstimateAmount === undefined ? 'Pending arrival' : formatCurrency(job.tripEstimate.visitEstimateAmount) }}</strong>
+                </div>
+                <div class="detail-block">
+                  <span>Cancellation estimate</span>
+                  <strong>{{ job.tripEstimate ? formatCurrency(job.tripEstimate.cancellationEstimateAmount) : 'Not available' }}</strong>
+                </div>
+              </div>
+              <div class="detail-block">
+                <span>Visit / travel fee payment</span>
+                <strong>{{ travelFeePaymentLabel(job) }}{{ job.travelFeePaymentAmount ? ' · ' + formatCurrency(job.travelFeePaymentAmount) : '' }}</strong>
+              </div>
+              <p class="workflow-hint">Travel and cancellation figures are estimates; payment status shows whether a declined-service visit fee was recorded.</p>
+            </section>
+          }
+
           <section class="drawer-section">
             <div class="drawer-section-heading">
               <div>
