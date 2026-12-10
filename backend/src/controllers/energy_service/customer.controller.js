@@ -130,6 +130,15 @@ async function ticketHistory(req, res) {
   sendSuccess(res, await repair.ticketHistory(req.user, req.params.id));
 }
 
+async function getRepairRating(req, res) {
+  sendSuccess(res, await repair.getRepairRating(req.user, req.params.id));
+}
+
+async function submitRepairRating(req, res) {
+  const result = await repair.submitRepairRating(req.user, req.params.id, req.body, req);
+  sendSuccess(res, result, result.alreadySubmitted ? 200 : 201);
+}
+
 async function listProjectCategories(req, res) {
   sendSuccess(res, await project.listCategories(req.user));
 }
@@ -360,6 +369,8 @@ module.exports = {
   cancelTicket,
   setTicketStatus,
   ticketHistory,
+  getRepairRating,
+  submitRepairRating,
   listProjectCategories,
   listProjectRequests,
   getProjectRequest,

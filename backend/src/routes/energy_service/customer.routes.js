@@ -58,6 +58,8 @@ router.post('/repairs/tickets/:id/submit', requireAccess('customer.repairs.write
 router.post('/repairs/tickets/:id/cancel', requireAccess('customer.repairs.write'), validate(schemas.cancelSchema), asyncHandler(customer.cancelTicket));
 router.post('/repairs/tickets/:id/status', requireAccess('customer.repairs.write'), validate(schemas.repairStatusSchema), asyncHandler(customer.setTicketStatus));
 router.get('/repairs/tickets/:id/history', requireAccess('customer.repairs.read'), validate(schemas.idParam), asyncHandler(customer.ticketHistory));
+router.get('/repairs/tickets/:id/rating', requireAccess('customer.repairs.read'), validate(schemas.idParam), asyncHandler(customer.getRepairRating));
+router.post('/repairs/tickets/:id/rating', requireAccess('customer.repairs.write'), validate(schemas.serviceRatingSchema), asyncHandler(customer.submitRepairRating));
 
 router.get('/projects/categories', requireAccess('customer.projects.read'), asyncHandler(customer.listProjectCategories));
 router.get('/projects/requests', requireAccess('customer.projects.read'), validate(schemas.projectListQuery), asyncHandler(customer.listProjectRequests));

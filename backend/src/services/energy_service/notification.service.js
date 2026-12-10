@@ -1,6 +1,7 @@
 const AppError = require('../../utils/energy_service/AppError');
 const notificationModel = require('../../models/energy_service/notification.model');
 const serviceModel = require('../../models/energy_service/customer/service.model');
+const repairModel = require('../../models/energy_service/customer/repair.model');
 
 function present(row) {
   const action = String(row.action || 'update')
@@ -19,9 +20,10 @@ function present(row) {
 }
 
 async function list(user) {
-  const [rows, pendingQuotes] = await Promise.all([
+  const [rows, pendingQuotes, pendingRepairs] = await Promise.all([
     notificationModel.listForUser(user.id, user.company_id),
     serviceModel.listPendingMarketplaceQuotesForCompany(user.company_id),
+    repairModel.listPendingEstimateTickets(user.company_id),
   ]);
   const quoteNotifications = pendingQuotes.map((quote) => ({
     id: `service-quote:${quote.quote_id}`,
@@ -33,7 +35,37 @@ async function list(user) {
     createdAt: quote.created_at,
     isRead: false,
   }));
-  const notifications = rows.map(present).concat(quoteNotifications);
+  const repairNotifications = pendingRepairs.map((ticket) => {
+    let cost = null;
+    const remark = String(ticket.latest_remarks || '');
+    const prefix = 'GH_REPAIR_METADATA:';
+    const start = remark.indexOf(prefix);
+    if (start !== -1) {
+      try {
+        const jsonText = remark.slice(start + prefix.length).split(/\r?\n/, 1)[0].trim();
+        const metadata = JSON.parse(jsonText);
+        if (Number(metadata.estimatedCost) > 0) cost = Number(metadata.estimatedCost);
+      } catch (_error) {
+        cost = null;
+      }
+    }
+    return {
+      id: `repair-estimate:${ticket.id}`,
+      action: 'customer.repair.estimate.pending',
+      title: 'Repair estimate awaiting your approval',
+      message: cost
+        ? `Estimated cost for repair ${ticket.ticket_number} · ₹${cost.toLocaleString('en-IN')}`
+        : `A repair estimate is ready for ticket ${ticket.ticket_number}`,
+      entityType: 'repair_ticket',
+      entityId: ticket.id,
+      createdAt: ticket.updated_at,
+      isRead: false,
+    };
+  });
+  const notifications = rows.map(present).concat(
+    quoteNotifications,
+    repairNotifications,
+  );
   notifications.sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
   return { notifications: notifications.slice(0, 50) };
 }

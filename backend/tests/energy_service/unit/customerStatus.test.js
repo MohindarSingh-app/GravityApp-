@@ -109,6 +109,7 @@ test('customers can submit and reschedule, and cannot review AMC requests', () =
 
 test('customers can approve a repair estimate and cannot start the repair', () => {
   assert.doesNotThrow(() => assertStatusChange('repair_ticket', 'estimate_required', 'approved', 'customer'));
+  assert.doesNotThrow(() => assertStatusChange('repair_ticket', 'returned', 'completed', 'customer'));
   assert.throws(
     () => assertStatusChange('repair_ticket', 'approved', 'repair_in_progress', 'customer'),
     (err) => err instanceof AppError && err.statusCode === 403,

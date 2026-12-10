@@ -15,6 +15,7 @@ const { signAccessToken, signRefreshToken } = require('../../utils/energy_provid
 const { ApiError, isValidMobile } = require('../../utils/energy_provider/apiError');
 const { isDemoOtpAllowed } = require('../../utils/demo-otp');
 const { db } = require('../../db/energy_provider/index');
+const identityRoleGuard = require('../identityRoleGuard');
 
 const otpRequestLocks = new Map();
 
@@ -82,6 +83,14 @@ const AuthService = {
     }
     if (!['login', 'registration'].includes(purpose)) {
       throw ApiError.badRequest('Invalid OTP purpose');
+    }
+    try {
+      await identityRoleGuard.assertMobileNotCustomer(mobile);
+    } catch (error) {
+      if (error.code === 'CUSTOMER_ROLE_ACCOUNT') {
+        throw ApiError.conflict(error.message);
+      }
+      throw error;
     }
 
     return withOtpRequestLock(mobile, async () => {
@@ -166,6 +175,14 @@ const AuthService = {
     let requiresRegistration = false;
 
     if (!user) {
+      try {
+        await identityRoleGuard.assertMobileNotCustomer(mobile);
+      } catch (error) {
+        if (error.code === 'CUSTOMER_ROLE_ACCOUNT') {
+          throw ApiError.conflict(error.message);
+        }
+        throw error;
+      }
       user = await UserModel.create({
         mobile,
         email: record.email || '',

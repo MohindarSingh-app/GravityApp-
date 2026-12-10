@@ -154,8 +154,12 @@ export function RepairBookingConfirmScreen() {
           { label: 'Pickup / drop-off address', value: siteAddress || REPAIR_WORKSHOP_ADDRESS },
           { label: 'Service scope', value: draft.repairScopeLabel },
           { label: 'Logistics', value: draft.repairLogisticsLabel || 'Full Service' },
-          { label: 'Preferred date', value: draft.preferredDate },
-          { label: 'Preferred time', value: draft.preferredTime },
+          ...(draft.priority === 'urgent'
+            ? [{ label: 'Urgency', value: draft.repairUrgency === 'emergency' ? 'Emergency — immediate' : 'Urgent — ASAP' }]
+            : [
+              { label: 'Preferred date', value: draft.preferredDate || 'No date selected' },
+              { label: 'Preferred time', value: draft.preferredTime || 'No time selected' },
+            ]),
           { label: 'Company', value: companyName },
           { label: 'GSTIN', value: gstNumber },
         ]} />

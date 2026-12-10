@@ -135,7 +135,7 @@ const REPAIR_ACTORS = {
   'repair_in_progress->cancelled': 'manage',
   'ready->returned': 'manage',
   'ready->cancelled': 'manage',
-  'returned->completed': 'manage',
+  'returned->completed': 'customer',
   'returned->cancelled': 'manage',
 };
 

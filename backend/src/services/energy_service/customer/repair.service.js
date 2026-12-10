@@ -341,6 +341,99 @@ async function ticketHistory(user, id) {
   return { statusHistory: history.map(presenters.statusEvent) };
 }
 
+async function getRepairRating(user, id) {
+  const companyId = support.companyIdOf(user);
+  const row = await repairModel.findTicket(id, companyId);
+  if (!row) support.notFound('Repair ticket');
+  const ticket = await presentTicket(companyId, row, null, true);
+  if (support.actorKind(user, MANAGE) !== 'manage') {
+    const customer = await support.ensureCustomer(user, null);
+    if (String(customer.id) !== String(row.customer_id)) {
+      throw new AppError('Only the requester or a company manager can rate this repair.', 403, 'FORBIDDEN');
+    }
+  }
+  const rating = await repairModel.findRepairRating(id);
+  return {
+    eligible: row.status === 'completed',
+    rating: rating ? {
+      stars: Number(rating.rating),
+      feedback: rating.feedback || '',
+      createdAt: rating.created_at ? new Date(rating.created_at).toISOString() : null,
+    } : null,
+  };
+}
+
+async function submitRepairRating(user, id, body, req) {
+  const stars = body && body.rating;
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+    throw new AppError('Choose a rating from 1 to 5 stars.', 422, 'VALIDATION_ERROR');
+  }
+  const feedback = body.feedback === undefined ? '' : String(body.feedback).trim();
+  if (feedback.length > 1000) {
+    throw new AppError('Feedback must be 1000 characters or fewer.', 422, 'VALIDATION_ERROR');
+  }
+  const companyId = support.companyIdOf(user);
+  return withTransaction(async (client) => {
+    const row = await repairModel.findTicket(id, companyId, client, true);
+    if (!row) support.notFound('Repair ticket');
+    if (support.actorKind(user, MANAGE) !== 'manage') {
+      const customer = await support.ensureCustomer(user, client);
+      if (String(customer.id) !== String(row.customer_id)) {
+        throw new AppError('Only the requester or a company manager can rate this repair.', 403, 'FORBIDDEN');
+      }
+    }
+    if (row.status !== 'completed') {
+      throw new AppError('Repair feedback is available after the repair is completed.', 409, 'REPAIR_RATING_NOT_AVAILABLE');
+    }
+    const ticket = await presentTicket(companyId, row, client, true);
+    if (!ticket.assignedPartnerId) {
+      throw new AppError('A workshop partner is not assigned to this repair.', 409, 'REPAIR_PARTNER_NOT_ASSIGNED');
+    }
+    const existing = await repairModel.findRepairRating(id, client);
+    if (existing) {
+      return {
+        eligible: true,
+        rating: {
+          stars: Number(existing.rating),
+          feedback: existing.feedback || '',
+          createdAt: existing.created_at ? new Date(existing.created_at).toISOString() : null,
+        },
+        alreadySubmitted: true,
+      };
+    }
+    const created = await repairModel.createRepairRating({
+      ticketId: id,
+      partnerId: ticket.assignedPartnerId,
+      customerUserId: user.id,
+      rating: stars,
+      feedback: feedback || null,
+    }, client);
+    if (!created) {
+      throw new AppError('The rating could not be saved. Please try again.', 503, 'REPAIR_RATING_SAVE_FAILED');
+    }
+    await repairModel.refreshRepairPartnerRating(ticket.assignedPartnerId, client);
+    await support.audit(
+      req,
+      user,
+      'customer.repair.rating.submitted',
+      'repair_ticket',
+      id,
+      row.site_id,
+      'Customer submitted a repair rating.',
+      client,
+    );
+    return {
+      eligible: true,
+      rating: {
+        stars: Number(created.rating),
+        feedback: created.feedback || '',
+        createdAt: created.created_at ? new Date(created.created_at).toISOString() : null,
+      },
+      alreadySubmitted: false,
+    };
+  });
+}
+
 module.exports = {
   listDevices,
   getDevice,
@@ -354,4 +447,6 @@ module.exports = {
   cancelTicket,
   changeTicketStatus,
   ticketHistory,
+  getRepairRating,
+  submitRepairRating,
 };
