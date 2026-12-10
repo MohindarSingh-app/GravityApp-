@@ -13,6 +13,7 @@ const { DeliveryVerificationModel, AuditLogModel } = require('../../models/energ
 const { normalizeIndianMobile } = require('../../utils/energy_provider/phone');
 const { normalizeDateOfBirth } = require('../../utils/energy_provider/dateOfBirth');
 const { ApiError, isValidEmail, isValidIfsc, isValidMobile } = require('../../utils/energy_provider/apiError');
+const identityRoleGuard = require('../identityRoleGuard');
 const {
   REQUIRED_DOCUMENTS,
   VALID_ROLES,
@@ -63,6 +64,14 @@ const RegistrationService = {
     }
     if (role && !VALID_ROLES.includes(role)) {
       throw ApiError.badRequest('Invalid partner role');
+    }
+    try {
+      await identityRoleGuard.assertMobileNotCustomer(mobile);
+    } catch (error) {
+      if (error.code === 'CUSTOMER_ROLE_ACCOUNT') {
+        throw ApiError.conflict(error.message);
+      }
+      throw error;
     }
 
     let application = await RegistrationModel.findUnsubmittedByMobile(mobile, role);

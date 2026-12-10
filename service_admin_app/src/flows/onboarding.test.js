@@ -1,7 +1,9 @@
 import {
   ONBOARDING,
   ONBOARDING_STEPS,
+  isOnboardingComplete,
   onboardingRouteForStatus,
+  pendingOnboardingDetails,
   stepIndexForStatus,
 } from '../constants/onboarding';
 
@@ -22,5 +24,25 @@ describe('registration onboarding order', () => {
     expect(stepIndexForStatus(ONBOARDING.PROFILE_PENDING, true)).toBe(1);
     expect(stepIndexForStatus(ONBOARDING.COMPANY_PENDING, true)).toBe(2);
     expect(stepIndexForStatus(ONBOARDING.SITES_PENDING, true)).toBe(3);
+  });
+
+  it('does not treat a completed status as finished when required details are missing', () => {
+    const incomplete = {
+      profileCompleted: true,
+      companyCompleted: true,
+      sitesCompleted: false,
+    };
+    expect(isOnboardingComplete(ONBOARDING.ONBOARDING_COMPLETED, incomplete)).toBe(false);
+    expect(pendingOnboardingDetails(ONBOARDING.ONBOARDING_COMPLETED, incomplete))
+      .toEqual(['Factory / site details']);
+  });
+
+  it('allows the dashboard only after all required onboarding details are complete', () => {
+    const complete = {
+      profileCompleted: true,
+      companyCompleted: true,
+      sitesCompleted: true,
+    };
+    expect(isOnboardingComplete(ONBOARDING.ONBOARDING_COMPLETED, complete)).toBe(true);
   });
 });

@@ -19,6 +19,8 @@ jest.mock('../../../api/resources', () => ({
   customerApi: {
     serviceRequest: jest.fn(),
     decideServiceQuote: jest.fn(),
+    repairTicket: jest.fn(),
+    setRepairTicketStatus: jest.fn(),
   },
   notificationApi: {
     list: jest.fn(),

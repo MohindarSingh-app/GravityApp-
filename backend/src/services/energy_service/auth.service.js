@@ -18,6 +18,7 @@ const emailService = require('./email.service');
 const otpService = require('./otp.service');
 const auditService = require('./audit.service');
 const { toPublicCompany } = require('./company.service');
+const identityRoleGuard = require('../identityRoleGuard');
 
 const FORGOT_MESSAGE = 'If an account exists for that email, password reset instructions have been sent.';
 const FORGOT_PHONE_MESSAGE = 'If an account exists for that phone number, a verification code has been sent.';
@@ -217,6 +218,16 @@ async function sendOtp(input, req) {
   const isEmail = Boolean(input.email);
   const identifier = isEmail ? input.email : input.phone;
   const purpose = input.purpose || 'login';
+  if (!isEmail && purpose === 'signup') {
+    try {
+      await identityRoleGuard.assertMobileNotPartner(identifier);
+    } catch (error) {
+      if (error.code === 'PARTNER_ROLE_ACCOUNT') {
+        throw new AppError(error.message, 409, error.code);
+      }
+      throw error;
+    }
+  }
   const user = isEmail
     ? await userModel.findByEmail(identifier)
     : await userModel.findByPhone(identifier);
@@ -256,6 +267,16 @@ async function verifyOtp(input, req) {
     if (!user) {
       if (purpose !== 'signup') {
         throw new AppError('No account is registered with that email or phone number.', 404, 'ACCOUNT_NOT_FOUND');
+      }
+      if (!isEmail) {
+        try {
+          await identityRoleGuard.assertMobileNotPartner(identifier);
+        } catch (error) {
+          if (error.code === 'PARTNER_ROLE_ACCOUNT') {
+            throw new AppError(error.message, 409, error.code);
+          }
+          throw error;
+        }
       }
       try {
         user = await userModel.create({

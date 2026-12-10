@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { AppBar } from '../../../components/AppBar';
 import { Banner } from '../../../components/Banner';
+import { Button } from '../../../components/Button';
 import { Facts } from '../../../components/Facts';
 import { Screen } from '../../../components/Screen';
 import { SkeletonStack } from '../../../components/Skeleton';
@@ -27,6 +28,12 @@ export function RepairTrackingScreen() {
   const [ticket, setTicket] = useState(fallback || null);
   const [loading, setLoading] = useState(!fallback);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [working, setWorking] = useState(false);
+  const [ratingInfo, setRatingInfo] = useState(null);
+  const [selectedRating, setSelectedRating] = useState(0);
+  const [ratingFeedback, setRatingFeedback] = useState('');
+  const [ratingError, setRatingError] = useState('');
 
   const load = useCallback(async () => {
     if (!ticketId) {
@@ -39,6 +46,19 @@ export function RepairTrackingScreen() {
       const result = await customerApi.repairTicket(ticketId);
       if (!result || !result.ticket) throw new Error('Repair status was not returned by the service.');
       setTicket(result.ticket);
+      if (result.ticket.status === 'completed') {
+        try {
+          const rating = await customerApi.repairRating(ticketId);
+          setRatingInfo(rating);
+          if (rating?.rating) {
+            setSelectedRating(rating.rating.stars);
+            setRatingFeedback(rating.rating.feedback || '');
+          }
+          setRatingError('');
+        } catch (ratingLoadError) {
+          setRatingError(getErrorMessage(ratingLoadError));
+        }
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -52,6 +72,69 @@ export function RepairTrackingScreen() {
     return () => clearInterval(timer);
   }, [load]));
 
+  async function decideEstimate(decision) {
+    if (!ticketId) return;
+    setWorking(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await customerApi.setRepairTicketStatus(ticketId, {
+        status: decision === 'approve' ? 'approved' : 'cancelled',
+      });
+      if (result && result.ticket) setTicket(result.ticket);
+      else await load();
+      setNotice(decision === 'approve'
+        ? 'Repair estimate approved. Work can now continue.'
+        : 'Repair estimate declined.');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function confirmCompletion() {
+    if (!ticketId) return;
+    setWorking(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await customerApi.setRepairTicketStatus(ticketId, { status: 'completed' });
+      if (result && result.ticket) setTicket(result.ticket);
+      else await load();
+      setNotice('Repair completed. Thank you for confirming delivery.');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function submitRating() {
+    if (!selectedRating) {
+      setRatingError('Select a star rating before submitting.');
+      return;
+    }
+    setWorking(true);
+    setRatingError('');
+    try {
+      const result = await customerApi.submitRepairRating(ticketId, {
+        rating: selectedRating,
+        feedback: ratingFeedback.trim(),
+      });
+      setRatingInfo(result);
+      if (result?.rating) {
+        setSelectedRating(result.rating.stars);
+        setRatingFeedback(result.rating.feedback || '');
+      }
+      setNotice('Thank you. Your repair rating has been submitted.');
+    } catch (err) {
+      setRatingError(getErrorMessage(err));
+    } finally {
+      setWorking(false);
+    }
+  }
+
   const history = ticket && Array.isArray(ticket.statusHistory) ? ticket.statusHistory : [];
   const assignmentPending = !ticket || !ticket.assignedEngineerName;
 
@@ -63,6 +146,7 @@ export function RepairTrackingScreen() {
       onRefresh={load}
     >
       <Banner message={error} />
+      <Banner message={notice} tone="success" />
       {loading && !ticket ? <SkeletonStack rows={4} /> : null}
       {ticket ? (
         <>
@@ -78,6 +162,103 @@ export function RepairTrackingScreen() {
                 : `${ticket.assignedEngineerName} has been assigned and will review the problem details and photos.`}
             </Text>
           </Card>
+          {ticket.estimateRequired ? (
+            <Card style={styles.card}>
+              <Text style={[type.heading, { color: colors.text }]}>Estimated repair cost</Text>
+              <Text style={[type.display, { color: colors.success }]}>
+                {ticket.estimatedCost
+                  ? `₹${Number(ticket.estimatedCost).toLocaleString('en-IN')}`
+                  : 'Awaiting cost details'}
+              </Text>
+              {ticket.estimatedCost ? (
+                <View style={styles.actions}>
+                  <Button
+                    title="Approve estimate"
+                    loading={working}
+                    onPress={() => decideEstimate('approve')}
+                  />
+                  <Button
+                    title="Reject estimate"
+                    variant="danger"
+                    loading={working}
+                    onPress={() => decideEstimate('reject')}
+                  />
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
+          {ticket.status === 'returned' ? (
+            <Card style={styles.card}>
+              <Text style={[type.heading, { color: colors.text }]}>Delivery confirmation</Text>
+              <Text style={type.body}>
+                The repaired item has been marked delivered. Confirm completion only after checking it.
+              </Text>
+              <Button
+                title="Confirm repair completed"
+                loading={working}
+                onPress={confirmCompletion}
+              />
+            </Card>
+          ) : null}
+          {ticket.status === 'completed' && ratingInfo?.eligible ? (
+            <Card style={styles.card}>
+              <Text style={[type.heading, { color: colors.text }]}>Rate your repair</Text>
+              {ratingInfo.rating ? (
+                <>
+                  <View style={styles.stars} accessibilityLabel={`${ratingInfo.rating.stars} out of 5 stars`}>
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <Text key={index} style={[
+                        styles.star,
+                        index < ratingInfo.rating.stars && styles.starSelected,
+                      ]}>★</Text>
+                    ))}
+                  </View>
+                  <Text style={type.muted}>Thanks for your feedback. You have already rated this repair.</Text>
+                  {ratingInfo.rating.feedback ? <Text style={type.body}>{ratingInfo.rating.feedback}</Text> : null}
+                </>
+              ) : (
+                <>
+                  <Text style={type.muted}>How was the repair work? Your rating helps improve the service.</Text>
+                  <View style={styles.stars}>
+                    {Array.from({ length: 5 }, (_, index) => {
+                      const value = index + 1;
+                      return (
+                        <Pressable
+                          key={value}
+                          accessibilityRole="radio"
+                          accessibilityLabel={`${value} star${value === 1 ? '' : 's'}`}
+                          accessibilityState={{ checked: selectedRating === value }}
+                          disabled={working}
+                          onPress={() => setSelectedRating(value)}
+                        >
+                          <Text style={[
+                            styles.star,
+                            value <= selectedRating && styles.starSelected,
+                          ]}>★</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <TextInput
+                    accessibilityLabel="Repair rating feedback"
+                    placeholder="Add a comment (optional)"
+                    value={ratingFeedback}
+                    onChangeText={setRatingFeedback}
+                    maxLength={1000}
+                    multiline
+                    editable={!working}
+                    style={[styles.feedbackInput, { color: colors.text, borderColor: colors.border }]}
+                  />
+                  {ratingError ? <Text style={[type.small, { color: colors.danger }]}>{ratingError}</Text> : null}
+                  <Button title="Submit rating" loading={working} onPress={submitRating} />
+                </>
+              )}
+            </Card>
+          ) : ticket.status === 'completed' && ratingError ? (
+            <Card style={styles.card}>
+              <Text style={[type.small, { color: colors.danger }]}>{ratingError}</Text>
+            </Card>
+          ) : null}
           <Card style={styles.card}>
             <Text style={type.heading}>Repair status</Text>
             <Facts rows={[
@@ -112,5 +293,27 @@ export function RepairTrackingScreen() {
 const styles = StyleSheet.create({
   card: {
     gap: 8,
+  },
+  actions: {
+    gap: 8,
+  },
+  stars: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  star: {
+    fontSize: 30,
+    color: '#9AA0A6',
+  },
+  starSelected: {
+    color: '#F6B73C',
+  },
+  feedbackInput: {
+    minHeight: 88,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    textAlignVertical: 'top',
   },
 });

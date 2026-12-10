@@ -16,8 +16,35 @@ export const ONBOARDING_STEPS = [
   { key: 'sites', label: 'Sites' },
 ];
 
-export function isOnboardingComplete(status) {
-  return status === ONBOARDING.ONBOARDING_COMPLETED;
+export function isOnboardingComplete(status, onboarding) {
+  if (status !== ONBOARDING.ONBOARDING_COMPLETED) return false;
+  if (!onboarding) return true;
+  if (typeof onboarding.profileCompleted === 'boolean' && !onboarding.profileCompleted) return false;
+  if (typeof onboarding.companyCompleted === 'boolean' && !onboarding.companyCompleted) return false;
+  if (typeof onboarding.sitesCompleted === 'boolean' && !onboarding.sitesCompleted) return false;
+  return true;
+}
+
+export function pendingOnboardingDetails(status, onboarding) {
+  const pending = [];
+  const profilePending = onboarding && typeof onboarding.profileCompleted === 'boolean'
+    ? !onboarding.profileCompleted
+    : status === ONBOARDING.PROFILE_PENDING
+      || status === ONBOARDING.PHONE_VERIFIED
+      || status === ONBOARDING.OTP_PENDING;
+  const companyPending = onboarding && typeof onboarding.companyCompleted === 'boolean'
+    ? !onboarding.companyCompleted
+    : status === ONBOARDING.COMPANY_PENDING
+      || status === ONBOARDING.COMPANY_COMPLETED;
+  const sitesPending = onboarding && typeof onboarding.sitesCompleted === 'boolean'
+    ? !onboarding.sitesCompleted
+    : status === ONBOARDING.SITES_PENDING
+      || status === ONBOARDING.SITES_COMPLETED;
+
+  if (profilePending) pending.push('Personal profile');
+  if (companyPending) pending.push('Company details');
+  if (sitesPending) pending.push('Factory / site details');
+  return pending;
 }
 
 export function stepIndexForStatus(status, authenticated) {

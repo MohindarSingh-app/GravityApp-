@@ -463,6 +463,8 @@ export function validateRepairIssue(values) {
 
 export function buildRepair(values) {
   const frequency = REPAIR_FAULT_FREQUENCIES.find((item) => item.value === values.faultFrequency);
+  const immediate = values.priority === 'urgent' || values.repairUrgency === 'urgent'
+    || values.repairUrgency === 'emergency';
   const faultDetails = [
     trimmed(values.faultInformation || values.faultDescription),
     values.faultErrorCode ? `Fault code: ${trimmed(values.faultErrorCode)}` : '',
@@ -480,8 +482,13 @@ export function buildRepair(values) {
     values.repairRecommendationScopeLabel
       ? `Recommended option: ${values.repairRecommendationScopeLabel}${values.repairRecommendationCost ? ` (${trimmed(values.repairRecommendationCost)})` : ''}`
       : '',
-    values.preferredDate ? `Preferred date: ${trimmed(values.preferredDate)}` : '',
-    values.preferredTime ? `Preferred time: ${trimmed(values.preferredTime)}` : '',
+    values.repairUrgency ? `Urgency: ${values.repairUrgency === 'emergency'
+      ? 'Emergency'
+      : values.repairUrgency === 'urgent'
+        ? 'Urgent'
+        : 'Medium / Standard'}` : '',
+    !immediate && values.preferredDate ? `Preferred date: ${trimmed(values.preferredDate)}` : '',
+    !immediate && values.preferredTime ? `Preferred time: ${trimmed(values.preferredTime)}` : '',
   ].filter(Boolean).join('\n').slice(0, 2000);
   const payload = {
     siteId: values.siteId,

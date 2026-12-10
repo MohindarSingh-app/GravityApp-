@@ -681,8 +681,9 @@ function repairStage(status) {
     case 'diagnosis':
       return 'diagnosis';
     case 'estimate_required':
-    case 'approved':
       return 'quote_approval';
+    case 'approved':
+      return 'repairing';
     case 'repair_in_progress':
       return 'repairing';
     case 'ready':
@@ -762,12 +763,14 @@ async function getRepairs(query = (sql, values) => servicePool.query(sql, values
       });
       historyByTicket.set(key, events);
       const remark = text(row.remarks);
-      const metadataMatch = remark.match(/GH_REPAIR_METADATA:(\{.*?\})(?:\n|$)/);
-      if (metadataMatch) {
+      const metadataPrefix = 'GH_REPAIR_METADATA:';
+      const metadataStart = remark.indexOf(metadataPrefix);
+      if (metadataStart !== -1) {
         try {
+          const jsonText = remark.slice(metadataStart + metadataPrefix.length).split(/\r?\n/, 1)[0].trim();
           metadataByTicket.set(key, {
             ...(metadataByTicket.get(key) || {}),
-            ...JSON.parse(metadataMatch[1]),
+            ...JSON.parse(jsonText),
           });
         } catch {}
       }

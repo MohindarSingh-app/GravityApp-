@@ -19,6 +19,7 @@ import { Screen } from '../../../components/Screen';
 import { Card } from '../../../components/ui/Card';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
+import { labelStatus } from '../../../flows/customerFlow';
 
 function formatDate(value) {
   const date = new Date(value);
@@ -46,6 +47,9 @@ export function NotificationsScreen() {
   const [quoteRequest, setQuoteRequest] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteWorking, setQuoteWorking] = useState(false);
+  const [repairEstimate, setRepairEstimate] = useState(null);
+  const [repairLoading, setRepairLoading] = useState(false);
+  const [repairWorking, setRepairWorking] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -69,6 +73,7 @@ export function NotificationsScreen() {
     setSelected(item);
     setError('');
     setQuoteRequest(null);
+    setRepairEstimate(null);
     if (item.action === 'customer.service.quote.pending') {
       setQuoteLoading(true);
       try {
@@ -82,6 +87,24 @@ export function NotificationsScreen() {
         setError(getErrorMessage(err));
       } finally {
         setQuoteLoading(false);
+      }
+      return;
+    }
+    if (item.action === 'customer.repair.estimate.pending'
+      || String(item.action || '').startsWith('customer.repair.status.')) {
+      setRepairLoading(true);
+      try {
+        const result = await customerApi.repairTicket(item.entityId);
+        const ticket = result && result.ticket;
+        setRepairEstimate(ticket || null);
+        if (item.action === 'customer.repair.estimate.pending'
+          && (!ticket || ticket.status !== 'estimate_required')) {
+          setNotifications((current) => current.filter((entry) => entry.id !== item.id));
+        }
+      } catch (err) {
+        setError(getErrorMessage(err));
+      } finally {
+        setRepairLoading(false);
       }
       return;
     }
@@ -132,6 +155,32 @@ export function NotificationsScreen() {
     }
   }
 
+  async function decideRepairEstimate(decision) {
+    if (!repairEstimate || !selected) return;
+    setRepairWorking(true);
+    setError('');
+    try {
+      const result = await customerApi.setRepairTicketStatus(repairEstimate.id, {
+        status: decision === 'approve' ? 'approved' : 'cancelled',
+      });
+      const updated = result && result.ticket;
+      if (updated) setRepairEstimate(updated);
+      setNotifications((current) => current.filter((entry) => entry.id !== selected.id));
+      setSelected((current) => current ? {
+        ...current,
+        title: decision === 'approve' ? 'Repair estimate approved' : 'Repair estimate declined',
+        message: decision === 'approve'
+          ? 'The repair estimate is approved. Repair work can continue.'
+          : 'The repair estimate was declined.',
+        action: 'customer.repair.estimate.decided',
+      } : current);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setRepairWorking(false);
+    }
+  }
+
   function openServiceRequest() {
     if (!quoteRequest) return;
     const request = quoteRequest;
@@ -148,6 +197,18 @@ export function NotificationsScreen() {
     });
   }
 
+  function openRepairRequest() {
+    if (!repairEstimate) return;
+    setSelected(null);
+    navigation.navigate('RepairCenter', {
+      screen: 'RepairTracking',
+      params: {
+        ticketId: repairEstimate.id,
+        ticket: repairEstimate,
+      },
+    });
+  }
+
   const selectedIsQuote = selected && (
     selected.action === 'customer.service.quote.pending'
     || selected.action === 'customer.service.quote.decided'
@@ -156,6 +217,14 @@ export function NotificationsScreen() {
     && quoteRequest
     && quoteRequest.quote
     && quoteRequest.quote.status === 'pending_customer';
+  const selectedIsRepair = selected && (
+    selected.action === 'customer.repair.estimate.pending'
+    || selected.action === 'customer.repair.estimate.decided'
+    || String(selected.action || '').startsWith('customer.repair.status.')
+  );
+  const pendingRepairEstimate = selectedIsRepair
+    && repairEstimate
+    && repairEstimate.status === 'estimate_required';
 
   return (
     <Screen header={<AppBar title="Notifications" onBack={() => navigation.goBack()} />}>
@@ -211,6 +280,8 @@ export function NotificationsScreen() {
             <Banner message={error} />
             {selectedIsQuote ? (
               quoteLoading ? <ActivityIndicator color={colors.primary} /> : null
+            ) : selectedIsRepair ? (
+              repairLoading ? <ActivityIndicator color={colors.primary} /> : null
             ) : selected && selected.entityType ? (
               <Text style={type.small}>Related to: {selected.entityType}</Text>
             ) : null}
@@ -233,6 +304,17 @@ export function NotificationsScreen() {
                 ) : null}
               </View>
             ) : null}
+            {selectedIsRepair && repairEstimate ? (
+              <View style={styles.quoteDetails}>
+                <Facts rows={[
+                  { label: 'Ticket', value: repairEstimate.ticketNumber || repairEstimate.id },
+                  { label: 'Status', value: labelStatus(repairEstimate.status) },
+                  { label: 'Estimated cost', value: repairEstimate.estimatedCost
+                    ? `₹${Number(repairEstimate.estimatedCost).toLocaleString('en-IN')}`
+                    : 'Awaiting cost details' },
+                ]} />
+              </View>
+            ) : null}
             <Text style={[type.small, { color: colors.textTertiary }]}>
               {selected ? formatDate(selected.createdAt) : ''}
             </Text>
@@ -251,6 +333,24 @@ export function NotificationsScreen() {
                   onPress={() => decideQuote('reject')}
                 />
               </>
+            ) : null}
+            {pendingRepairEstimate ? (
+              <>
+                <Button
+                  title="Approve repair estimate"
+                  loading={repairWorking}
+                  onPress={() => decideRepairEstimate('approve')}
+                />
+                <Button
+                  title="Reject repair estimate"
+                  variant="danger"
+                  loading={repairWorking}
+                  onPress={() => decideRepairEstimate('reject')}
+                />
+              </>
+            ) : null}
+            {selectedIsRepair && repairEstimate ? (
+              <Button title="Open repair tracking" variant="secondary" onPress={openRepairRequest} />
             ) : null}
             {selectedIsQuote && quoteRequest ? (
               <Button title="Open request" variant="secondary" onPress={openServiceRequest} />

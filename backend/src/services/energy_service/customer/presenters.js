@@ -148,6 +148,24 @@ function device(row) {
 }
 
 function ticket(row, extras = {}) {
+  let estimatedCost = null;
+  let assignedEngineerName = null;
+  let assignedPartnerId = null;
+  for (const event of extras.history || []) {
+    const remark = String(event.remarks || '');
+    const prefix = 'GH_REPAIR_METADATA:';
+    const start = remark.indexOf(prefix);
+    if (start === -1) continue;
+    try {
+      const jsonText = remark.slice(start + prefix.length).split(/\r?\n/, 1)[0].trim();
+      const metadata = JSON.parse(jsonText);
+      if (Number(metadata.estimatedCost) > 0) estimatedCost = Number(metadata.estimatedCost);
+      if (metadata.benchPartnerName) assignedEngineerName = String(metadata.benchPartnerName);
+      if (metadata.benchPartnerId) assignedPartnerId = String(metadata.benchPartnerId);
+    } catch (_error) {
+      // Ignore malformed historical metadata.
+    }
+  }
   return {
     id: row.id,
     ticketNumber: row.ticket_number,
@@ -172,6 +190,10 @@ function ticket(row, extras = {}) {
     faultInformation: row.error_details,
     ...(extras.attachments ? { attachments: extras.attachments.map(attachment) } : {}),
     status: row.status,
+    estimateRequired: row.status === 'estimate_required',
+    estimatedCost,
+    assignedEngineerName,
+    assignedPartnerId,
     submittedAt: row.submitted_at,
     cancelledAt: row.cancelled_at,
     completedAt: row.completed_at,
