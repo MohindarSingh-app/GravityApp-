@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AdminApiService } from '../../../../core/services/admin-api.service';
+import { AuthService } from '../../../../core/services/auth.service';
 import type { PlatformRegistrationDetails } from '../../../../core/models/user.model';
 
 type ProfileTab = 'overview' | 'work' | 'finance' | 'account';
@@ -16,11 +17,16 @@ type ProfileTab = 'overview' | 'work' | 'finance' | 'account';
 export class RegistrationProfilePage {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(AdminApiService);
+  private readonly auth = inject(AuthService);
   private requestVersion = 0;
 
   readonly details = signal<PlatformRegistrationDetails | null>(null);
   readonly activeTab = signal<ProfileTab>('overview');
   readonly loading = signal(true);
+  readonly reviewing = signal(false);
+  readonly reviewReason = signal('');
+  readonly reviewError = signal<string | null>(null);
+  readonly canReview = computed(() => this.auth.currentUser()?.role === 'superadmin');
   readonly error = signal<string | null>(null);
   readonly hasMonthlyAmounts = computed(
     () => this.details()?.monthlyActivity.some((item) => item.amount > 0) ?? false,
@@ -54,6 +60,7 @@ export class RegistrationProfilePage {
     const requestVersion = ++this.requestVersion;
     this.loading.set(true);
     this.error.set(null);
+    this.reviewError.set(null);
     try {
       const details = await this.api.getRegistrationDetails(id);
       if (requestVersion === this.requestVersion) this.details.set(details);
@@ -70,6 +77,7 @@ export class RegistrationProfilePage {
     this.activeTab.set(tab);
   }
 
+<<<<<<< HEAD
   async review(decision: 'approved' | 'rejected' | 'needs_information' | 'suspended'): Promise<void> {
     const details = this.details();
     if (!details) return;
@@ -90,6 +98,31 @@ export class RegistrationProfilePage {
       this.details.set(reviewed);
     } catch (error) {
       this.error.set(this.api.errorMessage(error, 'Unable to save the review decision.'));
+=======
+  setReviewReason(event: Event): void {
+    this.reviewReason.set((event.target as HTMLTextAreaElement).value);
+  }
+
+  async reviewRegistration(decision: 'approved' | 'rejected'): Promise<void> {
+    const registration = this.details()?.registration;
+    if (!registration || this.reviewing()) return;
+    const reason = this.reviewReason().trim();
+    if (decision === 'rejected' && !reason) {
+      this.reviewError.set('Add a reason before rejecting this registration.');
+      return;
+    }
+
+    this.reviewing.set(true);
+    this.reviewError.set(null);
+    try {
+      await this.api.reviewRegistration(registration.id, decision, reason);
+      this.reviewReason.set('');
+      await this.load(registration.id);
+    } catch (error) {
+      this.reviewError.set(this.api.errorMessage(error, 'Unable to update this registration.'));
+    } finally {
+      this.reviewing.set(false);
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
     }
   }
 

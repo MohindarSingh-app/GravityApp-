@@ -83,6 +83,7 @@ export interface PlatformRegistration {
   phone: string | null;
   role: string;
   status: string;
+  reviewStage: 'initial' | 'profile' | null;
   registeredAt: string | null;
   profile: {
     businessName: string | null;

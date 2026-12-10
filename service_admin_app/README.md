@@ -16,6 +16,7 @@ npm run android
 
 This is a bare React Native CLI Android app. `npm run start` starts Metro; `npm run android` builds and installs the native debug app on a connected device or emulator. For the local emulator workflow, `npm run android:emu` starts the emulator, forwards the local API (port `3000`) and Metro (port `8081`), then installs the app. No Expo Go or Expo development server is used.
 
+<<<<<<< HEAD
 For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm run android:wifi`. To select one device when several are connected, set `$env:ANDROID_SERIAL` to its ADB serial before running the script. Metro and the phone must be able to reach one another; start the backend separately and ensure it listens on `0.0.0.0`. Debug builds use the local development API; release builds read `.env.release` and use the shared live HTTPS API without enabling demo behavior.
 
 ### Local OTP testing APK
@@ -23,6 +24,9 @@ For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm r
 For a physical phone, set `EXPO_PUBLIC_API_URL` in `.env.demo` to `http://<computer-LAN-IP>:3000` (the phone and computer must share Wi-Fi). Configure the local backend with `NODE_ENV=development`, `DEMO_MODE_ENABLED=true`, `ENABLE_DEV_MAILBOX=true`, `SMS_PROVIDER=dev`, and `HOST=0.0.0.0`, then restart it. Build the demo APK from `android` with `.\gradlew.bat assembleDemo "-PreactNativeArchitectures=armeabi-v7a,arm64-v8a"`; install `app\build\outputs\apk\demo\app-demo.apk`. The local OTP is returned by the development backend and shown on the verification screen. Do not enable the development mailbox or demo mode on production servers.
 
 For debug builds installed with `npm run android:wifi`, keep the local API running on port `3000`; the install script forwards that port and Metro's port `8081` to the phone. Development OTPs are generated and verified by the backend and displayed in the app; `SMS_PROVIDER=dev` does not send an SMS. Configure a real SMS provider on the backend to deliver codes to phones.
+=======
+For a phone connected over Wi-Fi ADB, pair and connect it first, then run `npm run android:wifi`. To select one device when several are connected, set `$env:ANDROID_SERIAL` to its ADB serial before running the script. Only run one app's Metro server at a time; both apps use port 8081, so stop the other app's server first. Metro and the phone must be able to reach one another; start the backend separately and ensure it listens on `0.0.0.0`. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to the backend computer's reachable LAN IP and port (for example, `http://192.168.1.8:3000`). The native app reads this configuration at build time, so rebuild/reinstall after changing it. Release builds only allow HTTPS.
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 
 Rebuild the native app after pulling or changing `.env`. Site GPS uses `@react-native-community/geolocation`, linked through React Native autolinking.
 

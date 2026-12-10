@@ -146,6 +146,7 @@ const JobAcceptService = {
         if (!result.affectedRows) {
           throw ApiError.conflict('This job has already been taken');
         }
+        await JobModel.syncServiceStatus({ ...job, status: 'accepted' }, handle, user);
 
         if (job.job_type === 'service') {
           await ServiceRequestSyncModel.transitionByReference(job.reference_id, {

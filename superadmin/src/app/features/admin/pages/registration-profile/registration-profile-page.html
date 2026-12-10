@@ -48,6 +48,33 @@
     </div>
   </header>
 
+  @if (person.reviewStage && canReview()) {
+    <section class="review-actions" aria-label="Registration review">
+      <div>
+        <strong>{{ person.reviewStage === 'initial' ? 'Initial request approval' : 'Profile approval' }}</strong>
+        <p>{{ person.reviewStage === 'initial'
+          ? 'Approve this verified request to let the user complete their profile.'
+          : 'Review the submitted profile and approve or reject it.' }}</p>
+      </div>
+      <textarea
+        aria-label="Rejection reason"
+        placeholder="Reason required when rejecting"
+        [value]="reviewReason()"
+        (input)="setReviewReason($event)"></textarea>
+      <div class="review-buttons">
+        <button type="button" class="btn-sm" [disabled]="reviewing()" (click)="reviewRegistration('approved')">
+          {{ reviewing() ? 'Saving…' : 'Approve' }}
+        </button>
+        <button type="button" class="btn-sm reject" [disabled]="reviewing()" (click)="reviewRegistration('rejected')">
+          Reject
+        </button>
+      </div>
+      @if (reviewError()) {
+        <p class="review-error" role="alert">{{ reviewError() }}</p>
+      }
+    </section>
+  }
+
   <section class="metric-grid" aria-label="Account performance summary">
     <article class="metric-card">
       <span>Total services</span>

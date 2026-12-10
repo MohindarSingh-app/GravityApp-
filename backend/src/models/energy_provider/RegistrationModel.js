@@ -100,6 +100,7 @@ const RegistrationModel = {
         email: regData.email || '',
         partner_role: regData.role || regData.partnerRole || null,
         status: regData.status || 'draft',
+        initial_review_status: regData.initialReviewStatus || 'unverified',
         current_step: regData.currentStep || 0,
         created_at: nowIso(),
         updated_at: nowIso(),
@@ -144,9 +145,14 @@ const RegistrationModel = {
       email: row.email,
       partnerRole: row.partner_role,
       status: row.status,
+<<<<<<< HEAD
       suspensionUntil: row.suspension_until || null,
       skillTier: row.skill_tier || null,
       reverificationRequired: !!row.reverification_required,
+=======
+      initialReviewStatus: row.initial_review_status || 'approved',
+      initialReviewedAt: row.initial_reviewed_at,
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       currentStep: row.current_step,
       personalDetails: parseJson(row.personal_details, null),
       professionalDetails: parseJson(row.professional_details, null),

@@ -34,7 +34,16 @@
 .profile-tabs button { flex: 0 0 auto; padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--t-2); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .profile-tabs button.active { border-bottom-color: var(--theme-1); color: var(--theme-1); }
 .profile-tabs button span { margin-left: 5px; padding: 2px 6px; border-radius: 20px; background: var(--surface-2); font-size: 10px; }
+.review-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 360px) auto; gap: 14px; align-items: center; margin: 18px 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.review-actions p { margin: 5px 0 0; color: var(--t-2); font-size: 12px; }
+.review-actions textarea { min-height: 58px; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--t); font: inherit; }
+.review-actions .review-error { grid-column: 1 / -1; color: #b91c1c; }
+.review-buttons { display: flex; gap: 8px; }
+.review-buttons button:disabled { opacity: .6; cursor: wait; }
+.review-buttons .reject { border-color: #dc2626; color: #b91c1c; }
 
+.review-actions { grid-template-columns: 1fr; }
+.review-buttons { justify-content: flex-start; }
 .overview-grid,
 .account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .content-card { min-width: 0; padding: 15px; }

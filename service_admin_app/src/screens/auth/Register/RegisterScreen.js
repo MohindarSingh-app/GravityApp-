@@ -48,7 +48,11 @@ export function RegisterScreen() {
         purpose: 'signup',
         expiresIn: result.expiresIn || 300,
         cooldownSeconds: result.cooldownSeconds || 30,
+<<<<<<< HEAD
         ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+=======
+        devOtp: result.devOtp,
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       });
     } catch (err) {
       if (err && err.code === 'ACCOUNT_EXISTS') {
@@ -60,7 +64,11 @@ export function RegisterScreen() {
             newCompanyRegistration: true,
             expiresIn: result.expiresIn || 300,
             cooldownSeconds: result.cooldownSeconds || 30,
+<<<<<<< HEAD
             ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+=======
+            devOtp: result.devOtp,
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
           });
           return;
         } catch (loginErr) {

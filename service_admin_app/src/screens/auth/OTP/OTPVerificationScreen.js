@@ -25,7 +25,12 @@ export function OTPVerificationScreen() {
   const [loading, setLoading] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(route.params && route.params.expiresIn ? route.params.expiresIn : 300);
   const [cooldown, setCooldown] = useState(route.params && route.params.cooldownSeconds ? route.params.cooldownSeconds : 0);
+<<<<<<< HEAD
   const [devOtp, setDevOtp] = useState(String(params.devOtp || ''));
+=======
+  const [developmentOtp, setDevelopmentOtp] = useState(route.params && route.params.devOtp ? route.params.devOtp : '');
+  const [notice, setNotice] = useState('');
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -51,12 +56,13 @@ export function OTPVerificationScreen() {
     setLoading(true);
     setError('');
     try {
-      await verifyOtp({
+      const result = await verifyOtp({
         ...(params.email ? { email: params.email } : { phone: params.phone }),
         purpose,
         ...(params.fullName ? { fullName: params.fullName } : {}),
         otp,
       }, { newCompanyRegistration: Boolean(params.newCompanyRegistration) });
+      if (result && result.approvalRequired) setNotice(result.message || 'Your registration is awaiting Superadmin approval.');
     } catch (err) {
       setError(otpFailureMessage(err, secondsLeft === 0));
     } finally {
@@ -76,7 +82,11 @@ export function OTPVerificationScreen() {
       });
       setSecondsLeft(result.expiresIn || 300);
       setCooldown(result.cooldownSeconds || 30);
+<<<<<<< HEAD
       setDevOtp(String(result.devOtp || ''));
+=======
+      setDevelopmentOtp(result.devOtp || '');
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       setCode('');
     } catch (err) {
       const wait = retryAfterSeconds(err);
@@ -106,6 +116,10 @@ export function OTPVerificationScreen() {
     >
       <Text style={type.display} accessibilityRole="header">Enter OTP</Text>
       <Text style={type.muted}>{identifier ? `Sent to ${displayId}` : 'Go back and enter your email or phone number.'}</Text>
+      {__DEV__ && developmentOtp ? (
+        <Text style={[type.small, styles.center, { color: colors.accentText }]}>Development OTP: {developmentOtp}</Text>
+      ) : null}
+      {notice ? <Banner message={notice} /> : null}
 
       <Pressable onPress={() => hiddenRef.current && hiddenRef.current.focus()} accessibilityLabel="Enter 6-digit verification code">
         <View style={styles.cells} pointerEvents="none">
@@ -143,6 +157,7 @@ export function OTPVerificationScreen() {
       <Text style={[type.muted, styles.center, { color: expired ? colors.danger : colors.muted }]}>
         {expired ? 'This code has expired.' : cooldown > 0 ? `Resend in ${cooldown}s` : 'You can resend now'}
       </Text>
+<<<<<<< HEAD
       {devOtp ? (
         <Pressable
           accessibilityRole="button"
@@ -158,6 +173,8 @@ export function OTPVerificationScreen() {
           Demo OTP unavailable. Check that this test account is allowlisted on the backend, then resend.
         </Text>
       ) : null}
+=======
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       <Banner message={error} />
       <Pressable
         accessibilityRole="button"

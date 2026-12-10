@@ -100,6 +100,8 @@ const tables = {
       partner_role: { type: 'text' },
       // draft | under_review | needs_information | approved | rejected | suspended
       status: { type: 'text', default: 'draft' },
+      initial_review_status: { type: 'text', default: 'approved' },
+      initial_reviewed_at: { type: 'datetime' },
       current_step: { type: 'int', default: 0 },
       personal_details: { type: 'json' },
       professional_details: { type: 'json' },

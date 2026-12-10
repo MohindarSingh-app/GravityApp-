@@ -20,10 +20,16 @@ npm ci
 npm run migrate
 ```
 
+<<<<<<< HEAD
 The migration runner applies pending SQL migrations in order and also initializes/upgrades the Energy Hub partner schema from `src/db/energy_provider/schema.js`. It restores the canonical dropdown/reference seeds from their original migrations only when those entire master-data tables are empty, and refuses partial service-catalog repair; it also validates that active select fields and choice steps have options before startup completes. That schema bootstrap applies additive, idempotent changes to existing provider tables as well as creating tables and indexes on a fresh system. Migration `046_website_and_legacy_superadmin.sql` owns the `website_contacts` and legacy `superadmins` tables; migration `047_marketplace_razorpay_payments.sql` adds the Razorpay payment-link state to marketplace payments. The database bootstrap only creates the shared database and partner schema. Backend startup applies pending migrations before initializing the Superadmin console tables.
+=======
+Set `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD` before the first start. The Superadmin console state is stored in the shared PostgreSQL database; the JSON file is imported only as legacy state when the database has not been initialized.
+Superadmin users can update their display name and phone number, manage a JPEG, PNG, or WebP profile photo, and change their password from their profile page. Photos are resized in the browser, limited to 512 KB, and stored in a private sibling `<data-file>.avatars` directory; sign-in email remains read-only because email verification is not configured. Password changes require the current password and a new password of 12–200 characters; the current session is retained and other active sessions are revoked.
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 
 Set `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD` before the first start. If migrating an existing JSON state file, set `SUPERADMIN_DATA_FILE` to its path relative to the backend folder; unset it after the first import. Superadmin console data is stored in normalized PostgreSQL tables; session and impersonation tables are initialized idempotently at startup. The legacy `/api/superadmin/auth/register` endpoint now requires an authenticated token with both the `superadmin` role and `superadmin` app claim. Public uploads use `UPLOADS_DIR` and `/uploads`; private customer attachments and Superadmin avatars use `PRIVATE_UPLOADS_DIR` and are served only through authenticated API routes. Live deployments must mount persistent storage at both configured directories.
 
+<<<<<<< HEAD
 Superadmin console allows up to four active sessions per account and client IP. A fifth login on the same IP signs out the oldest session; sessions from other IPs are unaffected. A duplicate tab opened by cloning an existing tab is still blocked in the browser. When deploying behind a trusted reverse proxy, set `TRUST_PROXY=true` so the server can determine the client IP correctly.
 
 The forward-only migration `040_remove_demo_company_data.sql` removes only rows explicitly marked `is_demo = TRUE`; it does not delete unmarked account or customer records. Historical seed migrations remain unchanged.
@@ -31,12 +37,19 @@ The forward-only migration `040_remove_demo_company_data.sql` removes only rows 
 Superadmin users can update their display name and phone number, manage a JPEG, PNG, or WebP profile photo, and change their password from their profile page. Photos are resized in the browser, limited to 512 KB, and stored under `PRIVATE_UPLOADS_DIR/superadmin-avatars`; sign-in email remains read-only because email verification is not configured. Password changes require the current password and a new password of 12–200 characters; the current session is retained and other active sessions are revoked.
 
 Shared company details are stored in the Superadmin database state and can be edited only by accounts with `settings:edit`; they remain empty until configured. Access summaries identify whether page access comes from the user's role defaults or a custom assignment and link to each permitted console page.
+=======
+For local development only, `ENABLE_LOCAL_DEMO_LOGIN=true` enables a separate Superadmin development account using `LOCAL_DEMO_EMAIL` and `LOCAL_DEMO_PASSWORD`. The login page displays its credentials only on loopback requests. The server refuses to start this feature outside `NODE_ENV=development`; keep it disabled for shared or production deployments.
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 
 Superadmin page visibility and API access use each signed-in account's effective `view` permission. Role defaults apply unless **User access** sets an account-specific matrix; this also allows an individual Superadmin account to be restricted without changing the full-access Superadmin role default. Accounts cannot change their own page access.
 
 From **Users & Roles**, a signed-in Superadmin with user view/edit access can open an active non-Superadmin account directly in a separate tab without entering a password again. Normal sign-in still requires an email and password. The audit log records a standard reason for this access. The one-time launch secret is stored as a hash, expires after 60 seconds, and is bound to the active PostgreSQL-backed Superadmin session. The tab receives a 30-minute session scoped to that user and their effective permissions. The Superadmin's role and user-management access are rechecked on requests, sessions and launch secrets are revocable across backend instances, actions are audited with the initiating Superadmin, and password changes are blocked while viewing another account.
 
+<<<<<<< HEAD
 The Superadmin **App Registrations** page is available at `/directory`. It combines Energy Hub partner accounts with Service Admin user accounts, assigns stable unique registration IDs, and shows saved profile, service, payout, and customer-review rating information. Its API endpoint is `GET /api/superadmin/console/admin/registrations` and requires the `directory:view` permission. The dashboard ranks partners by customer-review average, then review count, and includes a top-three rating podium; profile photos are returned only for those three entries. Existing access-control files are migrated to deny this personal-data view to viewer accounts by default.
+=======
+The Superadmin **App Registrations** page is available at `/directory`. It combines Energy Hub partner requests with Service Admin user requests, assigns stable unique registration IDs, and shows saved profile and service information. Authorized Superadmins can review pending requests; Energy Hub partners are reviewed before profile completion and again after submitting their profile. Service Admin accounts require one approval before onboarding.
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 
 The Superadmin **Inventory** page uses the PostgreSQL-backed register in `superadmin.inventory_items`, with suppliers in `superadmin.suppliers_vendors`, locations in `superadmin.warehouse_locations`, and an auditable stock ledger in `superadmin.stock_movements`. Migration `028_superadmin_inventory.sql` is applied by the shared migration runner during server startup (or with `npm run migrate`). Inventory changes require the corresponding `inventory:create`, `inventory:edit`, or `inventory:delete` permission; viewer accounts do not receive purchase or selling costs.
 
@@ -59,6 +72,10 @@ Quick Service customer companies are approved at registration, and migration `04
 The partner shares foreground-only trip GPS until site check-in. Travel estimates use a ₹200 minimum visit fee and ₹12/km: visit fee is the minimum plus one-way measured travel; en-route customer cancellation estimates measured outbound distance plus an equal return distance. Declining a quote ends repair work and requires the customer to simulate payment of the server-calculated visit/travel fee before the request is cancelled and the partner is released. That payment is stored separately from the service bill and does not authorize a partner payout. If the customer approves the quote, the partner uploads before/after photos; the customer then pays the exact approved service total, and only after server confirmation can the partner request the sign-off OTP and complete the job. Superadmin shows the quote, travel estimate, and both payment states. These rules do not enable OS push or a real travel-fee gateway.
 
 Completed Quick Service requests support one immutable 1–5-star review from the requester or a company manager, with an optional comment up to 1000 characters. The customer uses `GET` and `POST /api/customer/service-requests/:id/rating`; submission requires both the customer request and assigned Energy Hub job to be completed. Migration `043_customer_job_ratings.sql` stores the review and the partner's `users.rating` is refreshed from the review average. Superadmin registration data includes the real review count and average; the dashboard ranks by average, review count, experience, completed services, display name, and registration ID, shows a photo or initials on the top-three podium, and keeps the remaining providers in the ranked list. Automated service, directory, Angular tests and the build pass, but migration 043 has not been applied to a verified staging database and the authenticated mobile journey has not been run on an emulator.
+
+On the shared backend, Service Admin field jobs are published to the Energy Hub service-partner job feed when created. Only approved service partners can see them; the company/site address is shared, but customer phone numbers are not. Energy Hub partner acceptance and workflow statuses are reflected in Service Admin. A published job can be cancelled from Service Admin only before a partner accepts it; after acceptance, the partner workflow owns its status.
+
+Set `DB_NAME` to the PostgreSQL database the backend should use; it defaults to `energy_hub`. An existing database with that name is reused.
 
 ## Run
 
@@ -97,3 +114,4 @@ npm test
 ```
 
 The suite includes Superadmin authentication, permissions, storage, and a shared-process integration test, along with the provider and service backend checks.
+

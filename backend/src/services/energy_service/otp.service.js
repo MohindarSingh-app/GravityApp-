@@ -63,7 +63,7 @@ async function sendOtp({ identifier, channel, purpose, userId, req }) {
     throw new AppError('Too many verification codes were requested. Try again later.', 429, 'OTP_RATE_LIMITED');
   }
 
-  const otp = generateOtp(identifier);
+  const otp = generateOtp();
   const expiresAt = new Date(Date.now() + env.otpTtlSeconds * 1000);
 
   await otpModel.invalidateActive(identifier, normalizedPurpose);
@@ -105,7 +105,11 @@ async function sendOtp({ identifier, channel, purpose, userId, req }) {
   return {
     expiresIn: env.otpTtlSeconds,
     cooldownSeconds: env.otpResendCooldownSeconds,
+<<<<<<< HEAD
     ...(devMailboxEnabled || demoOtpAllowed ? { devOtp: otp } : {}),
+=======
+    ...(env.nodeEnv === 'development' || env.nodeEnv === 'test' ? { devOtp: otp } : {}),
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
   };
 }
 

@@ -26,6 +26,7 @@ const TABS = [
 
 function filterRows(rows, tab) {
   if (tab === 'active') {
+<<<<<<< HEAD
     return rows.filter((job) => [
       'open',
       'pending',
@@ -35,6 +36,9 @@ function filterRows(rows, tab) {
       'in_progress',
       'on_the_way',
     ].includes(job.status));
+=======
+    return rows.filter((job) => ['open', 'pending', 'accepted', 'in_progress', 'on_the_way'].includes(job.status));
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
   }
   if (tab === 'done') {
     return rows.filter((job) => job.status === 'completed' || job.status === 'done');

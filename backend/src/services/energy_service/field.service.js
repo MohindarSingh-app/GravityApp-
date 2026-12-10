@@ -11,9 +11,22 @@ const attachmentSupport = require('./customer/support');
 const customerPresenters = require('./customer/presenters');
 const serviceRequestService = require('./customer/service.service');
 const { withTransaction } = require('../../utils/energy_service/transaction');
+const marketplaceSync = require('./marketplace-sync.service');
 
+<<<<<<< HEAD
 const OPEN_STATUSES = new Set(['open', 'on_the_way', 'in_progress']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+=======
+const OPEN_STATUSES = new Set(['open', 'accepted', 'on_the_way', 'in_progress']);
+const JOB_TRANSITIONS = {
+  open: new Set(['accepted', 'cancelled']),
+  accepted: new Set(['on_the_way', 'in_progress', 'cancelled']),
+  on_the_way: new Set(['in_progress', 'completed', 'cancelled']),
+  in_progress: new Set(['completed', 'cancelled']),
+  completed: new Set(),
+  cancelled: new Set(),
+};
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 
 function requireCompany(user) {
   if (!user.company_id || !canAccessCompany(user, user.company_id)) {
@@ -43,6 +56,7 @@ function toJob(row) {
     slaDueAt: row.sla_due_at,
     etaMinutes: row.eta_minutes,
     notes: row.notes || '',
+    marketplacePublished: row.marketplace_published === true,
     createdAt: row.created_at,
     updatedAt: row.updated_at || row.created_at,
   };
@@ -312,6 +326,7 @@ async function createJob(user, input, req, options = {}) {
   const companyId = requireCompany(user);
   const location = await locationFor(companyId, input.siteId);
   const priority = input.priority || 'scheduled';
+  const marketplacePublished = marketplaceSync.isUnifiedServer();
   const emergencyMinutes = input.slaMinutes || 30;
   const slaDueAt = new Date(Date.now() + (priority === 'emergency' ? emergencyMinutes : 24 * 60) * 60 * 1000);
   const create = async (client) => {
@@ -326,7 +341,17 @@ async function createJob(user, input, req, options = {}) {
       slaDueAt,
       etaMinutes: priority === 'emergency' ? emergencyMinutes : null,
       notes: input.notes,
+      marketplacePublished,
     }, client);
+    if (marketplacePublished) {
+      await marketplaceSync.publishJob(client, {
+        job,
+        companyId,
+        siteId: input.siteId,
+        input,
+        priority,
+      });
+    }
     let signal = null;
     if (priority === 'emergency') {
       signal = await fieldModel.insertSignal({
@@ -353,9 +378,7 @@ async function createJob(user, input, req, options = {}) {
     }
     return { job, signal };
   };
-  const { job, signal } = input.attachmentIds && input.attachmentIds.length
-    ? await withTransaction(create)
-    : await create(null);
+  const { job, signal } = await withTransaction(create);
   await auditService.createAuditLog({
     userId: user.id,
     companyId,
@@ -383,8 +406,27 @@ async function setJobStatus(user, jobId, input, req) {
   if (!OPEN_STATUSES.has(existing.status) && input.status !== existing.status) {
     throw new AppError('This job is already closed.', 409, 'JOB_CLOSED');
   }
+  const allowed = JOB_TRANSITIONS[existing.status];
+  if (!allowed || !allowed.has(input.status)) {
+    throw new AppError('That job status change is not allowed.', 409, 'INVALID_JOB_TRANSITION', {
+      from: existing.status,
+      to: input.status,
+    });
+  }
   const eta = input.status === 'on_the_way' ? (input.etaMinutes || 30) : null;
-  const job = await fieldModel.updateJobStatus(jobId, companyId, input.status, eta);
+  if (existing.marketplace_published && input.status !== 'cancelled') {
+    throw new AppError(
+      'This request is managed by its Energy Hub partner. Check its current status in Service Admin.',
+      409,
+      'MARKETPLACE_STATUS_OWNED_BY_PARTNER',
+    );
+  }
+  const job = await withTransaction(async (client) => {
+    if (existing.marketplace_published) {
+      await marketplaceSync.cancelUnclaimedJob(client, existing.code);
+    }
+    return fieldModel.updateJobStatus(jobId, companyId, input.status, eta, client);
+  });
   if (input.status === 'on_the_way') {
     await fieldModel.closeTransit(companyId);
     await fieldModel.insertSignal({

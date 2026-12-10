@@ -176,9 +176,13 @@ export function boardSearch(operations, query) {
 export function jobStatusLabel(status) {
   const labels = {
     open: 'Open',
+<<<<<<< HEAD
     searching: 'Finding specialist',
     assigned: 'Accepted',
     scheduled: 'Scheduled',
+=======
+    accepted: 'Accepted',
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
     on_the_way: 'On the way',
     in_progress: 'In progress',
     completed: 'Done',

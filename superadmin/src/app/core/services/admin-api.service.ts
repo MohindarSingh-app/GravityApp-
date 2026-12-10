@@ -492,16 +492,25 @@ export class AdminApiService {
 
   async reviewRegistration(
     id: string,
+<<<<<<< HEAD
     decision: 'approved' | 'rejected' | 'needs_information' | 'suspended',
     reason = '',
   ): Promise<PlatformRegistrationDetails> {
     const response = await firstValueFrom(
       this.http.post<{ details: PlatformRegistrationDetails }>(
+=======
+    decision: 'approved' | 'rejected',
+    reason = '',
+  ): Promise<{ id: string; status: string; reviewStage: 'initial' | 'profile' | null }> {
+    const response = await firstValueFrom(
+      this.http.post<{ registration: { id: string; status: string; reviewStage: 'initial' | 'profile' | null } }>(
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
         `${API_PREFIX}/admin/registrations/${encodeURIComponent(id)}/review`,
         { decision, reason },
         { withCredentials: true },
       ),
     );
+<<<<<<< HEAD
     return response.details;
   }
 
@@ -514,6 +523,9 @@ export class AdminApiService {
       ),
     );
     return response.details;
+=======
+    return response.registration;
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
   }
 
   async createUser(input: {

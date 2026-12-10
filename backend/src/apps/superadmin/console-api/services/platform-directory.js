@@ -128,7 +128,9 @@ function buildProviderRegistrations(users, applications, jobs, jobCounts, earnin
   }
 
   return users.map((user) => {
-    const application = latestApplication.get(`${user.id}:${user.role}`);
+    const application = latestApplication.get(`${user.id}:${user.role}`)
+      || applications.find((item) =>
+        String(item.user_id) === String(user.id) && item.initial_review_status === 'pending');
     const job = activeJobByPartner.get(String(user.id));
     const earned = earningsByPartner.get(String(user.id)) || { total: 0, pending: 0 };
     const name = text(user.full_name) || text(user.business_name) || `Partner ${user.id}`;
@@ -144,8 +146,13 @@ function buildProviderRegistrations(users, applications, jobs, jobCounts, earnin
       name,
       email: text(user.email),
       phone: text(user.mobile),
-      role: text(user.role) || 'partner',
-      status: text(user.status) || 'pending',
+      role: text(application?.partner_role) || text(user.role) || 'partner',
+      status: application?.initial_review_status === 'pending'
+        ? 'pending_initial_review'
+        : text(user.status) || 'pending',
+      reviewStage: application?.initial_review_status === 'pending'
+        ? 'initial'
+        : application?.status === 'under_review' ? 'profile' : null,
       registeredAt: asIso(application?.submitted_at || application?.created_at || user.created_at),
       profile: {
         businessName: text(user.business_name),
@@ -212,7 +219,12 @@ function buildServiceRegistrations(users) {
       email: text(user.email),
       phone: text(user.phone),
       role: text(user.role) || 'user',
+<<<<<<< HEAD
       status: text(user.company_approval_status) || text(user.status) || 'active',
+=======
+      status: text(user.status) || 'active',
+      reviewStage: user.status === 'pending_approval' ? 'initial' : null,
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       registeredAt: asIso(user.created_at),
       profile: {
         businessName: null,
@@ -337,11 +349,16 @@ async function getProviderDetails(connections, userId) {
               service_areas, rating, jobs_completed, is_online, is_busy, reference_id,
               partner_since, travel_radius_km, created_at, updated_at, bank_account_holder, bank_name
          FROM users
-        WHERE id = ? AND role IS NOT NULL AND role <> 'admin'`,
+        WHERE id = ?
+          AND ((role IS NOT NULL AND role <> 'admin') OR EXISTS (
+            SELECT 1 FROM partner_applications
+             WHERE partner_applications.user_id = users.id
+               AND partner_applications.initial_review_status = 'pending'
+          ))`,
       [userId],
     ),
     providerDb.query(
-      `SELECT id, user_id, partner_role, status, current_step, reference_id, service_areas,
+      `SELECT id, user_id, partner_role, status, initial_review_status, current_step, reference_id, service_areas,
               rejection_reason, submitted_at, updated_at
          FROM partner_applications
         WHERE user_id = ?
@@ -1029,11 +1046,15 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
                   years_experience, qualification, qualification_details, specialization_details,
                   service_areas, rating, jobs_completed, is_online, is_busy, reference_id, created_at
              FROM users
-            WHERE role IS NOT NULL AND role <> 'admin'
+            WHERE (role IS NOT NULL AND role <> 'admin')
+               OR id IN (
+                 SELECT user_id FROM partner_applications
+                  WHERE initial_review_status = 'pending' AND user_id IS NOT NULL
+               )
             ORDER BY created_at DESC`,
         ),
         connections.providerDb.query(
-          `SELECT id, user_id, partner_role, status, reference_id, service_areas,
+          `SELECT id, user_id, partner_role, status, initial_review_status, reference_id, service_areas,
                   professional_details, categories, specializations, submitted_at, created_at
              FROM partner_applications
             ORDER BY id DESC`,
@@ -1142,6 +1163,7 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
       }
       return getServiceAdminDetails(connections, match[2]);
     },
+<<<<<<< HEAD
     async reviewRegistration(id, decision, reason = '') {
       const match = /^(energy-hub|service-admin):(.+)$/.exec(String(id));
       if (!match) return null;
@@ -1199,6 +1221,94 @@ function createPlatformDirectory(connections = { providerDb, servicePool }) {
         );
       }
       return this.getRegistrationDetails(id);
+=======
+    async reviewRegistration(id, { decision, reason }) {
+      if (!['approved', 'rejected'].includes(decision)) {
+        const error = new Error('Review decision must be approved or rejected.');
+        error.statusCode = 400;
+        throw error;
+      }
+      if (decision === 'rejected' && !String(reason || '').trim()) {
+        const error = new Error('A reason is required when rejecting a registration.');
+        error.statusCode = 400;
+        throw error;
+      }
+      const match = /^(energy-hub|service-admin):(.+)$/.exec(String(id));
+      if (!match) return null;
+
+      if (match[1] === 'energy-hub') {
+        if (!/^\d+$/.test(match[2])) return null;
+        return connections.providerDb.transaction(async (client) => {
+          const application = await client.get(
+            `SELECT id, user_id, status, initial_review_status
+               FROM partner_applications WHERE user_id = ? ORDER BY id DESC LIMIT 1`,
+            [Number(match[2])],
+          );
+          if (!application) return null;
+          if (application.initial_review_status === 'pending') {
+            const nextStatus = decision === 'approved' ? 'draft' : 'rejected';
+            await client.run(
+              `UPDATE partner_applications
+                  SET initial_review_status = ?, initial_reviewed_at = CURRENT_TIMESTAMP,
+                      status = ?, rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND initial_review_status = 'pending'`,
+              [decision, nextStatus, decision === 'rejected' ? String(reason).trim() : null, application.id],
+            );
+            if (application.user_id && decision === 'rejected') {
+              await client.run('UPDATE users SET status = ? WHERE id = ?', ['rejected', application.user_id]);
+            }
+            return { id, status: decision === 'approved' ? 'profile_incomplete' : 'rejected', reviewStage: null };
+          }
+          if (application.status !== 'under_review' || application.initial_review_status !== 'approved') {
+            const error = new Error('This registration is not awaiting review.');
+            error.statusCode = 409;
+            throw error;
+          }
+          await client.run(
+            `UPDATE partner_applications
+                SET status = ?, rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
+              WHERE id = ? AND status = 'under_review'`,
+            [decision, decision === 'rejected' ? String(reason).trim() : null, application.id],
+          );
+          if (application.user_id) {
+            await client.run('UPDATE users SET status = ? WHERE id = ?', [decision, application.user_id]);
+          }
+          return { id, status: decision, reviewStage: null };
+        });
+      }
+
+      const client = await connections.servicePool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await client.query(
+          'SELECT id, status FROM public.users WHERE id = $1 FOR UPDATE',
+          [match[2]],
+        );
+        const user = result.rows[0];
+        if (!user) {
+          await client.query('ROLLBACK');
+          return null;
+        }
+        if (user.status !== 'pending_approval') {
+          const error = new Error('This registration is not awaiting review.');
+          error.statusCode = 409;
+          throw error;
+        }
+        const status = decision === 'approved' ? 'active' : 'inactive';
+        await client.query('UPDATE public.users SET status = $1 WHERE id = $2', [status, user.id]);
+        await client.query('COMMIT');
+        return { id, status, reviewStage: null };
+      } catch (error) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (_rollbackError) {
+          // Preserve the review error.
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
     },
   };
 }

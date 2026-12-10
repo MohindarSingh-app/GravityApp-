@@ -9,8 +9,12 @@
 const express = require('express');
 const cors = require('cors');
 
+<<<<<<< HEAD
 const { getBaseUrl } = require('./config/shared');
 const { ensureUnifiedDatabase } = require('./config/database');
+=======
+const { ensureUnifiedDatabase, copyProviderData, TARGET_DB } = require('./config/database');
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
 const { createSuperadminConsole } = require('./apps/superadmin/console');
 const { isDemoModeEnabled } = require('./utils/demo-mode');
 
@@ -53,6 +57,7 @@ async function start() {
   const { migrate } = require('../database/energy_service/migrate');
 
   await hub.prepareDatabase();
+<<<<<<< HEAD
   await migrate({ closeProviderDb: false });
 
   const superadminConsole = createSuperadminConsole();
@@ -62,6 +67,10 @@ async function start() {
     password: process.env.SUPERADMIN_PASSWORD || '',
   });
 
+=======
+  await copyProviderData();
+  await migrate();
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
   await connectDatabase();
   const initialLocationCleanup = await LiveLocationModel.deleteExpiredHistory();
   if (initialLocationCleanup.affectedRows) {
@@ -162,7 +171,11 @@ async function start() {
       success: true,
       message: 'Energy Hub API is running',
       data: {
+<<<<<<< HEAD
         database: env.database.database,
+=======
+        database: TARGET_DB,
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
         modules: {
           energy_provider: '/api/v1',
           energy_service: '/api',
@@ -175,6 +188,7 @@ async function start() {
     });
   });
 
+<<<<<<< HEAD
   app.get('/api/health', async (_req, res) => {
     try {
       await connectDatabase();
@@ -204,6 +218,16 @@ async function start() {
     } catch (error) {
       res.status(503).json({ message: 'Customer app configuration is unavailable.' });
     }
+=======
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'energy_hub_backend',
+      database: TARGET_DB,
+      modules: ['energy_provider', 'energy_service', 'energy_website', 'superadmin', 'superadmin_console'],
+      time: new Date().toISOString(),
+    });
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
   });
 
   app.use('/api/v1/auth', require('./routes/energy_provider/auth'));
@@ -254,9 +278,15 @@ async function start() {
   });
 
   await new Promise((resolve, reject) => {
+<<<<<<< HEAD
     const listener = app.listen(port, env.host, () => {
       console.log(`Energy Hub API running at ${getBaseUrl()}`);
       console.log(`One database: ${env.database.database}`);
+=======
+    const listener = app.listen(port, '0.0.0.0', () => {
+      console.log(`Energy Hub API running on http://localhost:${port}`);
+      console.log(`One database: ${TARGET_DB}`);
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       console.log('  energy_provider  /api/v1');
       console.log('  energy_service   /api');
       console.log('  energy_website   /api/website');

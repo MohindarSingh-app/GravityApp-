@@ -205,6 +205,7 @@ export function JobTrackingScreen() {
       <Banner message={error} />
       <Banner message={notice} tone="success" />
       {job ? (
+<<<<<<< HEAD
         <>
           <LiveTrackCard
             liveLabel={partnerLocation?.demo
@@ -232,6 +233,27 @@ export function JobTrackingScreen() {
           {chatOpen && requestId ? <JobMessagesPanel requestId={requestId} /> : null}
           {requestId ? <CustomerSchedulePanel requestId={requestId} /> : null}
         </>
+=======
+        <LiveTrackCard
+          etaLabel={meta.etaLabel}
+          distanceLabel={meta.distanceLabel}
+          person={personFrom(job.engineerName, specialistLine(job) || 'Specialist assignment pending')}
+          title={job.title}
+          locationLabel={jobLabel || undefined}
+          liveLabel={jobCoords ? 'JOB LOCATION' : 'LOCATION UNAVAILABLE'}
+          mapCoords={jobCoords || undefined}
+          mapLabel={jobLabel || undefined}
+          mapUrl={jobMapUrl || undefined}
+          onOpenMap={openJobMap}
+          steps={jobTimeline(job)}
+          onCall={assigned || SUPPORT_PHONE ? callSpecialist : undefined}
+          onChat={assigned || SUPPORT_PHONE ? messageSpecialist : undefined}
+          onShare={shareTracking}
+          onCancel={isActiveJob(job) && !busy && (!job.marketplacePublished || job.status === 'open')
+            ? cancelRequest
+            : undefined}
+        />
+>>>>>>> 89b9dfa6d6ef85e15e018a77a195206c8abc5cac
       ) : null}
     </Screen>
   );

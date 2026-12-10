@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createPlatformDirectory } = require('./platform-directory');
+const { buildProviderRegistrations, buildServiceRegistrations, createPlatformDirectory } = require('./platform-directory');
 
 test('platform directory returns private-safe profiles with stable app registration IDs', async () => {
   let requestedProfilePhotoIds = [];
@@ -465,4 +465,98 @@ test('customer profile includes service, repair, company, site and marketplace h
   assert.equal(details.financialSummary.paid, 1050);
   assert.equal(details.supportRequests[0].subject, 'Service follow-up');
   assert.equal(JSON.stringify(details).includes('must-not-be-returned'), false);
+});
+
+test('verified signups are listed at the correct Superadmin review stage', () => {
+  const [partner] = buildProviderRegistrations(
+    [{ id: 12, role: null, status: 'pending', mobile: '9000000000' }],
+    [{
+      id: 31,
+      user_id: 12,
+      partner_role: 'service_partner',
+      status: 'draft',
+      initial_review_status: 'pending',
+    }],
+    [],
+    [],
+    [],
+  );
+  const [customer] = buildServiceRegistrations([
+    { id: 'user-abc', role: 'owner', status: 'pending_approval' },
+  ]);
+
+  assert.equal(partner.status, 'pending_initial_review');
+  assert.equal(partner.reviewStage, 'initial');
+  assert.equal(partner.role, 'service_partner');
+  assert.equal(customer.status, 'pending_approval');
+  assert.equal(customer.reviewStage, 'initial');
+});
+
+test('Superadmin can approve an Energy Hub initial request without approving its profile', async () => {
+  const updates = [];
+  const providerDb = {
+    async transaction(callback) {
+      return callback({
+        async get(_sql, params) {
+          assert.deepEqual(params, [12]);
+          return {
+            id: 31,
+            user_id: 12,
+            status: 'draft',
+            initial_review_status: 'pending',
+          };
+        },
+        async run(sql, params) {
+          updates.push({ sql, params });
+          return { affectedRows: 1 };
+        },
+      });
+    },
+  };
+  const directory = createPlatformDirectory({ providerDb, servicePool: {} });
+
+  const result = await directory.reviewRegistration('energy-hub:12', {
+    decision: 'approved',
+    reason: '',
+  });
+
+  assert.deepEqual(result, {
+    id: 'energy-hub:12',
+    status: 'profile_incomplete',
+    reviewStage: null,
+  });
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0].params, ['approved', 'draft', null, 31]);
+});
+
+test('Superadmin approval activates a pending Service Admin account', async () => {
+  const statements = [];
+  const client = {
+    async query(sql, params) {
+      statements.push({ sql, params });
+      if (sql.startsWith('SELECT')) {
+        return { rows: [{ id: 'user-abc', status: 'pending_approval' }] };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  const directory = createPlatformDirectory({
+    providerDb: {},
+    servicePool: { async connect() { return client; } },
+  });
+
+  const result = await directory.reviewRegistration('service-admin:user-abc', {
+    decision: 'approved',
+    reason: '',
+  });
+
+  assert.deepEqual(result, {
+    id: 'service-admin:user-abc',
+    status: 'active',
+    reviewStage: null,
+  });
+  assert.ok(statements.some(({ sql, params }) =>
+    sql === 'UPDATE public.users SET status = $1 WHERE id = $2'
+    && params[0] === 'active' && params[1] === 'user-abc'));
 });
