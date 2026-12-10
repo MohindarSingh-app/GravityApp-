@@ -323,7 +323,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
     }
     if (!demoPayment && isDemoModeEnabled(env)) {
-      throw paymentError('Real payment links are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+      return createMilestonePaymentLink(user, requestId, milestoneId, true);
     }
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
     const credentials = demoPayment ? null : getCredentials(env);
@@ -624,7 +624,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
     }
     if (!demoPayment && isDemoModeEnabled(env)) {
-      throw paymentError('Real payment links are disabled in demo mode.', 409, 'LIVE_PAYMENTS_DISABLED_IN_DEMO');
+      return createPaymentLink(user, requestId, true);
     }
     if (!user || !user.company_id) throw paymentError('Create a company before using the customer panel.', 409, 'COMPANY_REQUIRED');
     const credentials = demoPayment ? null : getCredentials(env);
@@ -772,6 +772,24 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
       row = await updateFromProvider(row, link);
     }
     return { payment: publicPayment(row, job) };
+  }
+
+  async function completePartnerDemoPayment(user, jobId) {
+    if (!isDemoModeEnabled(env)) {
+      throw paymentError('Demo payments are not enabled on this server.', 404, 'DEMO_PAYMENTS_DISABLED');
+    }
+    const result = await pool.query(
+      `SELECT r.id AS request_id, r.company_id
+         FROM energy_provider.jobs j
+         JOIN service_requests r ON r.request_number = j.reference_id
+        WHERE j.id = $1 AND j.assigned_partner_id = $2`,
+      [jobId, user && user.id],
+    );
+    const request = result.rows[0];
+    if (!request) {
+      throw paymentError('Assigned Quick Service request was not found.', 404, 'SERVICE_REQUEST_NOT_FOUND');
+    }
+    return createPaymentLink({ company_id: request.company_id }, request.request_id, true);
   }
 
   function assertMarketplacePaymentsEnabled() {
@@ -1194,6 +1212,7 @@ function createServicePaymentService(pool = defaultPool, options = {}) {
   return {
     createPaymentLink,
     completeDemoPayment: (user, requestId) => createPaymentLink(user, requestId, true),
+    completePartnerDemoPayment,
     getPaymentState,
     getPartnerPaymentStatus,
     recordDemoTravelFeePayment,
