@@ -18,7 +18,7 @@ import { registerThemeStyles, theme } from '../../components/theme';
 import { apiService } from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
 import { ScheduleBody } from './ScheduleScreen';
-import { canAcceptJob, firstNewOpenJob, serviceOfferSecondsRemaining } from './jobFeed';
+import { canAcceptJob, firstNewOpenJob } from './jobFeed';
 import { DEMO_MODE_ENABLED } from '../../config/demoBuild';
 
 /* Semantic aliases keep urgency-specific styling readable while sourcing every
@@ -66,8 +66,7 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
-  offerState?: 'offered' | 'waiting';
-  offerExpiresAt?: string | null;
+  offerState?: 'available';
   category?: string;
   equipment?: string;
   equipmentModel?: string;
@@ -155,7 +154,8 @@ const RequestCard: React.FC<{
   onDecline: () => void;
 }> = ({ job, expanded, busy, onToggle, onAccept, onDecline }) => {
   const theme = urgencyTheme(job.urgency);
-  const now = useNow(true);
+  const showCountdown = job.jobType !== 'service';
+  const now = useNow(showCountdown);
   const pay = Number(job.basePay || job.serviceCharge || 0);
   const payoutLabel = pay > 0
     ? `₹${pay.toLocaleString('en-IN')}`
@@ -167,23 +167,11 @@ const RequestCard: React.FC<{
     ? `Posted ${new Date(job.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
     : 'Just now';
   const windowTotal = 45 * 60;
-  const serviceOffer = job.jobType === 'service' && job.offerState === 'offered';
-  const offerSecondsLeft = serviceOffer ? serviceOfferSecondsRemaining(job.offerExpiresAt, now) : null;
-  const offerDeadlineKnown = offerSecondsLeft !== null;
-  const secondsLeft = serviceOffer && offerDeadlineKnown
-    ? offerSecondsLeft
-    : job.slaDueAt
+  const secondsLeft = job.slaDueAt
     ? Math.floor((new Date(job.slaDueAt).getTime() - now) / 1000)
     : windowTotal;
-  const isCritical = serviceOffer && offerDeadlineKnown
-    ? secondsLeft <= 10
-    : secondsLeft <= 10 * 60;
-  const canRespond = job.jobType !== 'service' || job.offerState === 'offered';
-  const offerExpired = serviceOffer && offerDeadlineKnown && secondsLeft <= 0;
-  const canAccept = canAcceptJob(job, now);
-  const showCountdown = serviceOffer
-    ? offerDeadlineKnown
-    : job.jobType !== 'service' || !!job.slaDueAt;
+  const isCritical = secondsLeft <= 10 * 60;
+  const canAccept = canAcceptJob(job);
 
   return (
     <View style={[styles.reqCard, { borderColor: theme.line }]}>
@@ -196,9 +184,9 @@ const RequestCard: React.FC<{
         {isCritical && !expanded ? (
           <View style={[styles.reqTopPill, { backgroundColor: theme.strong }]}>
             <Text style={styles.reqTopPillText}>
-              {offerExpired
+              {secondsLeft <= 0
                 ? 'Expired'
-                : serviceOffer ? `${secondsLeft}s left` : `${Math.max(0, Math.floor(secondsLeft / 60))} min left`}
+                : `${Math.max(0, Math.floor(secondsLeft / 60))} min left`}
             </Text>
           </View>
         ) : null}
@@ -234,28 +222,19 @@ const RequestCard: React.FC<{
             {showCountdown ? (
               <CountdownRing
                 secondsLeft={secondsLeft}
-                total={serviceOffer ? 20 : windowTotal}
-                label={serviceOffer ? 'Offer expires' : job.jobType === 'service' ? 'Request deadline' : undefined}
+                total={windowTotal}
               />
             ) : null}
             <View style={styles.timerCopy}>
               <Text style={styles.timerHint}>
-                {job.offerState === 'waiting'
-                  ? 'Waiting for your turn'
-                  : serviceOffer && !offerDeadlineKnown
-                    ? 'Offer timing is unavailable. Accept promptly.'
-                    : serviceOffer
-                      ? 'Accept before this offer expires.'
-                      : 'Accept before the request window closes.'}
+                {job.jobType === 'service'
+                  ? 'Open request · no turn timer'
+                  : job.slaDueAt ? 'Accept before the request window closes.' : 'Respond to this request.'}
               </Text>
               <Text style={[styles.timerUrgency, { color: isCritical ? UI.red : UI.text3 }]}>
-                {offerExpired
-                  ? 'This offer expired. Availability is being refreshed.'
-                  : job.offerState === 'waiting'
-                  ? 'If the current partner does not accept, this request will be offered to you.'
-                  : serviceOffer
-                    ? 'This offer is reserved for you until the timer ends.'
-                    : isCritical ? 'Responding fast improves match score' : 'Requests expire when the timer ends'}
+                {job.jobType === 'service'
+                  ? 'First eligible partner to accept is assigned.'
+                  : isCritical ? 'Responding soon helps the customer.' : 'Requests are matched to your approved skills.'}
               </Text>
             </View>
           </View>
@@ -289,7 +268,7 @@ const RequestCard: React.FC<{
         </View>
       </Pressable>
 
-      {job.status === 'open' && canRespond && canAccept ? (
+      {job.status === 'open' && canAccept ? (
         <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
           <Pressable
             accessibilityRole="button"
@@ -311,9 +290,9 @@ const RequestCard: React.FC<{
       ) : job.status === 'open' ? (
         <View style={[styles.reqActions, { borderTopColor: UI.bd }]}>
           <Text style={styles.openText}>
-            {offerExpired
-              ? 'Offer expired · checking for updated availability'
-              : 'Waiting for your turn · Accept and decline are unavailable'}
+            {job.jobType === 'service'
+              ? 'This service request is unavailable to your account. Refresh the list to check again.'
+              : 'This request is no longer available.'}
           </Text>
         </View>
       ) : (
@@ -538,7 +517,7 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
         subtitle={mode === 'mine'
           ? 'Your current work, progress and activity'
           : DEMO_MODE_ENABLED && mode === 'open'
-            ? `${openJobs.length} open requests · demo matching`
+            ? `${openJobs.length} open requests · live matching`
             : `${openJobs.length} requests matched to your skills`}
         onBack={() => goBackOrHome(navigation)}
       />
@@ -694,9 +673,7 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({ route, navigation }) => 
             <View style={styles.matchBanner}>
               <Ionicons name="locate" size={16} color={UI.blueText} />
               <Text style={styles.matchBannerText}>
-                {DEMO_MODE_ENABLED
-                  ? `${openJobs.length} nearby demo request${openJobs.length === 1 ? '' : 's'} · expertise matching is off`
-                  : `${openJobs.length} nearby request${openJobs.length === 1 ? '' : 's'} matched to your skills`}
+                {`${openJobs.length} open request${openJobs.length === 1 ? '' : 's'} matched to your approved skills and service area. The first eligible partner to accept gets assigned.`}
               </Text>
             </View>
           ) : null}

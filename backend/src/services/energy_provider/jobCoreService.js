@@ -6,7 +6,7 @@
  * two partners tap "Accept" at the same moment.
  */
 
-const { db, nowIso } = require('../../db/energy_provider/index');
+const { db } = require('../../db/energy_provider/index');
 const UserModel = require('../../models/energy_provider/UserModel');
 const JobModel = require('../../models/energy_provider/JobModel');
 const {
@@ -23,7 +23,6 @@ const { ApiError, maskPhone } = require('../../utils/energy_provider/apiError');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const { FIELD_WORKFLOW_STEPS, ISSUE_TAGS } = require('../../utils/energy_provider/constants');
 const { isWithinServiceArea } = require('./serviceOfferDispatch');
-const { isDemoModeEnabled } = require('../../utils/demo-mode');
 
 const JobService = {
   /** Open requests filtered by role and approved expertise, if configured. */
@@ -39,7 +38,7 @@ const JobService = {
       const declined = new Set(responses.filter((response) => response.response === 'declined').map((response) => String(response.job_id)));
       return jobs.filter((job) =>
         !declined.has(String(job.id)) &&
-        (isDemoModeEnabled() || isWithinServiceArea(user, job)),
+        isWithinServiceArea(user, job),
       ).map((job) => {
         const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
         api.customerPhoneMasked = maskPhone(job.customer_phone);
@@ -55,23 +54,6 @@ const JobService = {
     const activeApplication = activeApplicationRow ? RegistrationModel.toApi(activeApplicationRow) : null;
     if (activeApplication?.status === 'suspended') return [];
     if (activeApplication?.reverificationRequired) return [];
-    if (isDemoModeEnabled()) {
-      if (user.status !== 'approved' && activeApplication?.status !== 'approved') return [];
-      const [jobs, responses] = await Promise.all([
-        JobModel.findOpenForRole(user.role),
-        PartnerResponseModel.findByPartner(user.id),
-      ]);
-      const declined = new Set(
-        responses.filter((response) => response.response === 'declined').map((response) => String(response.job_id)),
-      );
-      return jobs
-        .filter((job) => !declined.has(String(job.id)))
-        .map((job) => {
-          const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
-          api.customerPhoneMasked = maskPhone(job.customer_phone);
-          return api;
-        });
-    }
     const rawSpecializations = activeApplication?.specializations || {};
     const decodedSpecializations = typeof rawSpecializations === 'string' ? JSON.parse(rawSpecializations) : rawSpecializations;
 
@@ -186,30 +168,15 @@ const JobService = {
     });
   },
 
-  /** Service requests are visible only to the current unexpired recipient. */
+  /** Service requests are open to every eligible partner; the first accept wins. */
   async listOpenJobs(user) {
     const eligibleJobs = await this.listEligibleOpenJobs(user);
     if (user.role !== 'service_partner') return eligibleJobs;
-    const serviceJobs = eligibleJobs.filter((job) => job.jobType === 'service');
-    if (!serviceJobs.length) return eligibleJobs;
-
-    const activeOffers = user.is_online && !user.is_busy
-      ? await PartnerResponseModel.findActiveOfferForPartner(user.id, nowIso())
-      : [];
-    const activeOfferByJobId = new Map(activeOffers.map((offer) => [String(offer.job_id), offer]));
     return eligibleJobs.map((job) => {
       if (job.jobType !== 'service') return job;
-      const activeOffer = activeOfferByJobId.get(String(job.id));
-      if (activeOffer) {
-        return {
-          ...job,
-          offerState: 'offered',
-          offerExpiresAt: activeOffer.offer_expires_at,
-        };
-      }
       return {
         ...job,
-        offerState: 'waiting',
+        offerState: 'available',
         customerName: 'Hidden',
         customerCompany: 'Hidden',
         customerPhoneMasked: null,
@@ -242,8 +209,7 @@ const JobService = {
     if (!job) throw ApiError.notFound('Job not found');
 
     const isAssigned = String(job.assigned_partner_id) === String(user.id);
-    let offerState = null;
-    let offerExpiresAt = null;
+    let openServiceRequest = false;
     if (!isAssigned) {
       if (job.status !== 'open') {
         throw ApiError.forbidden('You are not assigned to this job');
@@ -254,8 +220,7 @@ const JobService = {
         throw ApiError.forbidden('This job is not available for your role and approved expertise');
       }
       if (job.job_type === 'service' && user.role === 'service_partner') {
-        offerState = visibleJob.offerState || 'waiting';
-        offerExpiresAt = visibleJob.offerExpiresAt || null;
+        openServiceRequest = visibleJob.offerState === 'available';
       }
     }
 
@@ -265,18 +230,13 @@ const JobService = {
     const history = await StageHistoryModel.findByJob(job.id);
 
     const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
-    if (offerState) {
-      api.offerState = offerState;
-      if (offerState === 'offered') {
-        api.offerExpiresAt = offerExpiresAt;
-      }
-      if (offerState !== 'offered') {
-        api.customerName = 'Hidden';
-        api.customerCompany = 'Hidden';
-        api.siteAddress = '';
-        api.siteLatitude = null;
-        api.siteLongitude = null;
-      }
+    if (openServiceRequest) {
+      api.offerState = 'available';
+      api.customerName = 'Hidden';
+      api.customerCompany = 'Hidden';
+      api.siteAddress = '';
+      api.siteLatitude = null;
+      api.siteLongitude = null;
     }
     api.workflow = FIELD_WORKFLOW_STEPS.map((definition) => {
       const record = steps.find((step) => step.step_number === definition.stepNumber);
@@ -312,9 +272,7 @@ const JobService = {
       note: entry.note,
       createdAt: entry.created_at,
     }));
-    api.customerPhoneMasked = offerState && offerState !== 'offered'
-      ? null
-      : maskPhone(job.customer_phone);
+    api.customerPhoneMasked = openServiceRequest ? null : maskPhone(job.customer_phone);
     api.issueTagOptions = ISSUE_TAGS;
 
     return api;

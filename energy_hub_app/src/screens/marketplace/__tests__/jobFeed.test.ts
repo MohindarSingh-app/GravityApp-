@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { canAcceptJob, firstNewOpenJob, serviceOfferSecondsRemaining } from '../jobFeed';
+import { canAcceptJob, firstNewOpenJob } from '../jobFeed';
 
 describe('firstNewOpenJob', () => {
   it('finds an open request that arrived since the previous feed refresh', () => {
@@ -12,24 +12,16 @@ describe('firstNewOpenJob', () => {
   });
 
   describe('service offer availability', () => {
-    const now = Date.parse('2026-12-07T06:00:00.000Z');
-
-    it('uses the server offer deadline and stops accepting after expiry', () => {
-      const offer = {
+    it('allows every eligible partner to accept an open service request', () => {
+      expect(canAcceptJob({
         jobType: 'service',
-        offerState: 'offered' as const,
-        offerExpiresAt: '2026-12-07T06:00:20.000Z',
-      };
-
-      expect(serviceOfferSecondsRemaining(offer.offerExpiresAt, now)).toBe(20);
-      expect(canAcceptJob(offer, now)).toBe(true);
-      expect(canAcceptJob(offer, now + 20_000)).toBe(false);
+        offerState: 'available',
+      })).toBe(true);
     });
 
-    it('does not allow queued service jobs to be accepted but keeps other job types compatible', () => {
-      expect(canAcceptJob({ jobType: 'service', offerState: 'waiting' }, now)).toBe(false);
-      expect(canAcceptJob({ jobType: 'repair' }, now)).toBe(true);
-      expect(canAcceptJob({ jobType: 'service', offerState: 'offered' }, now)).toBe(true);
+    it('requires explicit service availability and keeps other job types compatible', () => {
+      expect(canAcceptJob({ jobType: 'service' })).toBe(false);
+      expect(canAcceptJob({ jobType: 'repair' })).toBe(true);
     });
   });
 
