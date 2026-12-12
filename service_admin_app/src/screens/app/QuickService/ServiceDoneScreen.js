@@ -388,7 +388,7 @@ export function ServiceDoneScreen() {
       <Text style={type.display} accessibilityRole="header">Request submitted</Text>
       <Text style={type.muted}>
         {request.statusLabel || request.status}
-        {request.status === 'searching' ? ' A specialist is shown here after the service assigns one.' : ''}
+        {request.status === 'searching' ? ' The first eligible Energy Hub partner to accept will be assigned.' : ''}
         {request.status === 'cancelled' && request.tripFeeStatus !== 'paid' ? ' No payment was collected in the app.' : ''}
         {request.status === 'cancelled' && request.tripFeeStatus === 'paid' ? ' The visit/travel fee was simulated as paid; no real money was charged.' : ''}
       </Text>

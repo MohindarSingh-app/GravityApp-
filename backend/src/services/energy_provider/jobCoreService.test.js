@@ -34,7 +34,7 @@ test('open service jobs are available to every eligible partner without exposing
     JobCoreService.listEligibleOpenJobs = originalListEligibleJobs;
   });
 
-  const jobs = await JobCoreService.listOpenJobs({
+  const firstPartnerJobs = await JobCoreService.listOpenJobs({
     id: 4,
     role: 'service_partner',
   });

@@ -76,6 +76,11 @@ module.exports = async function acceptanceCases() {
   );
   check('job assignment time is persisted', Boolean((await JobModel.findById(job.id)).assigned_at));
   await expectError(
+    'a second partner cannot accept an already assigned service job',
+    () => JobService.acceptJob(partnerB, job.id),
+    409,
+  );
+  await expectError(
     'masked calling fails closed without India provider and legal confirmation',
     () => JobService.requestMaskedCall(partnerA, job.id),
     503,
@@ -143,6 +148,37 @@ module.exports = async function acceptanceCases() {
   );
   const busyB = await UserModel.findById(partnerB.id);
   check('failed acceptance leaves the loser not busy', busyB.is_busy === 0);
+
+  const partnerC = await makeUser({
+    mobile: '9000000010',
+    role: 'service_partner',
+    online: true,
+  });
+  const partnerD = await makeUser({
+    mobile: '9000000011',
+    role: 'service_partner',
+    online: true,
+  });
+  const contestedJob = await makeJob({ referenceId: 'EC-IND-0011', targetRole: 'service_partner' });
+  const competingAccepts = await Promise.allSettled([
+    JobService.acceptJob(partnerC, contestedJob.id),
+    JobService.acceptJob(partnerD, contestedJob.id),
+  ]);
+  const winners = competingAccepts.filter((result) => result.status === 'fulfilled');
+  const losers = competingAccepts.filter((result) => result.status === 'rejected');
+  const contestedJobAfterAccept = await JobModel.findById(contestedJob.id);
+  const losingPartner = competingAccepts[0].status === 'rejected' ? partnerC : partnerD;
+  check('concurrent service accepts have exactly one winner', winners.length === 1 && losers.length === 1);
+  check(
+    'concurrent losing partner receives a conflict',
+    losers[0]?.status === 'rejected' && losers[0].reason.status === 409,
+  );
+  check(
+    'concurrent accept stores one assigned partner',
+    contestedJobAfterAccept.status === 'accepted'
+      && [partnerC.id, partnerD.id].some((id) => String(id) === String(contestedJobAfterAccept.assigned_partner_id)),
+  );
+  check('concurrent losing partner remains available', (await UserModel.findById(losingPartner.id)).is_busy === 0);
 
   await expectError(
     'a busy partner cannot accept another job',

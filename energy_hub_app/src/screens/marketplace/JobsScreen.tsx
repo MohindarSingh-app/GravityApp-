@@ -163,6 +163,7 @@ const RequestCard: React.FC<{
   const place = job.siteArea || job.siteAddress || 'Location pending';
   const distance = job.distanceKm ? `${job.distanceKm} km · ` : '';
   const drive = job.estimatedDriveMinutes ? `${job.estimatedDriveMinutes} min drive` : '';
+  const firstComeFirstServed = job.jobType === 'service' && job.offerState === 'available';
   const posted = job.createdAt
     ? `Posted ${new Date(job.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
     : 'Just now';
