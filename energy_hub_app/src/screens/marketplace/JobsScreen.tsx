@@ -66,7 +66,8 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
-  offerState?: 'available';
+  offerState?: 'available' | 'unavailable';
+  offerExpiresAt?: string | null;
   category?: string;
   equipment?: string;
   equipmentModel?: string;

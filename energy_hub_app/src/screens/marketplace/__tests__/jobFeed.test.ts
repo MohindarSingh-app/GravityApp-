@@ -19,9 +19,18 @@ describe('firstNewOpenJob', () => {
       })).toBe(true);
     });
 
-    it('requires explicit service availability and keeps other job types compatible', () => {
-      expect(canAcceptJob({ jobType: 'service' })).toBe(false);
+    it('allows open service compatibility payloads while respecting explicit unavailability', () => {
+      expect(canAcceptJob({ jobType: 'service' })).toBe(true);
+      expect(canAcceptJob({ jobType: 'service', offerState: 'unavailable' })).toBe(false);
       expect(canAcceptJob({ jobType: 'repair' })).toBe(true);
+    });
+
+    it('rejects expired service offers', () => {
+      expect(canAcceptJob({
+        jobType: 'service',
+        offerState: 'available',
+        offerExpiresAt: new Date(Date.now() - 1000).toISOString(),
+      })).toBe(false);
     });
 
   });

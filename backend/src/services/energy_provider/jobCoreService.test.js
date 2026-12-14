@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const JobCoreService = require('./jobCoreService');
+const { PartnerResponseModel } = require('../../models/energy_provider/MarketplaceModels');
 
 test('open service jobs are available to every eligible partner without exposing customer details', async (t) => {
   const originalListEligibleJobs = JobCoreService.listEligibleOpenJobs;
+  const originalFindByJob = PartnerResponseModel.findByJob;
   const jobs = [
     {
       id: 21,
@@ -29,9 +31,16 @@ test('open service jobs are available to every eligible partner without exposing
     },
   ];
   JobCoreService.listEligibleOpenJobs = async () => jobs;
+  PartnerResponseModel.findByJob = async (jobId) => [{
+    job_id: jobId,
+    partner_id: 4,
+    response: 'offered',
+    offer_expires_at: new Date(Date.now() + 40_000).toISOString(),
+  }];
 
   t.after(() => {
     JobCoreService.listEligibleOpenJobs = originalListEligibleJobs;
+    PartnerResponseModel.findByJob = originalFindByJob;
   });
 
   const firstPartnerJobs = await JobCoreService.listOpenJobs({

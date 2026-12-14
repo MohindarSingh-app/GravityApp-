@@ -5,7 +5,8 @@ export interface OpenJobSummary {
 
 export interface ServiceOfferSummary {
   jobType?: string;
-  offerState?: 'available';
+  offerState?: 'available' | 'unavailable';
+  offerExpiresAt?: string | null;
 }
 
 export function firstNewOpenJob<T extends OpenJobSummary>(
@@ -17,5 +18,10 @@ export function firstNewOpenJob<T extends OpenJobSummary>(
 
 export function canAcceptJob(job: ServiceOfferSummary): boolean {
   if (job.jobType !== 'service') return true;
-  return job.offerState === 'available';
+  if (job.offerState === 'unavailable') return false;
+  if (job.offerExpiresAt) {
+    const expiresAt = new Date(job.offerExpiresAt).getTime();
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return false;
+  }
+  return true;
 }

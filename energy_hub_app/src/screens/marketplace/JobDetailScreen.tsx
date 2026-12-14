@@ -22,7 +22,8 @@ interface Job {
   urgency?: string;
   status?: string;
   stage?: string;
-  offerState?: 'available';
+  offerState?: 'available' | 'unavailable';
+  offerExpiresAt?: string | null;
   checkedInAt?: string;
   siteArea?: string;
   siteAddress?: string;
@@ -57,6 +58,7 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
   const [disputeDescription, setDisputeDescription] = useState('');
   const [disputeWorking, setDisputeWorking] = useState(false);
   const [disputeMessage, setDisputeMessage] = useState('');
+  const [offerSecondsLeft, setOfferSecondsLeft] = useState<number | null>(null);
 
   const loadJob = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -102,6 +104,22 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
     const timer = setInterval(() => { void loadJob(true); }, 10000);
     return () => clearInterval(timer);
   }, [job?.status, job?.jobType, loadJob]);
+
+  useEffect(() => {
+    if (!job?.offerExpiresAt) {
+      setOfferSecondsLeft(null);
+      return undefined;
+    }
+    const update = () => {
+      const expiresAt = new Date(job.offerExpiresAt as string).getTime();
+      setOfferSecondsLeft(Number.isFinite(expiresAt)
+        ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
+        : null);
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [job?.offerExpiresAt]);
 
   const accept = async () => {
     if (!job || !canAcceptJob(job)) {
@@ -234,8 +252,11 @@ export const JobDetailScreen: React.FC<JobDetailScreenProps> = ({ route, navigat
           <View style={styles.waitingCard}>
             <Text style={styles.waitingTitle}>Open service request</Text>
             <Text style={styles.waitingCopy}>
-              The first eligible partner to accept gets assigned. Customer contact and exact site details appear after assignment.
+              This request is offered to you for 40 seconds. Accept before the timer closes.
             </Text>
+            {offerSecondsLeft !== null ? (
+              <Text style={styles.offerTimer}>Offer expires in {offerSecondsLeft}s</Text>
+            ) : null}
           </View>
         ) : null}
         {isOpen && canAcceptJob(job) ? (
@@ -344,6 +365,7 @@ const build_styles = () => StyleSheet.create({
   waitingCard: { backgroundColor: theme.colors.infoLight, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.borderRadius.md, padding: theme.spacing.md, marginTop: theme.spacing.sm },
   waitingTitle: { color: theme.colors.infoDark, fontSize: 14, fontWeight: '800' },
   waitingCopy: { color: theme.colors.infoDark, fontSize: 12, lineHeight: 18, marginTop: 4 },
+  offerTimer: { color: theme.colors.error, fontSize: 13, lineHeight: 18, marginTop: 6, fontWeight: '800' },
   disputeAction: { marginTop: theme.spacing.sm },
   disputeSuccess: { color: theme.colors.success, fontSize: 12, fontWeight: '700', marginTop: theme.spacing.sm },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.48)' },
