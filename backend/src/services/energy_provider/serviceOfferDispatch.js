@@ -1,6 +1,7 @@
 const LOCATION_FRESHNESS_MS = 2 * 60 * 1000;
 const EARTH_RADIUS_KM = 6371;
 const MAX_SERVICE_DISPATCH_RADIUS_KM = 10;
+const SERVICE_OFFER_WINDOW_MS = 40 * 1000;
 
 function normalizeArea(value) {
   return String(value || '')
@@ -129,10 +130,89 @@ function createServiceOfferDispatch({
   return { listNearbyCandidatesForJob };
 }
 
+async function advanceSequentialServiceOffers({
+  db,
+  jobModel,
+  userModel,
+  partnerResponseModel,
+  listEligibleJobs,
+  now = new Date(),
+  offerWindowMs = SERVICE_OFFER_WINDOW_MS,
+  locationFreshnessMs = LOCATION_FRESHNESS_MS,
+}) {
+  const openJobs = await jobModel.findOpenForRole('service_partner');
+  const nowIso = now.toISOString();
+  let offeredCount = 0;
+  let expiredCount = 0;
+
+  for (const job of openJobs.filter((row) => row.job_type === 'service')) {
+    const responses = await partnerResponseModel.findByJob(job.id);
+    const active = responses.find((row) =>
+      row.response === 'offered'
+      && new Date(row.offer_expires_at).getTime() > now.getTime()
+    );
+    if (active) continue;
+
+    const expired = responses.filter((row) =>
+      row.response === 'offered'
+      && (!row.offer_expires_at || new Date(row.offer_expires_at).getTime() <= now.getTime())
+    );
+    for (const row of expired) {
+      await partnerResponseModel.updateById(row.id, {
+        response: 'expired',
+        offerExpiresAt: null,
+      });
+      expiredCount += 1;
+    }
+
+    const unavailableIds = new Set(
+      responses
+        .filter((row) => ['offered', 'declined', 'expired', 'accepted'].includes(row.response))
+        .map((row) => String(row.partner_id))
+    );
+    const partners = await userModel.findAvailableWithFreshLocation(
+      'service_partner',
+      new Date(now.getTime() - locationFreshnessMs).toISOString(),
+    );
+    const ranked = rankPartnersForJob(partners, job);
+
+    let recipient = null;
+    for (const partner of ranked) {
+      if (unavailableIds.has(String(partner.id))) continue;
+      const eligible = await listEligibleJobs(partner);
+      if (eligible.some((candidate) => String(candidate.id) === String(job.id))) {
+        recipient = partner;
+        break;
+      }
+    }
+    if (!recipient) continue;
+
+    await db.transaction(async (handle) => {
+      const existing = await partnerResponseModel.findByJob(job.id, handle);
+      const alreadyOffered = existing.find((row) =>
+        row.response === 'offered'
+        && new Date(row.offer_expires_at).getTime() > now.getTime()
+      );
+      if (alreadyOffered) return;
+      await partnerResponseModel.create({
+        jobId: job.id,
+        partnerId: recipient.id,
+        response: 'offered',
+        offerExpiresAt: new Date(now.getTime() + offerWindowMs).toISOString(),
+      }, handle);
+    });
+    offeredCount += 1;
+  }
+
+  return { offeredCount, expiredCount, nowIso };
+}
+
 module.exports = {
   createServiceOfferDispatch,
+  advanceSequentialServiceOffers,
   distanceKm,
   isWithinServiceArea,
   rankPartnersForJob,
   MAX_SERVICE_DISPATCH_RADIUS_KM,
+  SERVICE_OFFER_WINDOW_MS,
 };

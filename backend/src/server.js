@@ -78,6 +78,27 @@ async function start() {
     });
   }, 60 * 1000);
   matchingLocationCleanupTimer.unref();
+  const { db } = require('./db/energy_provider');
+  const JobModel = require('./models/energy_provider/JobModel');
+  const { PartnerResponseModel } = require('./models/energy_provider/MarketplaceModels');
+  const JobCoreService = require('./services/energy_provider/jobCoreService');
+  const { advanceSequentialServiceOffers } = require('./services/energy_provider/serviceOfferDispatch');
+  const advanceServiceOffers = async () => {
+    try {
+      await advanceSequentialServiceOffers({
+        db,
+        jobModel: JobModel,
+        userModel: UserModel,
+        partnerResponseModel: PartnerResponseModel,
+        listEligibleJobs: (partner) => JobCoreService.listEligibleOpenJobs(partner),
+      });
+    } catch (error) {
+      console.error('Sequential service offer dispatch failed:', error.message);
+    }
+  };
+  await advanceServiceOffers();
+  const serviceOfferTimer = setInterval(advanceServiceOffers, 5000);
+  serviceOfferTimer.unref();
   const locationCleanupTimer = setInterval(() => {
     LiveLocationModel.deleteExpiredHistory().catch((error) => {
       console.error('Expired job location history cleanup failed:', error.message);
