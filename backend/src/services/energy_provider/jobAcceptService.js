@@ -56,6 +56,17 @@ const JobAcceptService = {
     if (user.is_busy) {
       throw ApiError.conflict('You already have an active job. Complete it first.');
     }
+    if (job.job_type === 'service') {
+      const responses = await PartnerResponseModel.findByJob(job.id);
+      const activeOffer = responses.find((row) =>
+        String(row.partner_id) === String(user.id)
+        && row.response === 'offered'
+        && new Date(row.offer_expires_at).getTime() > Date.now()
+      );
+      if (!activeOffer) {
+        throw ApiError.conflict('This offer is no longer assigned to you or has expired');
+      }
+    }
     const eligibleJobs = await JobCoreService.listOpenJobs(user);
     const eligibleJob = eligibleJobs.find((eligible) => String(eligible.id) === String(job.id));
     if (!eligibleJob) {

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   createServiceOfferDispatch,
+  advanceSequentialServiceOffers,
   distanceKm,
   isWithinServiceArea,
   rankPartnersForJob,
@@ -88,4 +89,63 @@ test('nearby map returns anonymous approximate coordinates for eligible partners
   assert.deepEqual(Object.keys(nearby[0]), ['markerId', 'latitude', 'longitude', 'distanceKm']);
   assert.equal(nearby[0].latitude, 18.52);
   assert.ok(nearby[0].distanceKm > 0);
+});
+
+test('sequential dispatch offers the nearest eligible partner for 40 seconds then advances', async () => {
+  const responses = [];
+  const partners = [partner(1, 18.52, 73.851), partner(2, 18.525, 73.855)];
+  const now = new Date('2026-12-14T10:00:00.000Z');
+  const db = {
+    async transaction(callback) {
+      return callback({
+        async run() { return { affectedRows: 1 }; },
+      });
+    },
+  };
+  const partnerResponseModel = {
+    findByJob: async () => responses.map((row) => ({ ...row })),
+    create: async (data) => {
+      responses.push({
+        id: responses.length + 1,
+        job_id: data.jobId,
+        partner_id: data.partnerId,
+        response: data.response,
+        offer_expires_at: data.offerExpiresAt,
+      });
+    },
+    updateById: async (id, updates) => {
+      const row = responses.find((item) => item.id === id);
+      if (row) Object.assign(row, {
+        response: updates.response,
+        offer_expires_at: updates.offerExpiresAt || null,
+      });
+    },
+  };
+
+  const result = await advanceSequentialServiceOffers({
+    db,
+    jobModel: { findOpenForRole: async () => [job] },
+    userModel: { findAvailableWithFreshLocation: async () => partners },
+    partnerResponseModel,
+    listEligibleJobs: async () => [{ id: job.id }],
+    now,
+  });
+
+  assert.equal(result.offeredCount, 1);
+  assert.equal(responses[0].partner_id, 1);
+  assert.equal(responses[0].response, 'offered');
+  assert.equal(responses[0].offer_expires_at, '2026-12-14T10:00:40.000Z');
+
+  const afterExpiry = new Date('2026-12-14T10:00:41.000Z');
+  await advanceSequentialServiceOffers({
+    db,
+    jobModel: { findOpenForRole: async () => [job] },
+    userModel: { findAvailableWithFreshLocation: async () => partners },
+    partnerResponseModel,
+    listEligibleJobs: async () => [{ id: job.id }],
+    now: afterExpiry,
+  });
+
+  assert.equal(responses[0].response, 'expired');
+  assert.equal(responses[1].partner_id, 2);
 });

@@ -50,11 +50,37 @@ describe('JobDetailScreen', () => {
     getJob.mockRestore();
   });
 
+  it('shows acceptance when an open service payload omits the compatibility offerState field', async () => {
+    const openJob = {
+      id: 11,
+      jobType: 'service',
+      status: 'open',
+      referenceId: 'JOB-11',
+      customerName: 'Hidden',
+      siteAddress: '',
+    };
+    const getJob = jest.spyOn(apiService, 'getJob').mockResolvedValue({ data: openJob });
+    const navigation = { canGoBack: () => true, goBack: jest.fn(), navigate: jest.fn() };
+    const screen = render(
+      <UserPreferencesProvider>
+        <JobDetailScreen
+          navigation={navigation}
+          route={{ params: { jobId: 11, job: openJob } }}
+        />
+      </UserPreferencesProvider>
+    );
+
+    expect(await screen.findByText('Accept request')).toBeTruthy();
+
+    getJob.mockRestore();
+  });
+
   it('does not expose acceptance when the server says a service request is unavailable', async () => {
     const unavailableJob = {
       id: 10,
       jobType: 'service',
       status: 'open',
+      offerState: 'unavailable' as const,
       referenceId: 'JOB-10',
     };
     const getJob = jest.spyOn(apiService, 'getJob').mockResolvedValue({ data: unavailableJob });

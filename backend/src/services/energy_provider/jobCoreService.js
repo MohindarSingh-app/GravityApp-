@@ -193,19 +193,33 @@ const JobService = {
   async listOpenJobs(user) {
     const eligibleJobs = await this.listEligibleOpenJobs(user);
     if (user.role !== 'service_partner') return eligibleJobs;
-    return eligibleJobs.map((job) => {
-      if (job.jobType !== 'service') return job;
-      return {
+
+    const filtered = [];
+    for (const job of eligibleJobs) {
+      if (job.jobType !== 'service') {
+        filtered.push(job);
+        continue;
+      }
+      const responses = await PartnerResponseModel.findByJob(job.id);
+      const activeOffer = responses.find((row) =>
+        row.response === 'offered'
+        && String(row.partner_id) === String(user.id)
+        && new Date(row.offer_expires_at).getTime() > Date.now()
+      );
+      if (!activeOffer) continue;
+      filtered.push({
         ...job,
         offerState: 'available',
+        offerExpiresAt: activeOffer.offer_expires_at,
         customerName: 'Hidden',
         customerCompany: 'Hidden',
         customerPhoneMasked: null,
         siteAddress: '',
         siteLatitude: null,
         siteLongitude: null,
-      };
-    });
+      });
+    }
+    return filtered;
   },
 
   /** Panel makers and workshop partners must not see customer contact data. */
@@ -231,6 +245,7 @@ const JobService = {
 
     const isAssigned = String(job.assigned_partner_id) === String(user.id);
     let openServiceRequest = false;
+    let openOfferExpiresAt = null;
     if (!isAssigned) {
       if (job.status !== 'open') {
         throw ApiError.forbidden('You are not assigned to this job');
@@ -242,6 +257,7 @@ const JobService = {
       }
       if (job.job_type === 'service' && user.role === 'service_partner') {
         openServiceRequest = visibleJob.offerState === 'available';
+        openOfferExpiresAt = visibleJob.offerExpiresAt || null;
       }
     }
 
@@ -253,6 +269,7 @@ const JobService = {
     const api = JobModel.toApi(job, { includePii: this.canSeePii(user) });
     if (openServiceRequest) {
       api.offerState = 'available';
+      api.offerExpiresAt = openOfferExpiresAt;
       api.customerName = 'Hidden';
       api.customerCompany = 'Hidden';
       api.siteAddress = '';
