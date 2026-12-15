@@ -67,9 +67,7 @@ async function start() {
   if (initialLocationCleanup.affectedRows) {
     console.info(`Removed ${initialLocationCleanup.affectedRows} expired job location history records.`);
   }
-  const JobService = require('./services/energy_provider/jobService');
   const UserModel = require('./models/energy_provider/UserModel');
-  await JobService.processExpiredServiceOffers();
   const clearStaleMatchingLocations = async () => UserModel.clearStaleMatchingLocations(
     new Date(Date.now() - (2 * 60 * 1000)).toISOString(),
   );
@@ -80,19 +78,27 @@ async function start() {
     });
   }, 60 * 1000);
   matchingLocationCleanupTimer.unref();
-  let offerExpiryWorkerRunning = false;
-  const offerExpiryTimer = setInterval(async () => {
-    if (offerExpiryWorkerRunning) return;
-    offerExpiryWorkerRunning = true;
+  const { db } = require('./db/energy_provider');
+  const JobModel = require('./models/energy_provider/JobModel');
+  const { PartnerResponseModel } = require('./models/energy_provider/MarketplaceModels');
+  const JobCoreService = require('./services/energy_provider/jobCoreService');
+  const { advanceSequentialServiceOffers } = require('./services/energy_provider/serviceOfferDispatch');
+  const advanceServiceOffers = async () => {
     try {
-      await JobService.processExpiredServiceOffers();
+      await advanceSequentialServiceOffers({
+        db,
+        jobModel: JobModel,
+        userModel: UserModel,
+        partnerResponseModel: PartnerResponseModel,
+        listEligibleJobs: (partner) => JobCoreService.listEligibleOpenJobs(partner),
+      });
     } catch (error) {
-      console.error('Expired service offer processing failed:', error.message);
-    } finally {
-      offerExpiryWorkerRunning = false;
+      console.error('Sequential service offer dispatch failed:', error.message);
     }
-  }, 5000);
-  offerExpiryTimer.unref();
+  };
+  await advanceServiceOffers();
+  const serviceOfferTimer = setInterval(advanceServiceOffers, 5000);
+  serviceOfferTimer.unref();
   const locationCleanupTimer = setInterval(() => {
     LiveLocationModel.deleteExpiredHistory().catch((error) => {
       console.error('Expired job location history cleanup failed:', error.message);

@@ -10,6 +10,7 @@ import { SkeletonStack } from '../../../components/Skeleton';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useTheme } from '../../../theme/ThemeContext';
+import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 import { getErrorMessage } from '../../../utils/errors';
 import { formatWhen } from '../../../utils/format';
 import {
@@ -45,6 +46,9 @@ export function JobDetailScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [quoteWorking, setQuoteWorking] = useState(false);
+  const [payment, setPayment] = useState(null);
+  const [paymentWorking, setPaymentWorking] = useState(false);
+  const [signoffOtp, setSignoffOtp] = useState('');
 
   const load = useCallback(async () => {
     if (!jobId) {
@@ -56,6 +60,24 @@ export function JobDetailScreen() {
     try {
       const record = await loadJobRecord(jobId, fallback);
       setJob(record);
+      if (record && record.source === 'quick_service' && record.status === 'in_progress') {
+        const requestId = String(record.id).startsWith('qs:')
+          ? String(record.id).slice(3)
+          : '';
+        if (requestId) {
+          const paymentData = await customerApi.servicePayment(requestId);
+          setPayment(paymentData && paymentData.payment ? paymentData.payment : null);
+          if (paymentData && paymentData.payment && paymentData.payment.status === 'paid') {
+            const otpData = await customerApi.serviceSignoffOtp(requestId);
+            setSignoffOtp(otpData && otpData.signoffOtp ? String(otpData.signoffOtp) : '');
+          } else {
+            setSignoffOtp('');
+          }
+        }
+      } else {
+        setPayment(null);
+        setSignoffOtp('');
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -65,6 +87,8 @@ export function JobDetailScreen() {
 
   useFocusEffect(useCallback(() => {
     load();
+    const timer = setInterval(() => load(), 12000);
+    return () => clearInterval(timer);
   }, [load]));
 
   async function openInvoice() {
@@ -78,11 +102,42 @@ export function JobDetailScreen() {
         setError('The invoice link could not be opened.');
         return;
       }
+
     }
     Alert.alert(
       'GST Invoice',
       'The GST invoice is generated after the job is closed. It will appear here as soon as accounts publish it.',
     );
+  }
+
+  async function payNow() {
+    const requestId = job && job.source === 'quick_service' && String(job.id).startsWith('qs:')
+      ? String(job.id).slice(3)
+      : '';
+    if (!requestId) {
+      setError('This payment could not be opened. Refresh the job and try again.');
+      return;
+    }
+    setPaymentWorking(true);
+    setError('');
+    try {
+      if (DEMO_MODE_ENABLED) {
+        const data = await customerApi.completeDemoServicePayment(requestId);
+        setPayment(data && data.payment ? data.payment : null);
+        setNotice('Demo payment completed. No real money was charged.');
+      } else {
+        const data = await customerApi.createServicePaymentLink(requestId);
+        const nextPayment = data && data.payment;
+        setPayment(nextPayment || null);
+        if (nextPayment && nextPayment.paymentUrl) {
+          await Linking.openURL(nextPayment.paymentUrl);
+        }
+      }
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setPaymentWorking(false);
+    }
   }
 
   async function decideQuote(decision) {
@@ -227,6 +282,40 @@ export function JobDetailScreen() {
             </Card>
           ) : null}
 
+          {job.source === 'quick_service' && payment && payment.amount > 0 ? (
+              <Card style={styles.paymentCard}>
+                <Text style={[type.heading, { color: colors.text }]}>Customer payment</Text>
+                <Row label="Amount" value={formatMoney(payment.amount)} />
+                <Row
+                  label="Status"
+                  value={payment.status === 'paid'
+                    ? 'Payment confirmed'
+                    : payment.status === 'pending'
+                      ? 'Payment due'
+                      : payment.status}
+                />
+                {payment.status !== 'paid' && payment.amount > 0 ? (
+                  <Button
+                    title={DEMO_MODE_ENABLED ? 'Simulate payment success' : `Pay now · ${formatMoney(payment.amount)}`}
+                    loading={paymentWorking}
+                    onPress={payNow}
+                  />
+                ) : null}
+              </Card>
+            ) : null}
+
+          {signoffOtp ? (
+            <Card style={styles.paymentCard}>
+              <Text style={[type.heading, { color: colors.text }]}>Customer sign-off OTP</Text>
+              <Text style={[type.heading, { color: colors.text, fontSize: 28, letterSpacing: 5 }]}>
+                {signoffOtp}
+              </Text>
+              <Text style={[type.small, { color: colors.textSecondary }]}>
+                Share this 6-digit code with the partner to complete the service.
+              </Text>
+            </Card>
+          ) : null}
+
           {isTrackableJob(job) ? (
             <Button
               title="Track Live"
@@ -253,6 +342,10 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   estimateCard: {
+    paddingVertical: 12,
+    gap: 8,
+  },
+  paymentCard: {
     paddingVertical: 12,
     gap: 8,
   },

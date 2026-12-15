@@ -7,7 +7,6 @@ const UserModel = require('../../models/energy_provider/UserModel');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const DocumentModel = require('../../models/energy_provider/DocumentModel');
 const RegistrationService = require('../../services/energy_provider/registrationService');
-const JobService = require('../../services/energy_provider/jobService');
 const { asyncHandler, ok, ApiError } = require('../../utils/energy_provider/apiError');
 
 /** GET /api/v1/partner/profile */
@@ -34,6 +33,18 @@ const getProfile = asyncHandler(async (req, res) => {
     registrationId: registrations.find((registration) => String(registration.user_id) === String(account.id) && registration.partner_role === account.role)?.id || null,
   }])).values()];
   const bankAccount = String(user.bank_account_number || '');
+  let serviceAreaDetails = [];
+  if (Array.isArray(user.service_area_details)) {
+    serviceAreaDetails = user.service_area_details;
+  } else if (typeof user.service_area_details === 'string') {
+    try {
+      const parsed = JSON.parse(user.service_area_details);
+      if (Array.isArray(parsed)) serviceAreaDetails = parsed;
+    } catch {}
+  }
+  const firstServiceArea = serviceAreaDetails[0];
+  const derivedCity = String(firstServiceArea?.name || '').trim();
+  const derivedState = '';
   return ok(res, 'Profile fetched', {
     id: user.id,
     accountGroupId: user.account_group_id || user.id,
@@ -47,6 +58,8 @@ const getProfile = asyncHandler(async (req, res) => {
     businessName: user.business_name,
     dateOfBirth: user.date_of_birth || personalDetails.dateOfBirth || null,
     address: user.address,
+    city: derivedCity,
+    state: derivedState,
     emergencyContact: user.emergency_contact_phone || personalDetails.emergencyContact || null,
     emergencyContactName: user.emergency_contact_name || personalDetails.emergencyContactName || null,
     yearsExperience: user.years_experience,
@@ -75,7 +88,7 @@ const getProfile = asyncHandler(async (req, res) => {
     isBusy: !!user.is_busy,
     travelRadiusKm: user.travel_radius_km,
     serviceAreas: user.service_areas ? user.service_areas.split(',').map((area) => area.trim()).filter(Boolean) : [],
-    serviceAreaDetails: user.service_area_details || [],
+    serviceAreaDetails,
     partnerSince: user.partner_since,
   });
 });
@@ -101,27 +114,10 @@ const setOnlineStatus = asyncHandler(async (req, res) => {
   if (!online && user.is_busy) {
     throw ApiError.conflict('Complete your active job before going offline');
   }
-  let offerDispatchStatus = 'not_applicable';
-  let offeredJobs = 0;
-  if (user.role === 'service_partner') {
-    try {
-      const result = online
-        ? await JobService.dispatchOpenJobOffersForPartner(user)
-        : await JobService.dispatchAfterPartnerUnavailable(user.id);
-      offeredJobs = result.offeredCount;
-      offerDispatchStatus = online
-        ? offeredJobs ? 'offers_created' : 'no_matching_open_jobs'
-        : 'active_offers_reassigned';
-    } catch (error) {
-      console.error('Could not update service job offers after availability changed:', error.message);
-      offerDispatchStatus = 'failed';
-    }
-  }
   return ok(res, online ? 'You are now online' : 'You are now offline', {
     isOnline: !!user.is_online,
     isBusy: !!user.is_busy,
-    offerDispatchStatus,
-    offeredJobs,
+    offerDispatchStatus: user.role === 'service_partner' ? 'marketplace_open' : 'not_applicable',
   });
 });
 
@@ -157,10 +153,9 @@ const updateMatchingLocation = asyncHandler(async (req, res) => {
   });
   if (!user) throw ApiError.conflict('Your availability changed; refresh and try again');
 
-  const dispatch = await JobService.dispatchOpenJobOffersForPartner(user);
   return ok(res, 'Matching location updated', {
     locationUpdated: true,
-    offersCreated: dispatch.offeredCount,
+    offerDispatchStatus: 'marketplace_open',
   });
 });
 

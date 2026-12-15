@@ -36,4 +36,18 @@ async function markRead(userId, notificationId, companyId, client) {
   return result.rows[0] || null;
 }
 
-module.exports = { listForUser, markRead };
+async function findLatestSignoffOtp(userId, requestId, client) {
+  const result = await db(client).query(
+    `SELECT metadata, created_at
+     FROM audit_logs
+     WHERE user_id = $1
+       AND entity_id = $2
+       AND action = 'customer.service.signoff_otp'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [userId, requestId],
+  );
+  return result.rows[0] || null;
+}
+
+module.exports = { listForUser, markRead, findLatestSignoffOtp };

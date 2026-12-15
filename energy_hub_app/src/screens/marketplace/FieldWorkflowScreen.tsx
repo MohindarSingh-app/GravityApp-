@@ -240,17 +240,13 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
 
     let disposed = false;
     let stopWatching: (() => void) | null = null;
-    setTrackingNotice(DEMO_MODE_ENABLED
-      ? 'Connecting to simulated demo location; device GPS is not used.'
-      : 'Connecting to GPS for this active job…');
+    setTrackingNotice('Connecting to GPS for this active job…');
     void watchActiveJobLocation(
       async (location) => {
         if (disposed) return;
         try {
           await apiService.updateJobLocation(jobId, location);
-          setTrackingNotice(DEMO_MODE_ENABLED
-            ? 'Simulated demo location is shared while this app is open.'
-            : 'Live location is shared with Superadmin while this app is open.');
+          setTrackingNotice('Live GPS location is shared while this app is open.');
         } catch (locationError: unknown) {
           if (isAxiosError(locationError) && locationError.response?.status === 409) {
             stopWatching?.();
@@ -279,9 +275,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       } else {
         stopWatching = watch.stop;
         setLocationTrackingAllowed(true);
-        setTrackingNotice(DEMO_MODE_ENABLED
-          ? 'Simulated demo location is shared while this app is open.'
-          : 'Live location is shared with Superadmin while this app is open.');
+        setTrackingNotice('Live GPS location is shared while this app is open.');
       }
     }).catch(() => {
       if (!disposed) setTrackingNotice('GPS could not start. The job can continue without live location.');
@@ -326,9 +320,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
   const checkInAtSite = async () => {
     const location = await captureJobLocation();
     setLocationTrackingAllowed(location.status === 'granted' ? true : location.status === 'denied' ? false : null);
-    if (DEMO_MODE_ENABLED && location.status === 'granted') {
-      setTrackingNotice('Demo location is simulated; device GPS is not used.');
-    } else if (location.status === 'denied') {
+    if (location.status === 'denied') {
       setTrackingNotice('Location permission is off. You can continue, but live location will not be shared.');
     } else if (location.status === 'unavailable') {
       setTrackingNotice('GPS is unavailable right now. Live updates will start if GPS becomes available.');
@@ -345,9 +337,7 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
     }
     setLocationTrackingAllowed(true);
     setTrackingNotice(location.status === 'granted'
-      ? DEMO_MODE_ENABLED
-        ? 'Simulated demo location is sharing while this app is open.'
-        : 'Live location is sharing while this app is open.'
+      ? 'Live GPS location is sharing while this app is open.'
       : 'GPS is unavailable right now. The app will retry while this job stays active.');
     if (location.location) {
       try {
@@ -439,6 +429,13 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
       if (DEMO_MODE_ENABLED && response.data?.devOtp) {
         setDevelopmentOtp(String(response.data.devOtp));
       }
+    }
+  };
+
+  const simulateCustomerPayment = async () => {
+    const response = await runAction(() => apiService.completeDemoCustomerPayment(jobId));
+    if (response?.success) {
+      setCustomerPayment(response.data?.payment || response.data || null);
     }
   };
 
@@ -668,8 +665,20 @@ export const FieldWorkflowScreen: React.FC<FieldWorkflowScreenProps> = ({ route,
                         <Text style={styles.notice}>
                           Customer payment: {customerPayment?.status || 'checking'} · ₹{Number(customerPayment?.amount || 0).toLocaleString('en-IN')}
                         </Text>
+                        {customerPayment?.status === 'paid' && customerPayment?.demo ? (
+                          <Text style={styles.notice}>Demo payment recorded. No money was charged; continue with customer sign-off.</Text>
+                        ) : null}
                         {customerPayment?.status !== 'paid' ? (
                           <Text style={styles.notice}>Waiting for the customer to complete payment. Sign-off OTP is locked until payment is confirmed.</Text>
+                        ) : null}
+                        {DEMO_MODE_ENABLED && customerPayment?.status !== 'paid' ? (
+                          <AppButton
+                            title="Simulate customer payment (demo)"
+                            variant="outline"
+                            onPress={simulateCustomerPayment}
+                            loading={working}
+                            disabled={!active}
+                          />
                         ) : null}
                         <AppButton
                           title="Send customer sign-off OTP"

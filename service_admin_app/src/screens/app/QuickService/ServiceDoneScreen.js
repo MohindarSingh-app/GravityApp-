@@ -48,6 +48,7 @@ export function ServiceDoneScreen() {
   const [request, setRequest] = useState(initial);
   const [payment, setPayment] = useState(null);
   const [travelPayment, setTravelPayment] = useState(null);
+  const [signoffOtp, setSignoffOtp] = useState('');
   const [mapData, setMapData] = useState(null);
   const [error, setError] = useState('');
   const [estimateModalVisible, setEstimateModalVisible] = useState(false);
@@ -127,9 +128,17 @@ export function ServiceDoneScreen() {
           const paymentData = await customerApi.servicePayment(requestId);
           setPayment(paymentData && paymentData.payment ? paymentData.payment : null);
           setTravelPayment(paymentData && paymentData.travelFee ? paymentData.travelFee : null);
+          if (nextRequest.marketplaceJobStage === 'photos_done'
+            && paymentData && paymentData.payment && paymentData.payment.status === 'paid') {
+            const otpData = await customerApi.serviceSignoffOtp(requestId);
+            setSignoffOtp(otpData && otpData.signoffOtp ? String(otpData.signoffOtp) : '');
+          } else {
+            setSignoffOtp('');
+          }
         } else {
           setPayment(null);
           setTravelPayment(null);
+          setSignoffOtp('');
         }
         refreshMap();
         setError('');
@@ -388,7 +397,7 @@ export function ServiceDoneScreen() {
       <Text style={type.display} accessibilityRole="header">Request submitted</Text>
       <Text style={type.muted}>
         {request.statusLabel || request.status}
-        {request.status === 'searching' ? ' A specialist is shown here after the service assigns one.' : ''}
+        {request.status === 'searching' ? ' The first eligible Energy Hub partner to accept will be assigned.' : ''}
         {request.status === 'cancelled' && request.tripFeeStatus !== 'paid' ? ' No payment was collected in the app.' : ''}
         {request.status === 'cancelled' && request.tripFeeStatus === 'paid' ? ' The visit/travel fee was simulated as paid; no real money was charged.' : ''}
       </Text>
@@ -397,12 +406,8 @@ export function ServiceDoneScreen() {
           Accepted by {request.assignedEngineerName}
         </Text>
       ) : null}
-      {confirmation.offerDispatchStatus === 'offers_created' ? (
-        <Text style={type.muted}>Matching online specialists have been notified about this request.</Text>
-      ) : confirmation.offerDispatchStatus === 'no_matching_online_partners' ? (
-        <Text style={type.muted}>No matching online specialist has accepted yet. This request remains in the service queue, and eligible specialists will be notified when they come online.</Text>
-      ) : confirmation.offerDispatchStatus === 'failed' ? (
-        <Text style={type.muted}>The request was saved, but partner offers could not be sent yet. It remains visible in the service queue.</Text>
+      {confirmation.offerDispatchStatus === 'marketplace_open' ? (
+        <Text style={type.muted}>This request is live for eligible specialists. The first one to accept gets assigned; there is no turn timer.</Text>
       ) : null}
       <StatusBadge label={request.statusLabel || request.status} status={request.status} />
       {['searching', 'assigned', 'scheduled', 'in_progress'].includes(request.status) ? (
@@ -564,6 +569,15 @@ export function ServiceDoneScreen() {
               )}
             </>
           )}
+        </View>
+      ) : null}
+      {signoffOtp ? (
+        <View style={{ gap: 8, padding: 12, borderWidth: 1, borderRadius: 12 }}>
+          <Text style={[type.display, { fontSize: 18 }]}>Customer sign-off OTP</Text>
+          <Text style={[type.display, { fontSize: 28, letterSpacing: 5 }]}>{signoffOtp}</Text>
+          <Text style={type.muted}>
+            Share this 6-digit code with the partner to complete the service.
+          </Text>
         </View>
       ) : null}
       {request.quote ? (

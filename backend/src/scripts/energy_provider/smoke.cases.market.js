@@ -205,9 +205,9 @@ module.exports = async function marketplaceCases({ partnerA, partnerB }) {
     targetRole: 'service_partner',
   });
   const serviceView = await JobService.listOpenJobs(partnerA);
-  check('service partner sees the customer name', serviceView[0].customerName === 'Ravi Kumar');
+  check('service partner cannot see the customer name before assignment', serviceView[0].customerName === 'Hidden');
   check('service partner cannot receive the raw customer phone', serviceView[0].customerPhone === null);
-  check('service partner receives only the masked customer phone', serviceView[0].customerPhoneMasked === '******3210');
+  check('service partner cannot see the customer phone before assignment', serviceView[0].customerPhoneMasked === null);
   check('service job is the open one', serviceView[0].id === serviceJob.id);
 
   return { partnerA, partnerB };

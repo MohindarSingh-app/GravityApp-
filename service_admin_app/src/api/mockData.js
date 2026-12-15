@@ -103,9 +103,6 @@ export function getMockForPath(path) {
     case '/api/dashboard':
       return { success: true, data: MOCK_DASHBOARD };
 
-    case '/api/notifications':
-      return { success: true, data: { notifications: [], unreadCount: 0 } };
-
     case '/api/companies/mine':
       return { success: true, data: { company: MOCK_COMPANY } };
 

@@ -35,6 +35,7 @@ const {
 const ServiceRequestSyncModel = require('../../models/energy_provider/ServiceRequestSyncModel');
 const customerOtpService = require('../energy_service/otp.service');
 const servicePaymentService = require('../energy_service/customer/service-payment.service');
+const auditModel = require('../../models/energy_service/audit.model');
 const { distanceKm } = require('./serviceOfferDispatch');
 const { presentTripEstimate, roundedKm, visitAmount } = require('./tripFees');
 const { calculateServiceEstimate } = require('../../utils/energy_provider/serviceEstimate');
@@ -477,6 +478,23 @@ const WorkflowService = {
       purpose: customerOtpService.serviceCompletionPurpose(job.reference_id),
       req,
     });
+    if (result.devOtp) {
+      const request = await ServiceRequestSyncModel.findRequestByReference(job.reference_id);
+      if (request) {
+        await auditModel.create({
+          userId: job.customer_user_id,
+          companyId: request.company_id,
+          action: 'customer.service.signoff_otp',
+          entityType: 'service_request',
+          entityId: request.id,
+          description: 'Your customer sign-off OTP is ready.',
+          metadata: {
+            signoffCode: result.devOtp,
+            requestNumber: job.reference_id,
+          },
+        });
+      }
+    }
     return { ...result, deliveryChannel: channel };
   },
 
@@ -691,6 +709,17 @@ const WorkflowService = {
       throw ApiError.badRequest('Customer payment status is only available for Quick Service jobs');
     }
     return servicePaymentService.getPartnerPaymentStatus(user, job.id);
+  },
+
+  async completeDemoCustomerPayment(user, jobId) {
+    const job = await this.assertAssigned(user, jobId);
+    if (!ServiceRequestSyncModel.isRequestReference(job.reference_id)) {
+      throw ApiError.badRequest('Demo customer payment is only available for Quick Service jobs');
+    }
+    if (job.status !== 'in_progress' || job.stage !== 'photos_done') {
+      throw ApiError.conflict('Complete the work photo step before simulating customer payment');
+    }
+    return servicePaymentService.completePartnerDemoPayment(user, job.id);
   },
 };
 

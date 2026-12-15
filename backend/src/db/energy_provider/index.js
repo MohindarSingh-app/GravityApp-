@@ -174,6 +174,7 @@ class Database {
     this.pool = null;
     this.sqlite = null;
     this.ready = false;
+    this.sqliteTransactionQueue = Promise.resolve();
   }
 
 
@@ -463,19 +464,32 @@ class Database {
       }
     }
 
-    // SQLite: the driver is synchronous so a simple BEGIN/COMMIT is enough.
-    await this.run('BEGIN');
+    const previousTransaction = this.sqliteTransactionQueue;
+    let releaseTransaction;
+    this.sqliteTransactionQueue = new Promise((resolve) => {
+      releaseTransaction = resolve;
+    });
+    await previousTransaction;
+
+    let transactionStarted = false;
     try {
+      await this.run('BEGIN');
+      transactionStarted = true;
       const result = await fn(this);
       await this.run('COMMIT');
+      transactionStarted = false;
       return result;
     } catch (err) {
-      try {
-        await this.run('ROLLBACK');
-      } catch (rollbackError) {
-        console.error('Rollback failed:', rollbackError.message);
+      if (transactionStarted) {
+        try {
+          await this.run('ROLLBACK');
+        } catch (rollbackError) {
+          console.error('Rollback failed:', rollbackError.message);
+        }
       }
       throw err;
+    } finally {
+      releaseTransaction();
     }
   }
 

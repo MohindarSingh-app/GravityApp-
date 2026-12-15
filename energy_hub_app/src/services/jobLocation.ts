@@ -1,8 +1,5 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
-import { DEMO_MODE_ENABLED } from '../config/demoBuild';
-
-const DEMO_LOCATION = { latitude: 28.6139, longitude: 77.2090 };
 
 export interface JobCoordinates {
   latitude: number;
@@ -52,13 +49,6 @@ function isValidCoordinates(location: JobCoordinates): boolean {
 }
 
 export async function captureJobLocation(): Promise<LocationCapture> {
-  if (DEMO_MODE_ENABLED) {
-    return {
-      status: 'granted',
-      location: { ...DEMO_LOCATION, accuracyM: 10, speedMps: 0 },
-    };
-  }
-
   try {
     if (!await requestForegroundPermission()) return { status: 'denied', location: null };
   } catch {
@@ -92,25 +82,6 @@ export async function watchActiveJobLocation(
   onLocation: (location: JobCoordinates) => void,
   onError: (permissionDenied: boolean) => void,
 ): Promise<{ status: 'watching' | 'denied'; stop: () => void }> {
-  if (DEMO_MODE_ENABLED) {
-    let step = 0;
-    const emitDemoLocation = () => {
-      const offset = (step++ % 6) * 0.0002;
-      onLocation({
-        latitude: DEMO_LOCATION.latitude + offset,
-        longitude: DEMO_LOCATION.longitude + offset,
-        accuracyM: 10,
-        speedMps: 0.7,
-      });
-    };
-    emitDemoLocation();
-    const timer = setInterval(emitDemoLocation, 10000);
-    return {
-      status: 'watching',
-      stop: () => clearInterval(timer),
-    };
-  }
-
   if (!await requestForegroundPermission()) {
     return { status: 'denied', stop: () => undefined };
   }
@@ -146,25 +117,6 @@ export async function watchPartnerAvailabilityLocation(
   onLocation: (location: JobCoordinates) => void,
   onError: (permissionDenied: boolean) => void,
 ): Promise<{ status: 'watching' | 'denied'; stop: () => void }> {
-  if (DEMO_MODE_ENABLED) {
-    let step = 0;
-    const emitDemoLocation = () => {
-      const offset = (step++ % 6) * 0.0002;
-      onLocation({
-        latitude: DEMO_LOCATION.latitude + offset,
-        longitude: DEMO_LOCATION.longitude + offset,
-        accuracyM: 10,
-        speedMps: 0.7,
-      });
-    };
-    emitDemoLocation();
-    const timer = setInterval(emitDemoLocation, 30000);
-    return {
-      status: 'watching',
-      stop: () => clearInterval(timer),
-    };
-  }
-
   if (!await requestForegroundPermission()) {
     return { status: 'denied', stop: () => undefined };
   }

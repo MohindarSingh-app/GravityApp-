@@ -89,6 +89,84 @@ test('checkout refuses unlisted cart products before creating an order', async (
   }
 });
 
+test('provider checkout requests use no-charge sandbox settlement in demo mode', async () => {
+  const originalDemoMode = process.env.DEMO_MODE_ENABLED;
+  process.env.DEMO_MODE_ENABLED = 'true';
+  const order = {
+    id: 'demo-order-id',
+    order_number: 52,
+    status: 'confirmed',
+    total: '12.00',
+    currency: 'INR',
+    payment_mode: 'sandbox',
+    created_at: '2026-01-01T00:00:00.000Z',
+  };
+  const payment = {
+    provider: 'sandbox',
+    provider_reference: 'SANDBOX-52',
+    status: 'succeeded',
+  };
+  const calls = [];
+  const client = {
+    async query(statement) {
+      calls.push(statement);
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const restoreDb = replace(marketplaceModel, 'db', () => ({ connect: async () => client }));
+  const restoreSite = replace(marketplaceModel, 'findSite', async () => ({
+    id: 'site-id',
+    site_name: 'Demo site',
+    address: '1 Test Road',
+    city: 'Test City',
+    state: 'Test State',
+    pincode: '000000',
+  }));
+  const restoreCart = replace(marketplaceModel, 'getOrCreateCart', async () => ({ id: 'cart-id' }));
+  const restoreItems = replace(marketplaceModel, 'lockCartItems', async () => [{
+    product_id: 'product-id',
+    quantity: 1,
+    stock_quantity: 3,
+    active: true,
+    currency: 'INR',
+    price: '10.00',
+    sku: 'DEMO-1',
+    name: 'Demo product',
+  }]);
+  const restoreCreateOrder = replace(marketplaceModel, 'createOrder', async (record) => {
+    assert.equal(record.paymentMode, 'sandbox');
+    return order;
+  });
+  const restoreInsertItems = replace(marketplaceModel, 'insertOrderItems', async () => {});
+  const restoreDecrementStock = replace(marketplaceModel, 'decrementStock', async () => true);
+  const restoreSettle = replace(marketplaceModel, 'settleSandbox', async () => ({ order, payment }));
+  const restoreClearCart = replace(marketplaceModel, 'clearCart', async () => {});
+
+  try {
+    const result = await marketplaceService.checkout(user, {
+      siteId: 'site-id',
+      paymentMode: 'provider',
+    });
+    assert.equal(result.sandbox, true);
+    assert.equal(result.order.status, 'confirmed');
+    assert.equal(result.payment.charged, false);
+    assert.deepEqual(calls, ['BEGIN', 'COMMIT']);
+  } finally {
+    restoreDb();
+    restoreSite();
+    restoreCart();
+    restoreItems();
+    restoreCreateOrder();
+    restoreInsertItems();
+    restoreDecrementStock();
+    restoreSettle();
+    restoreClearCart();
+    if (originalDemoMode === undefined) delete process.env.DEMO_MODE_ENABLED;
+    else process.env.DEMO_MODE_ENABLED = originalDemoMode;
+  }
+});
+
 test('paid provider orders cannot be cancelled before the refund flow exists', async () => {
   const calls = [];
   let statusUpdated = false;

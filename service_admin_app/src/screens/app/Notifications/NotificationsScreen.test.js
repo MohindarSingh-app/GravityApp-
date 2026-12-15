@@ -9,9 +9,7 @@ jest.mock('@react-navigation/native', () => {
   const ReactModule = require('react');
   return {
     useNavigation: () => mockNavigation,
-    useFocusEffect: (callback) => ReactModule.useEffect(() => {
-      callback();
-    }, [callback]),
+    useFocusEffect: (callback) => ReactModule.useEffect(() => callback(), [callback]),
   };
 });
 
@@ -110,6 +108,37 @@ const serviceRequest = {
   },
 };
 
+const repairNotification = {
+  id: 'repair-estimate:repair-1',
+  action: 'customer.repair.estimate.pending',
+  title: 'Repair estimate awaiting your approval',
+  message: 'Estimated cost for repair RPR-2026-000001 · ₹2,500',
+  entityType: 'repair_ticket',
+  entityId: 'repair-1',
+  createdAt: '2026-12-09T10:00:00.000Z',
+  isRead: false,
+};
+
+const repairTicket = {
+  id: 'repair-1',
+  ticketNumber: 'RPR-2026-000001',
+  status: 'estimate_required',
+  estimatedCost: 2500,
+  estimateRequired: true,
+};
+
+const signoffNotification = {
+  id: 'signoff:request-1',
+  action: 'customer.service.signoff_otp',
+  title: 'Customer sign-off OTP',
+  message: 'Your sign-off OTP is ready.',
+  signoffOtp: '482193',
+  entityType: 'service_request',
+  entityId: 'request-1',
+  createdAt: '2026-12-10T10:00:00.000Z',
+  isRead: false,
+};
+
 describe('NotificationsScreen service estimate actions', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -144,6 +173,67 @@ describe('NotificationsScreen service estimate actions', () => {
     expect(customerApi.decideServiceQuote).toHaveBeenCalledWith('request-1', { decision: 'approve' });
     expect(tree.root.findAllByType(require('react-native').Text).some((node) =>
       node.props.children === 'Estimate approved.')).toBe(true);
+    act(() => tree.unmount());
+  });
+});
+
+describe('NotificationsScreen repair estimate actions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    notificationApi.list.mockResolvedValue({ notifications: [repairNotification] });
+    customerApi.repairTicket.mockResolvedValue({ ticket: repairTicket });
+    customerApi.setRepairTicketStatus.mockResolvedValue({
+      ticket: { ...repairTicket, status: 'approved' },
+    });
+
+  });
+
+  it('loads the pending repair estimate and lets the customer approve it', async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<NotificationsScreen />);
+    });
+    try {
+      const item = tree.root.findByProps({
+        accessibilityLabel: 'Unread notification: Repair estimate awaiting your approval',
+      });
+      await act(async () => item.props.onPress());
+
+      expect(customerApi.repairTicket).toHaveBeenCalledWith('repair-1');
+      expect(tree.root.findByProps({ accessibilityLabel: 'Approve repair estimate' })).toBeDefined();
+      expect(tree.root.findByProps({ accessibilityLabel: 'Reject repair estimate' })).toBeDefined();
+
+      await act(async () => {
+        tree.root.findByProps({ accessibilityLabel: 'Approve repair estimate' }).props.onPress();
+      });
+      expect(customerApi.setRepairTicketStatus).toHaveBeenCalledWith('repair-1', { status: 'approved' });
+      expect(tree.root.findAllByType(require('react-native').Text).some((node) =>
+        node.props.children === 'The repair estimate is approved. Repair work can continue.')).toBe(true);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+});
+
+describe('NotificationsScreen sign-off OTP', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    notificationApi.list.mockResolvedValue({ notifications: [signoffNotification] });
+  });
+
+  it('shows the sign-off OTP in the notification detail', async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<NotificationsScreen />);
+    });
+    const item = tree.root.findByProps({
+      accessibilityLabel: 'Unread notification: Customer sign-off OTP',
+    });
+    await act(async () => item.props.onPress());
+
+    expect(notificationApi.markRead).toHaveBeenCalledWith('signoff:request-1');
+    expect(tree.root.findAllByType(require('react-native').Text).some((node) =>
+      node.props.children === '482193')).toBe(true);
     act(() => tree.unmount());
   });
 });
