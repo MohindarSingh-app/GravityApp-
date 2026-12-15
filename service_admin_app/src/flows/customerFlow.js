@@ -355,6 +355,12 @@ export function amcCoverage(values, catalog) {
     .join(', ');
 }
 
+export function toggleAmcComplete(complete, allEquipment) {
+  return complete
+    ? { complete: false, equipment: [] }
+    : { complete: true, equipment: allEquipment };
+}
+
 export function amcQuoteErrors(values, catalog) {
   const errors = {};
   if (!values.complete && !(values.equipment || []).length) errors.equipment = 'Choose the equipment to cover.';
@@ -378,13 +384,14 @@ export function buildAmcQuote(values, catalog) {
   const lines = (catalog.plantFields || [])
     .filter((field) => trimmed(values[field.code]))
     .map((field) => `${fieldName(field.label)}: ${trimmed(values[field.code])}`);
-  return {
+  const payload = {
     siteId: values.siteId,
     requestType: 'new_amc',
     requestedService: `${amcCoverage(values, catalog)} — ${contract ? contract.label : ''}`,
-    description: lines.join('\n'),
     submit: true,
   };
+  if (lines.length) payload.description = lines.join('\n');
+  return payload;
 }
 
 export function buildAmcRenewal(contract) {
