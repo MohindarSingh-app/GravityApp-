@@ -17,7 +17,7 @@ export function isActiveJob(job) {
 }
 
 export function isTrackableJob(job) {
-  return isActiveJob(job) && job.source !== 'quick_service';
+  return isActiveJob(job);
 }
 
 export function isDoneJob(job) {

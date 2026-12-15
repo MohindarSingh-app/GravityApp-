@@ -112,11 +112,15 @@ export function ServiceOptionCard({
         <View style={styles.optionCopy}>
           <Text
             style={[compact ? type.small : type.heading, selected ? { color: colors.primary } : null]}
-            numberOfLines={compact ? 2 : undefined}
+            numberOfLines={compact && !selected ? 2 : undefined}
           >
             {option.name}
           </Text>
-          {option.summary ? <Text style={type.small} numberOfLines={compact ? 2 : undefined}>{option.summary}</Text> : null}
+          {option.summary ? (
+            <Text style={type.small} numberOfLines={compact && !selected ? 2 : undefined}>
+              {option.summary}
+            </Text>
+          ) : null}
         </View>
         {selected ? <Glyph name="check" color={colors.primary} size={compact ? 15 : 18} /> : null}
       </View>
