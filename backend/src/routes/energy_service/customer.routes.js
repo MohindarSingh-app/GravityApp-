@@ -86,6 +86,7 @@ router.post('/service-requests/:id/messages', requireAccess('customer.services.w
 router.post('/service-requests/:id/messages/block', requireAccess('customer.services.write'), validate(schemas.jobMessageBlockSchema), asyncHandler(customer.blockServiceConversation));
 router.post('/service-requests/:id/messages/report', requireAccess('customer.services.write'), validate(schemas.jobMessageReportSchema), asyncHandler(customer.reportServiceConversation));
 router.get('/service-requests/:id/payment', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServicePayment));
+router.get('/service-requests/:id/signoff-otp', requireAccess('customer.services.read'), validate(schemas.idParam), asyncHandler(customer.getServiceSignoffOtp));
 router.post('/service-requests/:id/payment-link', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.createServicePaymentLink));
 router.post('/service-requests/:id/demo-payment', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.completeDemoServicePayment));
 router.post('/service-requests/:id/travel-demo-payment', requireAccess('customer.services.write'), validate(schemas.idParam), asyncHandler(customer.completeDemoServiceTravelPayment));

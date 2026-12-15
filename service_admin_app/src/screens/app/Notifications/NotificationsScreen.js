@@ -288,6 +288,13 @@ export function NotificationsScreen() {
               quoteLoading ? <ActivityIndicator color={colors.primary} /> : null
             ) : selectedIsRepair ? (
               repairLoading ? <ActivityIndicator color={colors.primary} /> : null
+            ) : selected && selected.action === 'customer.service.signoff_otp' && selected.signoffOtp ? (
+              <View style={{ gap: 8 }}>
+                <Text style={[type.display, { fontSize: 28, letterSpacing: 5 }]}>
+                  {selected.signoffOtp}
+                </Text>
+                <Text style={type.muted}>Share this code with the partner to complete the service.</Text>
+              </View>
             ) : selected && selected.entityType ? (
               <Text style={type.small}>Related to: {selected.entityType}</Text>
             ) : null}

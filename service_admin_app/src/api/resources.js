@@ -140,6 +140,7 @@ export const customerApi = {
   reportServiceConversation: (id, reason) => request(`/api/customer/service-requests/${id}/messages/report`, { method: 'POST', body: { reason } }),
   cancelServiceRequest: (id, body) => request(`/api/customer/service-requests/${id}/cancel`, { method: 'POST', body }),
   servicePayment: (id) => request(`/api/customer/service-requests/${id}/payment`),
+  serviceSignoffOtp: (id) => request(`/api/customer/service-requests/${id}/signoff-otp`),
   createServicePaymentLink: (id) => request(`/api/customer/service-requests/${id}/payment-link`, { method: 'POST' }),
   completeDemoServicePayment: (id) => request(`/api/customer/service-requests/${id}/demo-payment`, { method: 'POST' }),
   completeDemoServiceTravelPayment: (id) => request(`/api/customer/service-requests/${id}/travel-demo-payment`, { method: 'POST' }),
