@@ -18,6 +18,7 @@ jest.mock('../../../api/resources', () => ({
     cancelServiceRequest: jest.fn(),
     serviceRequest: jest.fn(),
     servicePayment: jest.fn(),
+    serviceSignoffOtp: jest.fn(),
     serviceNearbyPartners: jest.fn(),
     serviceRating: jest.fn(),
     decideServiceQuote: jest.fn(),
@@ -41,10 +42,19 @@ jest.mock('../../../components/Button', () => ({
 }));
 
 jest.mock('../../../components/FlowScreen', () => ({
-  FlowScreen: ({ children, footer }) => {
+  FlowScreen: ({ children, footer, onRefresh }) => {
     const ReactModule = require('react');
-    const { View: ViewComponent } = require('react-native');
-    return ReactModule.createElement(ViewComponent, null, children, footer);
+    const { Pressable: PressableComponent, View: ViewComponent } = require('react-native');
+    return ReactModule.createElement(
+      ViewComponent,
+      null,
+      ReactModule.createElement(
+        PressableComponent,
+        { accessibilityLabel: 'Refresh service', onPress: onRefresh },
+      ),
+      children,
+      footer,
+    );
   },
 }));
 
@@ -172,6 +182,7 @@ describe('ServiceDoneScreen cancellation', () => {
       code: 'CANCELLATION_FEE_CHANGED',
       details: changedEstimate,
     });
+
     customerApi.cancelServiceRequest
       .mockRejectedValueOnce(conflict)
       .mockResolvedValueOnce({
@@ -202,6 +213,32 @@ describe('ServiceDoneScreen cancellation', () => {
       confirmCancellationFee: true,
       expectedCancellationFee: 36,
     });
+    act(() => tree.unmount());
+  });
+
+  it('shows the customer sign-off OTP after the partner requests it', async () => {
+    mockRouteParams.serviceRequest = {
+      ...request,
+      status: 'in_progress',
+      marketplaceJobStage: 'photos_done',
+    };
+    customerApi.serviceRequest.mockResolvedValue({
+      serviceRequest: mockRouteParams.serviceRequest,
+    });
+    customerApi.servicePayment.mockResolvedValue({
+      payment: { status: 'paid', amount: 1250, demo: true },
+    });
+    customerApi.serviceSignoffOtp.mockResolvedValue({ signoffOtp: '482193' });
+    const tree = renderScreen();
+
+    await act(async () => {
+      tree.root.findByProps({ accessibilityLabel: 'Refresh service' }).props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(customerApi.serviceSignoffOtp).toHaveBeenCalledWith('request-1');
+    expect(tree.root.findAllByType(Text).some((node) =>
+      node.props.children === '482193')).toBe(true);
     act(() => tree.unmount());
   });
 

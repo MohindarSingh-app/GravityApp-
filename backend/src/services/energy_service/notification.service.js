@@ -4,6 +4,21 @@ const serviceModel = require('../../models/energy_service/customer/service.model
 const repairModel = require('../../models/energy_service/customer/repair.model');
 
 function present(row) {
+  if (row.action === 'customer.service.signoff_otp') {
+    return {
+      id: row.id,
+      action: row.action,
+      title: 'Customer sign-off OTP',
+      message: 'Your sign-off OTP is ready. Share it with the partner after the work is complete.',
+      signoffOtp: row.metadata && row.metadata.signoffCode
+        ? String(row.metadata.signoffCode)
+        : null,
+      entityType: row.entity_type || 'service_request',
+      entityId: row.entity_id || null,
+      createdAt: row.created_at,
+      isRead: Boolean(row.read_at),
+    };
+  }
   const action = String(row.action || 'update')
     .replace(/[._]+/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase());

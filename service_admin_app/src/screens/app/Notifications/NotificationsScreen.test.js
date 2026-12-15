@@ -127,6 +127,18 @@ const repairTicket = {
   estimateRequired: true,
 };
 
+const signoffNotification = {
+  id: 'signoff:request-1',
+  action: 'customer.service.signoff_otp',
+  title: 'Customer sign-off OTP',
+  message: 'Your sign-off OTP is ready.',
+  signoffOtp: '482193',
+  entityType: 'service_request',
+  entityId: 'request-1',
+  createdAt: '2026-12-10T10:00:00.000Z',
+  isRead: false,
+};
+
 describe('NotificationsScreen service estimate actions', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -173,6 +185,7 @@ describe('NotificationsScreen repair estimate actions', () => {
     customerApi.setRepairTicketStatus.mockResolvedValue({
       ticket: { ...repairTicket, status: 'approved' },
     });
+
   });
 
   it('loads the pending repair estimate and lets the customer approve it', async () => {
@@ -199,5 +212,28 @@ describe('NotificationsScreen repair estimate actions', () => {
     } finally {
       act(() => tree.unmount());
     }
+  });
+});
+
+describe('NotificationsScreen sign-off OTP', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    notificationApi.list.mockResolvedValue({ notifications: [signoffNotification] });
+  });
+
+  it('shows the sign-off OTP in the notification detail', async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<NotificationsScreen />);
+    });
+    const item = tree.root.findByProps({
+      accessibilityLabel: 'Unread notification: Customer sign-off OTP',
+    });
+    await act(async () => item.props.onPress());
+
+    expect(notificationApi.markRead).toHaveBeenCalledWith('signoff:request-1');
+    expect(tree.root.findAllByType(require('react-native').Text).some((node) =>
+      node.props.children === '482193')).toBe(true);
+    act(() => tree.unmount());
   });
 });

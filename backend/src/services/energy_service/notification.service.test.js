@@ -74,3 +74,40 @@ test('lists pending repair estimate notifications', async () => {
     repairModel.listPendingEstimateTickets = originalListPendingRepairs;
   }
 });
+
+test('includes a demo sign-off OTP in the customer notification', async () => {
+  const originalListForUser = notificationModel.listForUser;
+  const originalListPendingQuotes = serviceModel.listPendingMarketplaceQuotesForCompany;
+  const originalListPendingRepairs = repairModel.listPendingEstimateTickets;
+  try {
+    notificationModel.listForUser = async () => [{
+      id: 9,
+      action: 'customer.service.signoff_otp',
+      description: 'Your customer sign-off OTP is ready.',
+      entity_type: 'service_request',
+      entity_id: 'request-1',
+      metadata: { signoffCode: '482193' },
+      created_at: '2026-12-10T10:00:00.000Z',
+      read_at: null,
+    }];
+    serviceModel.listPendingMarketplaceQuotesForCompany = async () => [];
+    repairModel.listPendingEstimateTickets = async () => [];
+
+    const result = await notificationService.list({ id: 'user-1', company_id: 'company-1' });
+    assert.deepEqual(result.notifications[0], {
+      id: 9,
+      action: 'customer.service.signoff_otp',
+      title: 'Customer sign-off OTP',
+      message: 'Your sign-off OTP is ready. Share it with the partner after the work is complete.',
+      signoffOtp: '482193',
+      entityType: 'service_request',
+      entityId: 'request-1',
+      createdAt: '2026-12-10T10:00:00.000Z',
+      isRead: false,
+    });
+  } finally {
+    notificationModel.listForUser = originalListForUser;
+    serviceModel.listPendingMarketplaceQuotesForCompany = originalListPendingQuotes;
+    repairModel.listPendingEstimateTickets = originalListPendingRepairs;
+  }
+});

@@ -48,6 +48,7 @@ export function ServiceDoneScreen() {
   const [request, setRequest] = useState(initial);
   const [payment, setPayment] = useState(null);
   const [travelPayment, setTravelPayment] = useState(null);
+  const [signoffOtp, setSignoffOtp] = useState('');
   const [mapData, setMapData] = useState(null);
   const [error, setError] = useState('');
   const [estimateModalVisible, setEstimateModalVisible] = useState(false);
@@ -127,9 +128,17 @@ export function ServiceDoneScreen() {
           const paymentData = await customerApi.servicePayment(requestId);
           setPayment(paymentData && paymentData.payment ? paymentData.payment : null);
           setTravelPayment(paymentData && paymentData.travelFee ? paymentData.travelFee : null);
+          if (nextRequest.marketplaceJobStage === 'photos_done'
+            && paymentData && paymentData.payment && paymentData.payment.status === 'paid') {
+            const otpData = await customerApi.serviceSignoffOtp(requestId);
+            setSignoffOtp(otpData && otpData.signoffOtp ? String(otpData.signoffOtp) : '');
+          } else {
+            setSignoffOtp('');
+          }
         } else {
           setPayment(null);
           setTravelPayment(null);
+          setSignoffOtp('');
         }
         refreshMap();
         setError('');
@@ -560,6 +569,15 @@ export function ServiceDoneScreen() {
               )}
             </>
           )}
+        </View>
+      ) : null}
+      {signoffOtp ? (
+        <View style={{ gap: 8, padding: 12, borderWidth: 1, borderRadius: 12 }}>
+          <Text style={[type.display, { fontSize: 18 }]}>Customer sign-off OTP</Text>
+          <Text style={[type.display, { fontSize: 28, letterSpacing: 5 }]}>{signoffOtp}</Text>
+          <Text style={type.muted}>
+            Share this 6-digit code with the partner to complete the service.
+          </Text>
         </View>
       ) : null}
       {request.quote ? (

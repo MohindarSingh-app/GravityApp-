@@ -7,6 +7,7 @@ const serviceModel = require('../../../models/energy_service/customer/service.mo
 const customerModel = require('../../../models/energy_service/customer/customer.model');
 const attachmentModel = require('../../../models/energy_service/customer/attachment.model');
 const historyModel = require('../../../models/energy_service/customer/history.model');
+const notificationModel = require('../../../models/energy_service/notification.model');
 const presenters = require('./presenters');
 const support = require('./support');
 const JobService = require('../../energy_provider/jobService');
@@ -343,6 +344,17 @@ async function getRequest(user, id) {
   const row = await serviceModel.findRequest(id, companyId);
   if (!row) support.notFound('Service request');
   return { serviceRequest: await presentRequest(companyId, row, null, true) };
+}
+
+async function getSignoffOtp(user, id) {
+  const companyId = support.companyIdOf(user);
+  const row = await serviceModel.findRequest(id, companyId);
+  if (!row) support.notFound('Service request');
+  const latest = await notificationModel.findLatestSignoffOtp(user.id, id);
+  const signoffOtp = latest && latest.metadata && latest.metadata.signoffCode
+    ? String(latest.metadata.signoffCode)
+    : null;
+  return { signoffOtp };
 }
 
 function cancellationEstimate(job) {
@@ -861,6 +873,7 @@ module.exports = {
   categoryServices,
   listRequests,
   getRequest,
+  getSignoffOtp,
   getCancellationEstimate,
   createRequest,
   cancelRequest,

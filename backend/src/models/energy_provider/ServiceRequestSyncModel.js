@@ -8,6 +8,16 @@ const ServiceRequestSyncModel = {
     return REQUEST_REFERENCE.test(String(referenceId || ''));
   },
 
+  async findRequestByReference(referenceId, handle = db) {
+    if (!this.isRequestReference(referenceId) || db.driver !== 'postgres') return null;
+    return handle.get(
+      `SELECT id, company_id, request_number
+       FROM public.service_requests
+       WHERE request_number = ?`,
+      [referenceId],
+    );
+  },
+
   async transitionByReference(referenceId, {
     fromStatuses,
     toStatus,
