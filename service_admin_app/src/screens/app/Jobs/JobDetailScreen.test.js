@@ -17,6 +17,7 @@ jest.mock('../../../api/resources', () => ({
   customerApi: {
     decideServiceQuote: jest.fn(),
     servicePayment: jest.fn(),
+    serviceSignoffOtp: jest.fn(),
     completeDemoServicePayment: jest.fn(),
     createServicePaymentLink: jest.fn(),
   },
@@ -126,6 +127,7 @@ describe('JobDetailScreen Quick Service estimate decision', () => {
     customerApi.servicePayment.mockResolvedValue({
       payment: { status: 'due', amount: 1234 },
     });
+    customerApi.serviceSignoffOtp.mockResolvedValue({ signoffOtp: '482193' });
     customerApi.completeDemoServicePayment.mockResolvedValue({
       payment: { status: 'paid', amount: 1234, demo: true },
     });
@@ -175,6 +177,24 @@ describe('JobDetailScreen Quick Service estimate decision', () => {
 
     expect(customerApi.completeDemoServicePayment).toHaveBeenCalledWith('request-1');
     expect(screenText(tree)).toContain('Payment confirmed');
+    act(() => tree.unmount());
+  });
+
+  it('shows the sign-off OTP after the customer payment is confirmed', async () => {
+    fieldApi.job.mockResolvedValue({
+      job: {
+        ...mockRouteParams.job,
+        status: 'in_progress',
+      },
+    });
+    customerApi.servicePayment.mockResolvedValue({
+      payment: { status: 'paid', amount: 1234, demo: true },
+    });
+    const tree = await renderScreen();
+
+    expect(customerApi.serviceSignoffOtp).toHaveBeenCalledWith('request-1');
+    expect(screenText(tree)).toContain('Customer sign-off OTP');
+    expect(screenText(tree)).toContain('482193');
     act(() => tree.unmount());
   });
 

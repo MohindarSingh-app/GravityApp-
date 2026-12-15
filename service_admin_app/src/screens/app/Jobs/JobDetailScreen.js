@@ -48,6 +48,7 @@ export function JobDetailScreen() {
   const [quoteWorking, setQuoteWorking] = useState(false);
   const [payment, setPayment] = useState(null);
   const [paymentWorking, setPaymentWorking] = useState(false);
+  const [signoffOtp, setSignoffOtp] = useState('');
 
   const load = useCallback(async () => {
     if (!jobId) {
@@ -66,9 +67,16 @@ export function JobDetailScreen() {
         if (requestId) {
           const paymentData = await customerApi.servicePayment(requestId);
           setPayment(paymentData && paymentData.payment ? paymentData.payment : null);
+          if (paymentData && paymentData.payment && paymentData.payment.status === 'paid') {
+            const otpData = await customerApi.serviceSignoffOtp(requestId);
+            setSignoffOtp(otpData && otpData.signoffOtp ? String(otpData.signoffOtp) : '');
+          } else {
+            setSignoffOtp('');
+          }
         }
       } else {
         setPayment(null);
+        setSignoffOtp('');
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -79,6 +87,8 @@ export function JobDetailScreen() {
 
   useFocusEffect(useCallback(() => {
     load();
+    const timer = setInterval(() => load(), 12000);
+    return () => clearInterval(timer);
   }, [load]));
 
   async function openInvoice() {
@@ -293,6 +303,18 @@ export function JobDetailScreen() {
                 ) : null}
               </Card>
             ) : null}
+
+          {signoffOtp ? (
+            <Card style={styles.paymentCard}>
+              <Text style={[type.heading, { color: colors.text }]}>Customer sign-off OTP</Text>
+              <Text style={[type.heading, { color: colors.text, fontSize: 28, letterSpacing: 5 }]}>
+                {signoffOtp}
+              </Text>
+              <Text style={[type.small, { color: colors.textSecondary }]}>
+                Share this 6-digit code with the partner to complete the service.
+              </Text>
+            </Card>
+          ) : null}
 
           {isTrackableJob(job) ? (
             <Button
