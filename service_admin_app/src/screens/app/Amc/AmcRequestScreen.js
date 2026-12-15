@@ -11,7 +11,9 @@ import { Glyph } from '../../../components/Glyph';
 import { SkeletonStack } from '../../../components/Skeleton';
 import { TextField } from '../../../components/TextField';
 import { Banner } from '../../../components/Banner';
-import { amcQuoteErrors, buildAmcQuote, submittedAmc } from '../../../flows/customerFlow';
+import {
+  amcQuoteErrors, buildAmcQuote, submittedAmc, toggleAmcComplete,
+} from '../../../flows/customerFlow';
 import { useCatalog } from '../../../flows/useCatalog';
 import { useFlowDraft } from '../../../flows/FlowDraft';
 import { useCompanySites } from '../../../flows/useCompanySites';
@@ -155,8 +157,7 @@ export function AmcRequestScreen() {
   }
 
   function toggleComplete() {
-    if (complete) patch({ complete: false });
-    else patch({ complete: true, equipment: allEquipment });
+    patch(toggleAmcComplete(complete, allEquipment));
     clearError('equipment');
     equipmentField.activate(true);
   }

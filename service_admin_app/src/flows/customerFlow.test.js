@@ -1,9 +1,11 @@
 import {
   buildProject,
+  buildAmcQuote,
   buildRepair,
   buildReschedule,
   projectFields,
   projectTypeDetailFields,
+  toggleAmcComplete,
   validateReschedule,
 } from './customerFlow';
 
@@ -42,6 +44,41 @@ describe('AMC reschedule flow', () => {
     });
   });
 
+});
+
+describe('AMC complete coverage selection', () => {
+  test('selects every equipment option when complete coverage is enabled', () => {
+    expect(toggleAmcComplete(false, ['pump', 'motor'])).toEqual({
+      complete: true,
+      equipment: ['pump', 'motor'],
+    });
+
+  });
+
+  test('omits an empty description from an AMC quote request', () => {
+    expect(buildAmcQuote({
+      siteId: 'site-1',
+      complete: true,
+      contractType: 'comprehensive',
+    }, {
+      offer: { label: 'Complete AMC for Full Plant / Factory' },
+      equipment: [],
+      contractTypes: [{ code: 'comprehensive', label: 'Comprehensive' }],
+      plantFields: [{ code: 'plant_size', label: 'Plant size', meta: {} }],
+    })).toEqual({
+      siteId: 'site-1',
+      requestType: 'new_amc',
+      requestedService: 'Complete AMC for Full Plant / Factory — Comprehensive',
+      submit: true,
+    });
+  });
+
+  test('clears every equipment option when complete coverage is disabled', () => {
+    expect(toggleAmcComplete(true, ['pump', 'motor'])).toEqual({
+      complete: false,
+      equipment: [],
+    });
+  });
 });
 
 describe('project consultation selection', () => {

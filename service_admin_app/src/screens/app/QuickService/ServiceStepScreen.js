@@ -448,6 +448,7 @@ export function ServiceStepScreen() {
                 key={option.id}
                 style={[
                   styles.choiceCell,
+                  chosen && chosen.optionId === option.id ? styles.choiceCellSelected : null,
                   optionIndex === step.options.length - 1 && step.options.length % 2 === 1
                     ? styles.choiceLastCell
                     : null,
@@ -696,6 +697,9 @@ const styles = StyleSheet.create({
   },
   choiceCell: {
     width: '48%',
+  },
+  choiceCellSelected: {
+    width: '100%',
   },
   choiceLastCell: {
     width: '100%',
