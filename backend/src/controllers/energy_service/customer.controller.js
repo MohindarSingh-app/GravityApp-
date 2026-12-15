@@ -242,6 +242,10 @@ async function getServicePayment(req, res) {
   sendSuccess(res, await servicePayments.getPaymentState(req.user, req.params.id));
 }
 
+async function getServiceSignoffOtp(req, res) {
+  sendSuccess(res, await services.getSignoffOtp(req.user, req.params.id));
+}
+
 async function createServicePaymentLink(req, res) {
   sendSuccess(res, await servicePayments.createPaymentLink(req.user, req.params.id), 201, 'Payment link is ready.');
 }
@@ -396,6 +400,7 @@ module.exports = {
   createServiceRequest,
   decideServiceQuote,
   getServicePayment,
+  getServiceSignoffOtp,
   createServicePaymentLink,
   completeDemoServicePayment,
   completeDemoServiceTravelPayment,
