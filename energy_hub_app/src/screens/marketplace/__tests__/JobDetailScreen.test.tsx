@@ -6,6 +6,19 @@ import { apiService } from '../../../services/api';
 import { JobDetailScreen } from '../JobDetailScreen';
 import { FieldWorkflowScreen } from '../FieldWorkflowScreen';
 
+jest.mock('../../../providers/UserPreferencesProvider', () => ({
+  useUserPreferences: () => ({
+    colors: {
+      background: '#ffffff',
+      primary: '#155eef',
+      surface: '#ffffff',
+      text: '#102a43',
+      secondaryText: '#486581',
+    },
+  }),
+  UserPreferencesProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 jest.mock('../../../components/AppHeader', () => ({
   AppHeader: ({ title }: { title: string }) => {
     const ReactModule = require('react');
@@ -41,7 +54,7 @@ describe('JobDetailScreen', () => {
       </UserPreferencesProvider>
     );
 
-    expect(await screen.findByText('Waiting for your turn')).toBeTruthy();
+    expect(screen.getByText('Waiting for your turn')).toBeTruthy();
     expect(screen.queryByText('Accept request')).toBeNull();
     expect(screen.queryByText('Navigate')).toBeNull();
 
