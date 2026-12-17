@@ -36,7 +36,6 @@ import { ServicePriorityFields } from './ServicePriorityFields';
 import {
   isValidPriorityOffer,
   minimumPriorityOffer,
-  normalizeRepairUrgency,
 } from '../../../flows/priorityOffer';
 
 function categoryPresentation(draft) {
@@ -92,7 +91,9 @@ export function ServiceStepScreen() {
   const currentStepId = current ? current.id : '';
   const categoryCode = draft.categoryCode || '';
   const presentation = categoryPresentation(draft);
-  const priorityLevel = normalizeRepairUrgency(draft.priorityLevel);
+  const priorityLevel = ['critical', 'urgent', 'standard'].includes(draft.priorityLevel)
+    ? draft.priorityLevel
+    : '';
   const priorityOffer = isValidPriorityOffer(priorityLevel, draft.priorityOffer)
     ? draft.priorityOffer
     : minimumPriorityOffer(priorityLevel);
@@ -257,6 +258,11 @@ export function ServiceStepScreen() {
   }
 
   function review() {
+    if (!priorityLevel) {
+      setFormError('Choose a service priority before reviewing your request.');
+      scrollToSpot('site');
+      return;
+    }
     for (const step of doneSteps) {
       if (step.kind !== 'form') continue;
       const stepErrors = stepFieldErrors(visibleFields(step, answers), answers);
@@ -587,13 +593,16 @@ export function ServiceStepScreen() {
             requestedWithinHours={draft.requestedWithinHours}
             preferredDate={draft.preferredDate}
             preferredTime={draft.preferredTime}
-            onPriorityChange={(value) => patch({
-              priorityLevel: value,
-              priorityOffer: minimumPriorityOffer(value),
-              requestedWithinHours: value === 'urgent' ? 2 : null,
-              preferredDate: value === 'standard' ? draft.preferredDate || '' : '',
-              preferredTime: value === 'standard' ? draft.preferredTime || '' : '',
-            })}
+            onPriorityChange={(value) => {
+              setFormError('');
+              patch({
+                priorityLevel: value,
+                priorityOffer: minimumPriorityOffer(value),
+                requestedWithinHours: value === 'urgent' ? 2 : null,
+                preferredDate: value === 'standard' ? draft.preferredDate || '' : '',
+                preferredTime: value === 'standard' ? draft.preferredTime || '' : '',
+              });
+            }}
             onPriorityOfferChange={(value) => patch({ priorityOffer: value })}
             onRequestedWithinHoursChange={(value) => patch({ requestedWithinHours: value })}
             onPreferredDateChange={(value) => patch({ preferredDate: value })}
