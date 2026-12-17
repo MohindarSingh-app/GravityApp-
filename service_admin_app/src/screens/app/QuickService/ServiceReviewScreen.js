@@ -63,6 +63,8 @@ export function ServiceReviewScreen() {
   const { sites, reload: reloadSites } = useCompanySites();
   const { phase, submit } = useSubmit();
   const [formError, setFormError] = useState('');
+  const [successVisible, setSuccessVisible] = useState(false);
+  const [pendingDone, setPendingDone] = useState(null);
   const [editing, setEditing] = useState(null);
   const [local, setLocal] = useState({});
   const [errors, setErrors] = useState({});
@@ -79,6 +81,23 @@ export function ServiceReviewScreen() {
     && Number.isFinite(Number(site.longitude)) && Number(site.longitude) >= -180 && Number(site.longitude) <= 180;
   const needsSitePin = /map pin/i.test(formError);
   const activeSites = sites.filter((item) => !item.status || item.status === 'active');
+  const companyLocation = useMemo(() => {
+    if (!company || company.latitude == null || company.longitude == null) return null;
+    return { lat: Number(company.latitude), lng: Number(company.longitude) };
+  }, [company]);
+  const siteDistance = useMemo(() => {
+    if (!site || !companyLocation
+      || !Number.isFinite(companyLocation.lat) || !Number.isFinite(companyLocation.lng)
+      || !Number.isFinite(Number(site.latitude)) || !Number.isFinite(Number(site.longitude))) return 0;
+    const R = 6371;
+    const dLat = (Number(site.latitude) - companyLocation.lat) * Math.PI / 180;
+    const dLng = (Number(site.longitude) - companyLocation.lng) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2
+      + Math.cos(companyLocation.lat * Math.PI / 180) * Math.cos(Number(site.latitude) * Math.PI / 180)
+      * Math.sin(dLng / 2) ** 2;
+    return Math.round(2 * R * Math.asin(Math.sqrt(a)) * 10) / 10;
+  }, [site, companyLocation]);
+  const estimatedTotal = estimateVisitTotal(siteDistance);
   const rows = [
     { label: 'Company', value: company && company.companyName },
     { label: 'Category', value: draft.categoryName },
@@ -317,6 +336,31 @@ export function ServiceReviewScreen() {
         ))}
       </View>
 
+      {site && companyLocation ? (
+        <View style={[styles.chargeCard, {
+          backgroundColor: colors.primary,
+          borderRadius: radius.card,
+        }]}
+        >
+          <Text style={[type.label, styles.chargeEyebrow]}>YOUR BOOKING CHARGES</Text>
+          <View style={styles.chargeRow}>
+            <Text style={[type.body, styles.chargeLabel]}>Fixed visit charge</Text>
+            <Text style={[type.body, styles.chargeValue]}>₹{SERVICE_VISIT_FEE_INR.toLocaleString('en-IN')}</Text>
+          </View>
+          <View style={styles.chargeRow}>
+            <Text style={[type.body, styles.chargeLabel]}>Travel · {siteDistance.toFixed(1)} km × ₹{SERVICE_TRAVEL_RATE_INR_PER_KM}/km</Text>
+            <Text style={[type.body, styles.chargeValue]}>₹{Math.round(siteDistance * SERVICE_TRAVEL_RATE_INR_PER_KM).toLocaleString('en-IN')}</Text>
+          </View>
+          <View style={[styles.chargeRow, styles.chargeTotalRow]}>
+            <Text style={[type.heading, styles.chargeLabel]}>Estimated total</Text>
+            <Text style={[type.heading, styles.chargeValue, styles.chargeTotal]}>₹{estimatedTotal.toLocaleString('en-IN')}</Text>
+          </View>
+          <Text style={[type.small, styles.chargeNote]}>
+            These charges are fixed and payable when you book this service. Final billable travel is confirmed by GPS after the visit.
+          </Text>
+        </View>
+      ) : null}
+
       <BottomSheet
         visible={Boolean(editing)}
         title={editorTitle}
@@ -342,6 +386,41 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
     paddingHorizontal: 14,
+  },
+  chargeCard: {
+    padding: 16,
+    gap: 8,
+  },
+  chargeEyebrow: {
+    color: 'rgba(255,255,255,0.85)',
+    letterSpacing: 1,
+  },
+  chargeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  chargeLabel: {
+    color: 'rgba(255,255,255,0.9)',
+  },
+  chargeValue: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  chargeTotalRow: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.28)',
+    paddingTop: 8,
+    marginTop: 2,
+  },
+  chargeTotal: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '800',
+  },
+  chargeNote: {
+    color: 'rgba(255,255,255,0.8)',
   },
   row: {
     flexDirection: 'row',
