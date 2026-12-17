@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
-import { SuccessPopup } from '../../../components/ui/SuccessPopup';
-import { SERVICE_VISIT_FEE_INR, SERVICE_TRAVEL_RATE_INR_PER_KM, estimateVisitTotal } from './bookingFees';
+import { RequestSuccessPopup } from '../../../components/RequestSuccessPopup';
 import { FlowScreen } from '../../../components/FlowScreen';
 import { Glyph } from '../../../components/Glyph';
 import { BottomSheet } from '../../../components/ui/BottomSheet';
@@ -69,6 +68,7 @@ export function ServiceReviewScreen() {
   const [editing, setEditing] = useState(null);
   const [local, setLocal] = useState({});
   const [errors, setErrors] = useState({});
+  const [createdRequest, setCreatedRequest] = useState(null);
   const steps = draft.steps || [];
   const trail = draft.trail || [];
   const categoryCode = draft.categoryCode || '';
@@ -169,6 +169,10 @@ export function ServiceReviewScreen() {
   }
 
   async function onSubmit() {
+    if (!['critical', 'urgent', 'standard'].includes(draft.priorityLevel)) {
+      setFormError('Choose a service priority before sending your request.');
+      return;
+    }
     const pathProblem = trailError(draft);
     const siteProblem = siteErrors(draft);
     if (pathProblem || siteProblem) {
@@ -195,8 +199,16 @@ export function ServiceReviewScreen() {
     const serviceRequest = result.serviceRequest;
     const confirmation = result.confirmation;
     clear();
-    setSuccessVisible(true);
-    setPendingDone({ serviceRequest, confirmation });
+    setCreatedRequest({ serviceRequest, confirmation });
+  }
+
+  function openCreatedRequest() {
+    const pending = createdRequest;
+    setCreatedRequest(null);
+    if (!pending) return;
+    // The confirmation was just acknowledged in this screen; do not show it again
+    // when the tracking screen mounts.
+    navigation.navigate('ServiceDone', { ...pending, successAlreadyShown: true });
   }
 
   function renderEditor() {
@@ -357,23 +369,14 @@ export function ServiceReviewScreen() {
       >
         <View style={styles.sheetBody}>{renderEditor()}</View>
       </BottomSheet>
-
-      <SuccessPopup
-        visible={successVisible}
-        title="Request submitted successfully!"
-        message={pendingDone && pendingDone.serviceRequest
-          ? `Request ${pendingDone.serviceRequest.requestNumber || ''} is live. The first eligible specialist to accept will be assigned.`
-          : ''}
-        onClose={() => {
-          setSuccessVisible(false);
-          if (pendingDone) {
-            navigation.navigate('ServiceDone', {
-              serviceRequest: pendingDone.serviceRequest,
-              confirmation: pendingDone.confirmation,
-            });
-            setPendingDone(null);
-          }
-        }}
+      <RequestSuccessPopup
+        visible={Boolean(createdRequest)}
+        title="Request created!"
+        message="Your service request has been confirmed. Eligible Energy Hub specialists are being matched now."
+        reference={createdRequest && createdRequest.serviceRequest && createdRequest.serviceRequest.requestNumber
+          ? `Request ID · ${createdRequest.serviceRequest.requestNumber}`
+          : undefined}
+        onOk={openCreatedRequest}
       />
     </FlowScreen>
   );
