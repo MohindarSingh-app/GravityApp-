@@ -1,3 +1,4 @@
+import React from 'react';
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { categorySignature, categorySkills, readSpecializationState } from '../specializationProfile';
@@ -11,6 +12,30 @@ jest.mock('../../../providers/AuthProvider', () => ({
 
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (callback: () => void) => callback(),
+}));
+
+jest.mock('../../../providers/AuthProvider', () => ({
+  useAuth: () => ({
+    user: { role: 'service_partner' },
+    logout: jest.fn(),
+    login: jest.fn(),
+  }),
+}));
+
+jest.mock('../../../providers/UserPreferencesProvider', () => ({
+  useUserPreferences: () => ({
+    avatarUri: null,
+    setAvatarUri: jest.fn(),
+    colors: { background: '#ffffff', primary: '#155eef' },
+  }),
+  UserPreferencesProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    const { useEffect } = require('react');
+    useEffect(effect, []);
+  },
 }));
 
 describe('specialization profile screens', () => {
@@ -82,7 +107,8 @@ describe('specialization profile screens', () => {
       </UserPreferencesProvider>,
     );
 
-    fireEvent.press(await screen.findByText('Service Areas'));
+    const serviceAreaTitle = await screen.findByText('Service Areas');
+    fireEvent.press(serviceAreaTitle);
     fireEvent.press(screen.getByText('+ Add PIN-code area'));
     fireEvent.changeText(screen.getAllByLabelText('Area / City')[0], 'Jaipur');
     fireEvent.changeText(screen.getAllByLabelText('6-digit PIN code')[0], '302001');

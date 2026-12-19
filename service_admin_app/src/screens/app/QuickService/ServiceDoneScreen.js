@@ -9,6 +9,7 @@ import { FlowScreen } from '../../../components/FlowScreen';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { ServicePartnerMap } from '../../../components/tracking/ServicePartnerMap';
 import { JobMessagesPanel } from '../../../components/tracking/JobMessagesPanel';
+import { RequestSuccessPopup } from '../../../components/RequestSuccessPopup';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
 import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
@@ -16,8 +17,6 @@ import { DEMO_MODE_ENABLED } from '../../../config/demoMode';
 const ACTION_ROUTES = {
   repair_center: 'RepairCenter',
 };
-const CANCELLABLE_STATUSES = ['searching', 'assigned', 'scheduled', 'in_progress'];
-
 function whenLabel(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -45,6 +44,7 @@ export function ServiceDoneScreen() {
   const { type, colors } = useTheme();
   const initial = route.params && route.params.serviceRequest;
   const confirmation = route.params && route.params.confirmation;
+  const successAlreadyShown = Boolean(route.params && route.params.successAlreadyShown);
   const [request, setRequest] = useState(initial);
   const [payment, setPayment] = useState(null);
   const [travelPayment, setTravelPayment] = useState(null);
@@ -54,7 +54,7 @@ export function ServiceDoneScreen() {
   const [estimateModalVisible, setEstimateModalVisible] = useState(false);
   const [quoteWorking, setQuoteWorking] = useState(false);
   const [paymentWorking, setPaymentWorking] = useState(false);
-  const [cancellationWorking, setCancellationWorking] = useState(false);
+  const [createPopupVisible, setCreatePopupVisible] = useState(false);
   const [ratingInfo, setRatingInfo] = useState(null);
   const [selectedRating, setSelectedRating] = useState(0);
   const [ratingFeedback, setRatingFeedback] = useState('');
@@ -148,6 +148,12 @@ export function ServiceDoneScreen() {
     }
   }, [ok, refreshMap, requestId]);
 
+  useEffect(() => {
+    if (!ok || successAlreadyShown) return undefined;
+    setCreatePopupVisible(true);
+    return undefined;
+  }, [ok, successAlreadyShown]);
+
   useFocusEffect(useCallback(() => {
     const active = ['searching', 'assigned', 'scheduled', 'in_progress'].includes(requestStatus);
     const paymentPending = requestStatus === 'completed' && paymentStatus !== 'paid';
@@ -223,71 +229,6 @@ export function ServiceDoneScreen() {
       setError(getErrorMessage(err));
     } finally {
       setQuoteWorking(false);
-    }
-  }
-
-  function confirmCancellation(estimate) {
-    const amount = Number(estimate.amount || 0);
-    const distance = Number(estimate.totalBillableDistanceKm || 0);
-    const detail = amount > 0
-      ? `Estimated travel: ${distance.toFixed(2)} km · ₹${amount.toLocaleString('en-IN')}. This is an estimate only; no payment is collected in the app.`
-      : 'No partner travel fee is currently estimated. No payment is collected in the app.';
-    const quality = estimate.trackingQuality === 'verified'
-      ? ''
-      : '\nGPS tracking was incomplete, so the estimate may need manual review.';
-    Alert.alert('Review cancellation estimate', `${detail}${quality}`, [
-      { text: 'Keep request', style: 'cancel' },
-      {
-        text: 'Confirm cancellation',
-        style: 'destructive',
-        onPress: () => submitCancellation(estimate),
-      },
-    ]);
-  }
-
-  async function submitCancellation(estimate) {
-    setCancellationWorking(true);
-    setError('');
-    try {
-      const data = await customerApi.cancelServiceRequest(requestId, {
-        note: 'Cancelled by customer from Quick Service.',
-        confirmCancellationFee: true,
-        expectedCancellationFee: estimate.amount,
-      });
-      if (data && data.serviceRequest) {
-        setRequest(data.serviceRequest);
-      } else {
-        await refresh();
-      }
-    } catch (err) {
-      if (['CANCELLATION_FEE_CHANGED', 'CANCELLATION_FEE_CONFIRMATION_REQUIRED'].includes(err && err.code)) {
-        try {
-          const updatedEstimate = err.details && typeof err.details.amount === 'number'
-            ? err.details
-            : (await customerApi.serviceCancellationEstimate(requestId)).cancellationEstimate;
-          setError('The travel estimate changed. Review the updated amount before cancelling.');
-          confirmCancellation(updatedEstimate);
-        } catch (estimateError) {
-          setError(getErrorMessage(estimateError));
-        }
-      } else {
-        setError(getErrorMessage(err));
-      }
-    } finally {
-      setCancellationWorking(false);
-    }
-  }
-
-  async function cancelRequest() {
-    setCancellationWorking(true);
-    setError('');
-    try {
-      const data = await customerApi.serviceCancellationEstimate(requestId);
-      confirmCancellation(data.cancellationEstimate || { amount: 0 });
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setCancellationWorking(false);
     }
   }
 
@@ -382,14 +323,6 @@ export function ServiceDoneScreen() {
               onPress={payVisitFee}
             />
           ) : null}
-          {CANCELLABLE_STATUSES.includes(request.status) && request.marketplaceJobStage !== 'customer_declined' ? (
-            <Button
-              title="Cancel request"
-              variant="danger"
-              loading={cancellationWorking}
-              onPress={cancelRequest}
-            />
-          ) : null}
           <Button title="Back to dashboard" onPress={dashboard} />
         </View>
       )}
@@ -417,9 +350,13 @@ export function ServiceDoneScreen() {
             + (request.priorityLevel || 'standard').slice(1),
         },
         {
-          label: 'Extra charge',
+          label: 'Priority extra charge',
           value: `₹${Number(request.priorityOffer || 0).toLocaleString('en-IN')}`,
         },
+        ...(Number(request.serviceCharge || 0) > 0 ? [{
+          label: 'Fixed service charge',
+          value: formatMoney(request.serviceCharge),
+        }] : []),
         {
           label: 'Requested timing',
           value: request.priorityLevel === 'critical'
@@ -454,7 +391,6 @@ export function ServiceDoneScreen() {
             { label: 'Visit after arrival', value: request.tripEstimate.visitEstimateAmount == null
               ? `₹${request.tripEstimate.minimumVisitFee} minimum + ₹${request.tripEstimate.perKmRate}/km`
               : `₹${Number(request.tripEstimate.visitEstimateAmount).toLocaleString('en-IN')}` },
-            { label: 'Cancel now', value: `₹${Number(request.tripEstimate.cancellationEstimateAmount || 0).toLocaleString('en-IN')} estimated` },
             { label: 'GPS status', value: request.tripEstimate.trackingQuality === 'verified'
               ? request.tripEstimate.trackingStatus
               : 'Incomplete; manual review may be needed' },
@@ -728,6 +664,13 @@ export function ServiceDoneScreen() {
           }))}
         />
       ) : null}
+      <RequestSuccessPopup
+        visible={createPopupVisible}
+        title="Request created!"
+        message="Your service request has been confirmed. Eligible Energy Hub specialists are being matched now."
+        reference={request && request.requestNumber ? `Request ID · ${request.requestNumber}` : undefined}
+        onOk={() => setCreatePopupVisible(false)}
+      />
     </FlowScreen>
   );
 }

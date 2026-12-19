@@ -110,7 +110,7 @@ export function ServiceCategoryScreen() {
         siteName: '',
         preferredDate: '',
         preferredTime: '',
-        priorityLevel: 'standard',
+        priorityLevel: '',
         priorityOffer: 0,
         requestedWithinHours: null,
         attachmentIds: [],

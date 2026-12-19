@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { customerApi } from '../../../api/resources';
 import { Button } from '../../../components/Button';
-import { SuccessPopup } from '../../../components/ui/SuccessPopup';
-import { SERVICE_VISIT_FEE_INR, SERVICE_TRAVEL_RATE_INR_PER_KM, estimateVisitTotal } from './bookingFees';
+import { RequestSuccessPopup } from '../../../components/RequestSuccessPopup';
 import { FlowScreen } from '../../../components/FlowScreen';
 import { Glyph } from '../../../components/Glyph';
 import { BottomSheet } from '../../../components/ui/BottomSheet';
@@ -30,6 +29,11 @@ import {
 import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../theme/ThemeContext';
 import { getErrorMessage } from '../../../utils/errors';
+import { formatCharge, standardTaskCharge } from '../../../flows/standardTaskCharges';
+import {
+  isValidPriorityOffer,
+  minimumPriorityOffer,
+} from '../../../flows/priorityOffer';
 import { ServiceFieldInput, ServiceOptionCard, SiteOption } from './ServiceFields';
 
 function ReviewRow({ row, onEdit }) {
@@ -69,6 +73,7 @@ export function ServiceReviewScreen() {
   const [editing, setEditing] = useState(null);
   const [local, setLocal] = useState({});
   const [errors, setErrors] = useState({});
+  const [createdRequest, setCreatedRequest] = useState(null);
   const steps = draft.steps || [];
   const trail = draft.trail || [];
   const categoryCode = draft.categoryCode || '';
@@ -81,23 +86,15 @@ export function ServiceReviewScreen() {
     && Number.isFinite(Number(site.longitude)) && Number(site.longitude) >= -180 && Number(site.longitude) <= 180;
   const needsSitePin = /map pin/i.test(formError);
   const activeSites = sites.filter((item) => !item.status || item.status === 'active');
-  const companyLocation = useMemo(() => {
-    if (!company || company.latitude == null || company.longitude == null) return null;
-    return { lat: Number(company.latitude), lng: Number(company.longitude) };
-  }, [company]);
-  const siteDistance = useMemo(() => {
-    if (!site || !companyLocation
-      || !Number.isFinite(companyLocation.lat) || !Number.isFinite(companyLocation.lng)
-      || !Number.isFinite(Number(site.latitude)) || !Number.isFinite(Number(site.longitude))) return 0;
-    const R = 6371;
-    const dLat = (Number(site.latitude) - companyLocation.lat) * Math.PI / 180;
-    const dLng = (Number(site.longitude) - companyLocation.lng) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) ** 2
-      + Math.cos(companyLocation.lat * Math.PI / 180) * Math.cos(Number(site.latitude) * Math.PI / 180)
-      * Math.sin(dLng / 2) ** 2;
-    return Math.round(2 * R * Math.asin(Math.sqrt(a)) * 10) / 10;
-  }, [site, companyLocation]);
-  const estimatedTotal = estimateVisitTotal(siteDistance);
+  const standard = standardTaskCharge(draft);
+  const priorityLevel = ['critical', 'urgent', 'standard'].includes(draft.priorityLevel)
+    ? draft.priorityLevel
+    : 'standard';
+  const priorityExtra = priorityLevel !== 'standard'
+    ? (isValidPriorityOffer(priorityLevel, draft.priorityOffer)
+      ? draft.priorityOffer
+      : minimumPriorityOffer(priorityLevel))
+    : 0;
   const rows = [
     { label: 'Company', value: company && company.companyName },
     { label: 'Category', value: draft.categoryName },
@@ -169,6 +166,10 @@ export function ServiceReviewScreen() {
   }
 
   async function onSubmit() {
+    if (!['critical', 'urgent', 'standard'].includes(draft.priorityLevel)) {
+      setFormError('Choose a service priority before sending your request.');
+      return;
+    }
     const pathProblem = trailError(draft);
     const siteProblem = siteErrors(draft);
     if (pathProblem || siteProblem) {
@@ -195,8 +196,16 @@ export function ServiceReviewScreen() {
     const serviceRequest = result.serviceRequest;
     const confirmation = result.confirmation;
     clear();
-    setSuccessVisible(true);
-    setPendingDone({ serviceRequest, confirmation });
+    setCreatedRequest({ serviceRequest, confirmation });
+  }
+
+  function openCreatedRequest() {
+    const pending = createdRequest;
+    setCreatedRequest(null);
+    if (!pending) return;
+    // The confirmation was just acknowledged in this screen; do not show it again
+    // when the tracking screen mounts.
+    navigation.navigate('ServiceDone', { ...pending, successAlreadyShown: true });
   }
 
   function renderEditor() {
@@ -324,27 +333,33 @@ export function ServiceReviewScreen() {
         ))}
       </View>
 
-      {site && companyLocation ? (
+      {standard || priorityExtra > 0 ? (
         <View style={[styles.chargeCard, {
           backgroundColor: colors.primary,
           borderRadius: radius.card,
         }]}
         >
           <Text style={[type.label, styles.chargeEyebrow]}>YOUR BOOKING CHARGES</Text>
-          <View style={styles.chargeRow}>
-            <Text style={[type.body, styles.chargeLabel]}>Fixed visit charge</Text>
-            <Text style={[type.body, styles.chargeValue]}>₹{SERVICE_VISIT_FEE_INR.toLocaleString('en-IN')}</Text>
-          </View>
-          <View style={styles.chargeRow}>
-            <Text style={[type.body, styles.chargeLabel]}>Travel · {siteDistance.toFixed(1)} km × ₹{SERVICE_TRAVEL_RATE_INR_PER_KM}/km</Text>
-            <Text style={[type.body, styles.chargeValue]}>₹{Math.round(siteDistance * SERVICE_TRAVEL_RATE_INR_PER_KM).toLocaleString('en-IN')}</Text>
-          </View>
+          {standard ? (
+            <View style={styles.chargeRow}>
+              <Text style={[type.body, styles.chargeLabel]}>{standard.label} (fixed)</Text>
+              <Text style={[type.body, styles.chargeValue]}>{formatCharge(standard.charge)}</Text>
+            </View>
+          ) : null}
+          {priorityExtra > 0 ? (
+            <View style={styles.chargeRow}>
+              <Text style={[type.body, styles.chargeLabel]}>Priority extra charge · {priorityLevel}</Text>
+              <Text style={[type.body, styles.chargeValue]}>₹{priorityExtra.toLocaleString('en-IN')}</Text>
+            </View>
+          ) : null}
           <View style={[styles.chargeRow, styles.chargeTotalRow]}>
-            <Text style={[type.heading, styles.chargeLabel]}>Estimated total</Text>
-            <Text style={[type.heading, styles.chargeValue, styles.chargeTotal]}>₹{estimatedTotal.toLocaleString('en-IN')}</Text>
+            <Text style={[type.heading, styles.chargeLabel]}>Estimated service total</Text>
+            <Text style={[type.heading, styles.chargeValue, styles.chargeTotal]}>
+              ₹{((standard ? standard.charge : 0) + priorityExtra).toLocaleString('en-IN')}
+            </Text>
           </View>
           <Text style={[type.small, styles.chargeNote]}>
-            These charges are fixed and payable when you book this service. Final billable travel is confirmed by GPS after the visit.
+            Travel or visit fees, if applicable, are calculated from the partner's GPS after the trip. Parts or additional work are quoted after inspection.
           </Text>
         </View>
       ) : null}
@@ -357,23 +372,14 @@ export function ServiceReviewScreen() {
       >
         <View style={styles.sheetBody}>{renderEditor()}</View>
       </BottomSheet>
-
-      <SuccessPopup
-        visible={successVisible}
-        title="Request submitted successfully!"
-        message={pendingDone && pendingDone.serviceRequest
-          ? `Request ${pendingDone.serviceRequest.requestNumber || ''} is live. The first eligible specialist to accept will be assigned.`
-          : ''}
-        onClose={() => {
-          setSuccessVisible(false);
-          if (pendingDone) {
-            navigation.navigate('ServiceDone', {
-              serviceRequest: pendingDone.serviceRequest,
-              confirmation: pendingDone.confirmation,
-            });
-            setPendingDone(null);
-          }
-        }}
+      <RequestSuccessPopup
+        visible={Boolean(createdRequest)}
+        title="Request created!"
+        message="Your service request has been confirmed. Eligible Energy Hub specialists are being matched now."
+        reference={createdRequest && createdRequest.serviceRequest && createdRequest.serviceRequest.requestNumber
+          ? `Request ID · ${createdRequest.serviceRequest.requestNumber}`
+          : undefined}
+        onOk={openCreatedRequest}
       />
     </FlowScreen>
   );

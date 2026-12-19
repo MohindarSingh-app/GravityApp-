@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Text } from 'react-native';
+import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { customerApi } from '../../../api/resources';
 import { ServiceDoneScreen } from './ServiceDoneScreen';
@@ -73,6 +73,25 @@ jest.mock('../../../components/ui/BottomSheet', () => ({
   },
 }));
 
+jest.mock('../../../components/RequestSuccessPopup', () => ({
+  RequestSuccessPopup: ({ visible, title, reference, onOk }) => {
+    if (!visible) return null;
+    const ReactModule = require('react');
+    const { Pressable: PressableComponent, Text: TextComponent, View: ViewComponent } = require('react-native');
+    return ReactModule.createElement(
+      ViewComponent,
+      null,
+      ReactModule.createElement(TextComponent, null, title),
+      reference ? ReactModule.createElement(TextComponent, null, reference) : null,
+      ReactModule.createElement(
+        PressableComponent,
+        { accessibilityLabel: 'OK', onPress: onOk },
+        ReactModule.createElement(TextComponent, null, 'OK'),
+      ),
+    );
+  },
+}));
+
 jest.mock('../../../components/EmptyState', () => ({ EmptyState: () => null }));
 jest.mock('../../../components/Facts', () => ({ Facts: () => null }));
 jest.mock('../../../components/ui/StatusBadge', () => ({ StatusBadge: () => null }));
@@ -109,12 +128,6 @@ const request = {
   answers: [],
 };
 
-const estimate = {
-  amount: 24,
-  totalBillableDistanceKm: 2,
-  trackingQuality: 'verified',
-};
-
 function renderScreen() {
   let tree;
   act(() => {
@@ -123,96 +136,35 @@ function renderScreen() {
   return tree;
 }
 
-describe('ServiceDoneScreen cancellation', () => {
+describe('ServiceDoneScreen post-submit state', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRouteParams = {
       serviceRequest: request,
       confirmation: { requestNumber: 'QS-1', serviceRequestId: 'request-1' },
     };
-    customerApi.serviceCancellationEstimate.mockResolvedValue({ cancellationEstimate: estimate });
-    customerApi.cancelServiceRequest.mockResolvedValue({
-      serviceRequest: { ...request, status: 'cancelled', statusLabel: 'Cancelled' },
-    });
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it('shows the live estimate and sends the customer-confirmed amount', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  it('does not offer cancellation from the post-submit screen', () => {
     const tree = renderScreen();
-    const cancelAction = tree.root.findByProps({ accessibilityLabel: 'Cancel request' });
-    expect(tree.root.findAllByType(Text).some((node) =>
-      node.props.children === 'Private job messages')).toBe(true);
-    expect(tree.root.findAllByType(Text).some((node) =>
-      node.props.children === 'Energy Hub map')).toBe(true);
-
-    await act(async () => {
-      await cancelAction.props.onPress();
-    });
-
-    expect(customerApi.serviceCancellationEstimate).toHaveBeenCalledWith('request-1');
-    expect(alertSpy).toHaveBeenCalledWith(
-      'Review cancellation estimate',
-      expect.stringContaining('₹24'),
-      expect.any(Array),
-    );
-
-    const actions = alertSpy.mock.calls[0][2];
-    await act(async () => {
-      await actions.find((action) => action.text === 'Confirm cancellation').onPress();
-    });
-
-    expect(customerApi.cancelServiceRequest).toHaveBeenCalledWith('request-1', {
-      note: 'Cancelled by customer from Quick Service.',
-      confirmCancellationFee: true,
-      expectedCancellationFee: 24,
-    });
-    expect(tree.root.findAllByType(Text).some((node) =>
-      String(node.props.children).includes('Cancelled'))).toBe(true);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Cancel request' })).toHaveLength(0);
+    expect(customerApi.serviceCancellationEstimate).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
-  it('asks the customer to confirm again when the tracked travel estimate changes', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const changedEstimate = { ...estimate, amount: 36, totalBillableDistanceKm: 3 };
-    const conflict = Object.assign(new Error('Estimate changed'), {
-      code: 'CANCELLATION_FEE_CHANGED',
-      details: changedEstimate,
-    });
-
-    customerApi.cancelServiceRequest
-      .mockRejectedValueOnce(conflict)
-      .mockResolvedValueOnce({
-        serviceRequest: { ...request, status: 'cancelled', statusLabel: 'Cancelled' },
-      });
+  it('opens the celebration popup after the request is created and closes on OK', async () => {
     const tree = renderScreen();
-    const cancelAction = tree.root.findByProps({ accessibilityLabel: 'Cancel request' });
-
+    expect(tree.root.findAllByType(Text).some((node) =>
+      node.props.children === 'Request created!')).toBe(true);
     await act(async () => {
-      await cancelAction.props.onPress();
+      tree.root.findByProps({ accessibilityLabel: 'OK' }).props.onPress();
     });
-    const firstConfirm = alertSpy.mock.calls[0][2]
-      .find((action) => action.text === 'Confirm cancellation');
-    await act(async () => {
-      await firstConfirm.onPress();
-    });
-
-    expect(alertSpy).toHaveBeenCalledTimes(2);
-    expect(alertSpy.mock.calls[1][1]).toContain('₹36');
-    const updatedConfirm = alertSpy.mock.calls[1][2]
-      .find((action) => action.text === 'Confirm cancellation');
-    await act(async () => {
-      await updatedConfirm.onPress();
-    });
-
-    expect(customerApi.cancelServiceRequest).toHaveBeenLastCalledWith('request-1', {
-      note: 'Cancelled by customer from Quick Service.',
-      confirmCancellationFee: true,
-      expectedCancellationFee: 36,
-    });
+    expect(tree.root.findAllByType(Text).some((node) =>
+      node.props.children === 'Request created!')).toBe(false);
     act(() => tree.unmount());
   });
 
