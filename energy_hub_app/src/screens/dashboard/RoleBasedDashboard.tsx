@@ -69,7 +69,8 @@ export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigati
     loadDashboard();
   }, []);
 
-  // Multi-role accounts get a switcher chip in the header (hidden when only one role exists).
+  // Existing non-service accounts remain stored, but the temporary UI hide also
+  // keeps their workspace switcher out of the Service Partner dashboard.
   useEffect(() => {
     let active = true;
     apiService.getProfile()

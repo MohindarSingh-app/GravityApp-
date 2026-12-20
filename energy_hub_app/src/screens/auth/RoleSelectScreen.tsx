@@ -33,7 +33,8 @@ const ROLE_META: Record<string, { icon: 'construct-outline' | 'build-outline' | 
 export const RoleSelectScreen: React.FC<RoleSelectScreenProps> = ({ route }) => {
   useUserPreferences();
 
-  const { mobile, roleSelectionToken, roles } = route.params;
+  const { mobile, roleSelectionToken, roles: availableRoles } = route.params;
+  const roles = availableRoles.filter((account) => account.role === 'service_partner');
   const { login } = useAuth();
   const selectableRoles = roles.filter((account) => account.role === 'service_partner');
   const [selected, setSelected] = useState<UserRole | null>(selectableRoles[0]?.role || null);
@@ -41,6 +42,10 @@ export const RoleSelectScreen: React.FC<RoleSelectScreenProps> = ({ route }) => 
   const [error, setError] = useState('');
 
   const confirmRole = async () => {
+    if (roles.length === 0) {
+      setError('No Service Partner role is available for this number yet. Please check your application status.');
+      return;
+    }
     if (!selected) {
       setError('Select a role to continue');
       return;

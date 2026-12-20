@@ -207,6 +207,9 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ route, navigatio
             <Text style={styles.accountNoteText}>Your mobile number is your secure account ID. If you add another partner role later, verify the same number again.</Text>
           </View>
           <Text style={styles.formLabel}>Choose your first partner role</Text>
+          <Text accessibilityLabel="Service Partner is the only available role" style={styles.roleDescription}>
+            Only Service Partner registration is currently available.
+          </Text>
           <View style={styles.roleGrid}>
             {PARTNER_ROLES.map((role) => {
               const selected = selectedRole === role.value;

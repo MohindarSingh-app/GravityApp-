@@ -205,7 +205,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [photoMimeType, setPhotoMimeType] = useState('image/jpeg');
   const [partnerType, setPartnerType] = useState<UserRole | null>(
-    partnerRole || draft?.professionalDetails?.partnerType || null
+    partnerRole || draft?.professionalDetails?.partnerType || 'service_partner'
   );
   const [experience, setExperience] = useState(draft?.professionalDetails?.experience || '');
   const [qualification, setQualification] = useState(draft?.professionalDetails?.qualification || '');
@@ -261,7 +261,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
           emergencyContact: savedPersonal.emergencyContact || current.emergencyContact,
           profilePhoto: savedPersonal.profilePhoto || current.profilePhoto,
         }));
-        setPartnerType(application.partnerRole || partnerRole || null);
+        setPartnerType(application.partnerRole || partnerRole || 'service_partner');
         setExperience(savedProfessional.experience || '');
         setQualification(savedProfessional.qualification || '');
         setCategories(Array.isArray(savedProfessional.categories) ? savedProfessional.categories : application.categories || []);
@@ -864,30 +864,9 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
         <>
           <StepProgress currentStep={currentStep} totalSteps={5} stepLabels={stepLabels} />
           <Text style={styles.fieldLabel}>Partner Type</Text>
-          {partnerRole ? (
-            <Text style={[styles.helper, { color: colors.text }]}>
-              {theme.roleLabels[partnerRole]}
-            </Text>
-          ) : (
-            <View style={styles.roleGrid}>
-              {PARTNER_TYPES.map((option) => (
-                <SelectionCard
-                  key={option.value}
-                  title={option.label}
-                  value={option.value}
-                  selected={partnerType === option.value}
-                  onPress={() => {
-                    if (partnerType !== option.value) {
-                      setCategories([]);
-                      setPartnerType(option.value);
-                      setFieldError('partnerType');
-                      setFieldError('categories');
-                    }
-                  }}
-                />
-              ))}
-            </View>
-          )}
+          <Text style={[styles.helper, { color: colors.text }]}>
+            {theme.roleLabels[partnerType || 'service_partner']}
+          </Text>
           {partnerType ? (
             <>
               <Text style={styles.fieldLabel}>{CATEGORIES_BY_ROLE[partnerType].title}</Text>
