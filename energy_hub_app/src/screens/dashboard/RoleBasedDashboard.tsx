@@ -76,7 +76,8 @@ export const RoleBasedDashboard: React.FC<RoleBasedDashboardProps> = ({ navigati
       .then((response) => {
         if (!active) return;
         const accounts = (response.data?.roleAccounts || []) as Array<{ role: string; status: string; userId: number }>;
-        setRoleAccounts(accounts.filter((account) => account.status === 'approved'));
+        // Keep legacy role accounts in backend/profile data, but expose only Service Partner in this UI.
+        setRoleAccounts(accounts.filter((account) => account.status === 'approved' && account.role === 'service_partner'));
       })
       .catch(() => { /* header chips are optional; ignore profile errors */ });
     return () => { active = false; };

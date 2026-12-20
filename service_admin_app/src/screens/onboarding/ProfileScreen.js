@@ -77,8 +77,7 @@ export function ProfileScreen() {
       return;
     }
     if (!settings) {
-      const complete = account.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED
-        || (saved && saved.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED);
+      const complete = account.onboardingStatus === ONBOARDING.ONBOARDING_COMPLETED;
       if (complete) {
         if (newCompanyRegistration) navigation.navigate('OnboardingComplete');
         return;

@@ -35,7 +35,8 @@ export const RoleSelectScreen: React.FC<RoleSelectScreenProps> = ({ route }) => 
 
   const { mobile, roleSelectionToken, roles } = route.params;
   const { login } = useAuth();
-  const [selected, setSelected] = useState<UserRole | null>(roles[0]?.role || null);
+  const selectableRoles = roles.filter((account) => account.role === 'service_partner');
+  const [selected, setSelected] = useState<UserRole | null>(selectableRoles[0]?.role || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -77,10 +78,10 @@ export const RoleSelectScreen: React.FC<RoleSelectScreenProps> = ({ route }) => 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <AuthHero
           title="Choose a workspace"
-          subtitle={`Multiple partner roles are approved for ${mobile}. Select the role you want to work in.`}
+          subtitle={`Service Partner access is available for ${mobile}.`}
         />
         <View style={styles.card}>
-          {roles.map((account) => {
+          {selectableRoles.map((account) => {
             const meta = ROLE_META[account.role] || { icon: 'briefcase-outline', title: account.role, sub: 'Partner workspace' };
             const active = selected === account.role;
             return (
@@ -102,8 +103,11 @@ export const RoleSelectScreen: React.FC<RoleSelectScreenProps> = ({ route }) => 
               </TouchableOpacity>
             );
           })}
+          {selectableRoles.length === 0 ? (
+            <Text style={styles.roleSub}>No Service Partner workspace is available for this account. Please contact support.</Text>
+          ) : null}
           {error ? <ErrorMessage message={error} /> : null}
-          <AppButton title="Continue" onPress={confirmRole} loading={loading} />
+          <AppButton title="Continue" onPress={confirmRole} loading={loading} disabled={selectableRoles.length === 0} />
         </View>
       </ScrollView>
     </SafeAreaView>
