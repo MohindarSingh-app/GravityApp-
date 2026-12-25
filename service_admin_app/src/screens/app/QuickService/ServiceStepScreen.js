@@ -99,8 +99,11 @@ export function ServiceStepScreen() {
     ? draft.priorityOffer
     : minimumPriorityOffer(priorityLevel);
   const taskCharge = standardTaskCharge(draft);
+  const firstChoice = trail.find((item) => item.type === 'choice');
+  const otherWorkType = /^other$/i.test(String((firstChoice && firstChoice.optionName) || '').trim());
   const priorityExtra = priorityLevel && priorityLevel !== 'standard' ? priorityOffer : 0;
-  const estimatedServiceTotal = (taskCharge ? taskCharge.charge : 0) + priorityExtra;
+  const bookingTotal = (taskCharge ? taskCharge.charge : 0) + priorityExtra;
+  const showChargeCard = Boolean(finished && taskCharge && firstChoice && !otherWorkType);
   const progress = finished ? phaseProgress(trail, 'site') : stepProgress(trail, current.title);
   const activeSites = sites.filter((site) => !site.status || site.status === 'active');
   const sectionY = useRef({});
@@ -586,41 +589,6 @@ export function ServiceStepScreen() {
 
       {sections.map((step, index) => renderSection(step, index))}
 
-      {taskCharge ? (
-        <View style={[styles.feeTotalCard, {
-          backgroundColor: colors.primary,
-          borderColor: colors.primaryDark,
-          borderRadius: radius.card,
-        }]}
-        >
-          <View style={[styles.feeIcon, { backgroundColor: 'rgba(255,255,255,0.22)', borderRadius: radius.md }]}>
-            <Glyph name="cover" color={colors.onAccent} size={22} />
-          </View>
-          <View style={styles.feeCopy}>
-            <Text style={[type.label, { color: colors.onAccent, opacity: 0.9 }]}>
-              FIXED SERVICE CHARGE · {taskCharge.label}
-            </Text>
-            <Text style={[styles.feeAmount, { color: colors.onAccent }]}>
-              {formatCharge(taskCharge.charge)}
-            </Text>
-            {priorityExtra > 0 ? (
-              <Text style={[type.small, { color: colors.onAccent }]}>
-                Priority extra charge · {priorityLevel}: {formatCharge(priorityExtra)}
-              </Text>
-            ) : null}
-            <Text style={[type.label, { color: colors.onAccent, opacity: 0.9, marginTop: 6 }]}>
-              ESTIMATED SERVICE TOTAL
-            </Text>
-            <Text style={[styles.feeAmount, { color: colors.onAccent }]}>
-              {formatCharge(estimatedServiceTotal)}
-            </Text>
-            <Text style={[type.small, { color: colors.onAccent, opacity: 0.85 }]}>
-              Travel or visit fees, if applicable, are calculated from the partner's GPS after the trip.
-            </Text>
-          </View>
-        </View>
-      ) : null}
-
       {finished ? (
         <View
           style={styles.section}
@@ -704,6 +672,29 @@ export function ServiceStepScreen() {
             </View>
           ) : null}
           {errors.siteId ? <Text style={[type.small, { color: colors.danger }]}>{errors.siteId}</Text> : null}
+          {showChargeCard ? (
+            <View style={[styles.feeTotalCard, {
+              backgroundColor: colors.primary,
+              borderColor: colors.primaryDark,
+              borderRadius: radius.card,
+            }]}
+            >
+              <View style={[styles.feeIcon, { backgroundColor: 'rgba(255,255,255,0.22)', borderRadius: radius.md }]}>
+                <Glyph name="cover" color={colors.onAccent} size={22} />
+              </View>
+              <View style={styles.feeCopy}>
+                <Text style={[type.label, { color: colors.onAccent, opacity: 0.9 }]}>
+                  SERVICE CHARGE · {taskCharge.label}
+                </Text>
+                <Text style={[styles.feeAmount, { color: colors.onAccent }]}>
+                  {formatCharge(bookingTotal)}
+                </Text>
+                <Text style={[type.small, { color: colors.onAccent, opacity: 0.86 }]}>
+                  This amount is for the selected service. It updates when you change priority.
+                </Text>
+              </View>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </FlowScreen>
@@ -737,13 +728,6 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     fontWeight: '800',
     letterSpacing: -0.4,
-  },
-  feeCard: {
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: 1.5,
   },
   feeTotalCard: {
     padding: 14,

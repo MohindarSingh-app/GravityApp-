@@ -8,6 +8,7 @@ const auditService = require('../../../src/services/energy_service/audit.service
 const otpService = require('../../../src/services/energy_service/otp.service');
 
 test('returns OTP only when the explicit development flag is enabled', async () => {
+test('returns OTP in development and only for allowlisted production demo accounts', async () => {
   const originalEnv = {
     nodeEnv: env.nodeEnv,
     devOtpEnabled: env.devOtpEnabled,
@@ -64,6 +65,7 @@ test('returns OTP only when the explicit development flag is enabled', async () 
     );
     env.smsProvider = 'twilio';
     const mailboxDisabled = await otpService.sendOtp({
+    const developmentWithoutMailbox = await otpService.sendOtp({
       identifier: 'dev@example.test',
       channel: 'sms',
       purpose: 'login',
@@ -79,6 +81,7 @@ test('returns OTP only when the explicit development flag is enabled', async () 
     });
     assert.match(developmentEmail.devOtp, /^\d{6}$/);
     assert.equal(emailDeliveries, 0);
+    assert.match(developmentWithoutMailbox.devOtp, /^\d{6}$/);
 
     env.nodeEnv = 'test';
     env.devOtpEnabled = true;

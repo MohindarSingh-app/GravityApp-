@@ -25,6 +25,19 @@ import { getErrorMessage } from '../../utils/errors';
 import { pickProfilePhoto } from '../../utils/pickPhoto';
 import { saveProfileAndRefresh } from '../../flows/saveProfile';
 
+function readCompanies(data) {
+  const companies = data && data.companies;
+  if (companies == null) return { companies: [], invalid: false };
+  if (!Array.isArray(companies)) return { companies: [], invalid: true };
+
+  const validCompanies = companies.filter((item) => item
+    && typeof item === 'object'
+    && !Array.isArray(item)
+    && (typeof item.id === 'string' || typeof item.id === 'number')
+    && typeof item.companyName === 'string');
+  return { companies: validCompanies, invalid: validCompanies.length !== companies.length };
+}
+
 export function ProfileScreen() {
   const navigation = useNavigation();
   const route = useRoute();
@@ -42,7 +55,7 @@ export function ProfileScreen() {
   } = useAuth();
   const { colors, space, type, scheme } = useTheme();
   useCatalog('account_role');
-  const { sites } = useCompanySites();
+  const { sites, error: sitesError } = useCompanySites();
   const [photoError, setPhotoError] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
@@ -50,7 +63,7 @@ export function ProfileScreen() {
   const [companies, setCompanies] = useState([]);
   const [companyError, setCompanyError] = useState('');
   const [switchingCompany, setSwitchingCompany] = useState('');
-  const [emailToken, setEmailToken] = useState('');
+  const [emailOtp, setEmailOtp] = useState('');
   const [emailActionBusy, setEmailActionBusy] = useState(false);
   const [emailActionError, setEmailActionError] = useState('');
   const [emailActionMessage, setEmailActionMessage] = useState('');
@@ -60,7 +73,13 @@ export function ProfileScreen() {
     let active = true;
     companyApi.mine()
       .then((data) => {
-        if (active) setCompanies(data.companies || []);
+        if (active) {
+          const result = readCompanies(data);
+          setCompanies(result.companies);
+          if (result.invalid) {
+            setCompanyError('Could not show all companies because the server returned invalid company data.');
+          }
+        }
       })
       .catch((error) => {
         if (active) setCompanyError(getErrorMessage(error));
@@ -100,7 +119,11 @@ export function ProfileScreen() {
       await companyApi.select(nextCompany.id);
       await refreshAccount();
       const data = await companyApi.mine();
-      setCompanies(data.companies || []);
+      const result = readCompanies(data);
+      setCompanies(result.companies);
+      if (result.invalid) {
+        setCompanyError('Could not show all companies because the server returned invalid company data.');
+      }
     } catch (error) {
       setCompanyError(getErrorMessage(error));
     } finally {
@@ -124,17 +147,17 @@ export function ProfileScreen() {
   }
 
   async function onVerifyEmail() {
-    const token = emailToken.trim();
-    if (token.length < 20) {
-      setEmailActionError('Paste the complete verification token from the email.');
+    const otp = emailOtp.trim();
+    if (!/^\d{6}$/.test(otp)) {
+      setEmailActionError('Enter the complete 6-digit verification code from your email.');
       return;
     }
     setEmailActionBusy(true);
     setEmailActionError('');
     setEmailActionMessage('');
     try {
-      await verifyEmail(token);
-      setEmailToken('');
+      await verifyEmail(otp);
+      setEmailOtp('');
       setEmailActionMessage('Your email has been verified.');
     } catch (error) {
       setEmailActionError(getErrorMessage(error));
@@ -149,11 +172,11 @@ export function ProfileScreen() {
     setEmailActionMessage('');
     try {
       const result = await resendVerification();
-      setEmailToken('');
+      setEmailOtp('');
       if (result && result.alreadyVerified) {
         await refreshAccount();
       }
-      setEmailActionMessage(result?.message || 'A new verification token has been sent to your email.');
+      setEmailActionMessage(result?.message || 'A new 6-digit verification code has been sent to your email.');
     } catch (error) {
       setEmailActionError(getErrorMessage(error));
     } finally {
@@ -241,29 +264,31 @@ export function ProfileScreen() {
           <Card style={[styles.verificationCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[type.heading, { color: colors.text }]}>Verify your email</Text>
             <Text style={[type.small, { color: colors.textSecondary }]}>
-              We sent a verification token to {user.email}. Paste the complete token here to confirm your email.
+              We sent a 6-digit verification code to {user.email}. Enter the code here to confirm your email.
             </Text>
             <TextField
-              label="Email verification token"
-              value={emailToken}
+              label="Email verification OTP"
+              value={emailOtp}
               onChangeText={(value) => {
-                setEmailToken(value);
+                setEmailOtp(value.replace(/\D/g, '').slice(0, 6));
                 setEmailActionError('');
                 setEmailActionMessage('');
               }}
-              placeholder="Paste the token from your email"
+              placeholder="Enter the 6-digit OTP"
               autoCapitalize="none"
               autoCorrect={false}
               spellCheck={false}
               autoComplete="off"
-              maxLength={512}
+              keyboardType="number-pad"
+              inputMode="numeric"
+              maxLength={6}
             />
             <Banner message={emailActionError} />
             <Button
               title="Verify email"
               onPress={onVerifyEmail}
               loading={emailActionBusy}
-              disabled={!emailToken.trim()}
+              disabled={!emailOtp.trim()}
             />
             <Button
               title="Resend verification email"
@@ -276,6 +301,7 @@ export function ProfileScreen() {
         {emailActionMessage ? <Banner message={emailActionMessage} tone="success" /> : null}
         <Banner message={photoError} />
         <Banner message={companyError} />
+        <Banner message={company && company.id ? sitesError : ''} />
 
         <View style={styles.infoSection}>
           <Text style={[type.label, { color: colors.textSecondary }]}>COMPANY DETAILS</Text>

@@ -16,12 +16,20 @@ async function fetchProfile(t, user, personalDetails) {
     db.ready = previousReady;
     db.pool = previousPool;
   });
+const { db } = require('../../db/energy_provider');
+const { readPartnerSummary } = require('../../models/partner-rating-summary');
+const RegistrationService = require('../../services/energy_provider/registrationService');
+const { getProfile } = require('./partnerController');
+
+async function fetchProfile(t, user, personalDetails, applicationStatus = 'draft', professionalDetails = {}, bankDetails = {}) {
   const application = {
     id: 12,
     user_id: user.id,
     mobile: user.mobile,
-    status: 'draft',
+    status: applicationStatus,
     personal_details: JSON.stringify(personalDetails),
+    professional_details: JSON.stringify(professionalDetails),
+    bank_details: JSON.stringify(bankDetails),
     specializations: '{}',
   };
   let responseBody;
@@ -38,6 +46,7 @@ async function fetchProfile(t, user, personalDetails) {
     }
     return [];
   });
+  t.mock.method(db, 'query', async () => [{ average_rating: 4.5, rating_count: 3 }]);
 
   await getProfile(
     { user: { id: user.id } },
@@ -46,6 +55,14 @@ async function fetchProfile(t, user, personalDetails) {
   );
   return responseBody.data;
 }
+
+test('partner rating summary accepts PostgreSQL client query results', async () => {
+  const summary = await readPartnerSummary(7, {
+    query: async () => ({ rows: [{ average_rating: '4.5', rating_count: 3 }] }),
+  });
+
+  assert.deepEqual(summary, { rating: 4.5, rating_count: 3 });
+});
 
 test('partner profile returns mobile, date of birth, and emergency contact from the user record', async (t) => {
   const profile = await fetchProfile(t, {
@@ -74,14 +91,163 @@ test('partner profile falls back to saved registration personal details', async 
   const profile = await fetchProfile(t, {
     id: 8,
     mobile: '9988776655',
+    status: 'pending',
     date_of_birth: null,
     emergency_contact_phone: null,
+    full_name: '',
+    address: '',
+    profile_photo: '',
+    qualification: '',
+    qualification_details: '',
   }, {
+    fullName: 'Saved Partner',
     dateOfBirth: '1988-09-10',
+    address: '12 Sample Road',
     emergencyContact: '9112233445',
+    profilePhoto: 'data:image/png;base64,c2FtcGxl',
+  }, 'under_review', {
+    qualification: 'Diploma',
+    qualificationDetails: 'Electrical engineering',
   });
 
   assert.equal(profile.mobile, '9988776655');
+  assert.equal(profile.status, 'under_review');
   assert.equal(profile.dateOfBirth, '1988-09-10');
+  assert.equal(profile.fullName, 'Saved Partner');
+  assert.equal(profile.address, '12 Sample Road');
   assert.equal(profile.emergencyContact, '9112233445');
+  assert.equal(profile.profilePhoto, 'data:image/png;base64,c2FtcGxl');
+  assert.equal(profile.qualification, 'Diploma');
+  assert.equal(profile.qualificationDetails, 'Electrical engineering');
+});
+
+test('partner profile falls back to registration business and bank details', async (t) => {
+  const profile = await fetchProfile(t, {
+    id: 10,
+    mobile: '9988776655',
+    business_name: '',
+    bank_account_holder: '',
+    bank_account_number: '',
+    bank_name: '',
+    bank_ifsc: '',
+  }, {}, 'under_review', {
+    businessName: 'Saved Electrical Works',
+  }, {
+    accountHolderName: 'Saved Partner',
+    accountNumber: '12345678901234',
+    bankName: 'Example Bank',
+    ifscCode: 'ABCD0123456',
+  });
+
+  assert.equal(profile.businessName, 'Saved Electrical Works');
+  assert.equal(profile.bankDetails.accountHolderName, 'Saved Partner');
+  assert.equal(profile.bankDetails.accountNumberMasked, '•••• 1234');
+  assert.equal(profile.bankDetails.bankName, 'Example Bank');
+  assert.equal(profile.bankDetails.ifscCode, 'ABCD0123456');
+});
+
+test('partner profile update preserves parsed registration details', async (t) => {
+  let registrationUpdates;
+  t.mock.method(UserModel, 'updateById', async () => ({
+    id: 9,
+    full_name: 'Updated Partner',
+    date_of_birth: '1990-01-01',
+    address: '12 Sample Road',
+    emergency_contact_phone: '9000000001',
+    profile_photo: '',
+    qualification_details: 'Updated qualification',
+    specialization_details: {},
+    service_area_details: [],
+  }));
+  t.mock.method(RegistrationModel, 'findByMobile', async () => [{
+    id: 13,
+    partner_role: 'service_partner',
+    account_group_id: 9,
+    status: 'draft',
+    personal_details: JSON.stringify({
+      fullName: 'Old Partner',
+      dateOfBirth: '1990-01-01',
+      address: '12 Sample Road',
+    }),
+    professional_details: JSON.stringify({
+      qualification: 'Diploma',
+      qualificationDetails: 'Old qualification',
+    }),
+  }]);
+  t.mock.method(RegistrationModel, 'updateById', async (_id, updates) => {
+    registrationUpdates = updates;
+  });
+
+  await RegistrationService.updateProfile({
+    id: 9,
+    mobile: '9876543210',
+    role: 'service_partner',
+    account_group_id: 9,
+  }, {
+    fullName: 'Updated Partner',
+    qualificationDetails: 'Updated qualification',
+  });
+
+  assert.deepEqual(registrationUpdates.personal_details, {
+    fullName: 'Updated Partner',
+    dateOfBirth: '1990-01-01',
+    address: '12 Sample Road',
+  });
+  assert.deepEqual(registrationUpdates.professional_details, {
+    qualification: 'Diploma',
+    qualificationDetails: 'Updated qualification',
+  });
+});
+
+test('partner profile updates business and bank names in both profile and registration records', async (t) => {
+  let userUpdates;
+  let registrationUpdates;
+  t.mock.method(UserModel, 'updateById', async (_id, updates) => {
+    userUpdates = updates;
+    return {
+      id: 11,
+      full_name: 'Partner Account',
+      business_name: 'Updated Electrical Works',
+      bank_account_holder: 'Partner Account',
+      bank_account_number: '12345678901234',
+      bank_name: 'Updated Bank',
+      bank_ifsc: 'ABCD0123456',
+    };
+  });
+  t.mock.method(RegistrationModel, 'findByMobile', async () => [{
+    id: 14,
+    partner_role: 'service_partner',
+    account_group_id: 11,
+    status: 'approved',
+    personal_details: JSON.stringify({ fullName: 'Partner Account' }),
+    professional_details: JSON.stringify({ qualification: 'Diploma' }),
+    bank_details: JSON.stringify({ accountNumber: '12345678901234', ifscCode: 'ABCD0123456' }),
+  }]);
+  t.mock.method(RegistrationModel, 'updateById', async (_id, updates) => {
+    registrationUpdates = updates;
+  });
+
+  const result = await RegistrationService.updateProfile({
+    id: 11,
+    mobile: '9876543210',
+    role: 'service_partner',
+    account_group_id: 11,
+  }, {
+    businessName: 'Updated Electrical Works',
+    bankName: 'Updated Bank',
+  });
+
+  assert.equal(userUpdates.business_name, 'Updated Electrical Works');
+  assert.equal(userUpdates.bank_name, 'Updated Bank');
+  assert.deepEqual(registrationUpdates.professional_details, {
+    qualification: 'Diploma',
+    businessName: 'Updated Electrical Works',
+  });
+  assert.deepEqual(registrationUpdates.bank_details, {
+    accountNumber: '12345678901234',
+    ifscCode: 'ABCD0123456',
+    bankName: 'Updated Bank',
+  });
+  assert.equal(result.businessName, 'Updated Electrical Works');
+  assert.equal(result.bankDetails.accountNumberMasked, '•••• 1234');
 });

@@ -28,6 +28,9 @@ const getProfile = asyncHandler(async (req, res) => {
   const application = roleApplication || legacyApplication;
   const applicationApi = application ? RegistrationModel.toApi(application) : null;
   const personalDetails = applicationApi?.personalDetails || {};
+  const professionalDetails = applicationApi?.professionalDetails || {};
+  const registeredBankDetails = applicationApi?.bankDetails || {};
+  const applicationStatus = applicationApi?.status;
   const specializationStatus = [applicationApi?.specializations?.approvalStatus, applicationApi?.specializationStatus, user.specialization_status]
     .find((status) => status && status !== 'unsubmitted') || 'unsubmitted';
   const partnerRoleAccounts = roleAccounts.filter((account) => account.role !== 'admin');
@@ -57,21 +60,21 @@ const getProfile = asyncHandler(async (req, res) => {
     email: user.email,
     role: user.role,
     roleAccounts: availableRoles,
-    status: user.status,
+    status: applicationStatus && applicationStatus !== 'draft' ? applicationStatus : user.status,
     registrationStatus: applicationApi?.status || null,
-    fullName: user.full_name,
-    businessName: user.business_name,
+    fullName: user.full_name || personalDetails.fullName || '',
+    businessName: user.business_name || professionalDetails.businessName || '',
     dateOfBirth: user.date_of_birth || personalDetails.dateOfBirth || null,
-    address: user.address,
+    address: user.address || personalDetails.address || '',
     city: derivedCity,
     state: derivedState,
     emergencyContact: user.emergency_contact_phone || personalDetails.emergencyContact || null,
     emergencyContactName: user.emergency_contact_name || personalDetails.emergencyContactName || null,
     yearsExperience: user.years_experience,
-    qualification: user.qualification,
-    qualificationDetails: user.qualification_details || '',
+    qualification: user.qualification || professionalDetails.qualification || '',
+    qualificationDetails: user.qualification_details || professionalDetails.qualificationDetails || '',
     specializationDetails: user.specialization_details || {},
-    profilePhoto: user.profile_photo || '',
+    profilePhoto: user.profile_photo || personalDetails.profilePhoto || '',
     registrationId: application?.id || null,
     specializations: applicationApi?.specializations || {},
     specializationStatus,
@@ -82,10 +85,14 @@ const getProfile = asyncHandler(async (req, res) => {
       createdAt: document.created_at,
     })),
     bankDetails: {
-      accountHolderName: user.bank_account_holder || '',
-      accountNumberMasked: bankAccount ? `•••• ${bankAccount.slice(-4)}` : '',
-      bankName: user.bank_name || '',
-      ifscCode: user.bank_ifsc || '',
+      accountHolderName: user.bank_account_holder || registeredBankDetails.accountHolderName || '',
+      accountNumberMasked: bankAccount
+        ? `•••• ${bankAccount.slice(-4)}`
+        : registeredBankDetails.accountNumber
+          ? `•••• ${String(registeredBankDetails.accountNumber).slice(-4)}`
+          : '',
+      bankName: user.bank_name || registeredBankDetails.bankName || '',
+      ifscCode: user.bank_ifsc || registeredBankDetails.ifscCode || '',
     },
     rating: Number(ratingSummary?.rating || user.rating || 0),
     ratingCount: Number(ratingSummary?.rating_count || 0),
