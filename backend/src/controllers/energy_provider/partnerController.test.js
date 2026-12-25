@@ -4,9 +4,18 @@ const assert = require('node:assert/strict');
 const UserModel = require('../../models/energy_provider/UserModel');
 const RegistrationModel = require('../../models/energy_provider/RegistrationModel');
 const DocumentModel = require('../../models/energy_provider/DocumentModel');
+const { db } = require('../../db/energy_provider/index');
 const { getProfile } = require('./partnerController');
 
 async function fetchProfile(t, user, personalDetails) {
+  const previousReady = db.ready;
+  const previousPool = db.pool;
+  db.ready = true;
+  db.pool = {};
+  t.after(() => {
+    db.ready = previousReady;
+    db.pool = previousPool;
+  });
   const application = {
     id: 12,
     user_id: user.id,
@@ -23,6 +32,12 @@ async function fetchProfile(t, user, personalDetails) {
   t.mock.method(RegistrationModel, 'findLatestByUserAndRole', async () => application);
   t.mock.method(RegistrationModel, 'findLatestByUser', async () => application);
   t.mock.method(DocumentModel, 'findByUser', async () => []);
+  t.mock.method(db, 'query', async (sql) => {
+    if (String(sql).includes('GROUP BY partner_id')) {
+      return [{ average_rating: user.rating ?? 0, rating_count: user.rating_count ?? 0 }];
+    }
+    return [];
+  });
 
   await getProfile(
     { user: { id: user.id } },

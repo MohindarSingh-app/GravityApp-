@@ -27,7 +27,7 @@ import { useRegistration } from '../../providers/RegistrationProvider';
 import { useUserPreferences } from '../../providers/UserPreferencesProvider';
 import { apiService } from '../../services/api';
 import { readFileAsBase64 } from '../../services/fileStorage';
-import { launchImageLibraryAsync } from '../../services/imagePicker';
+import { launchCameraAsync } from '../../services/imagePicker';
 import { PersonalDetails, ProfessionalDetails, UserRole } from '../../types';
 import { normalizeDateOfBirth, normalizeDateOfBirthInput } from '../../utils/dateOfBirth';
 import { DOCUMENTS_BY_ROLE } from '../../utils/profileCompletion';
@@ -651,7 +651,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
   const choosePhoto = async () => {
     setError('');
     try {
-      const result = await launchImageLibraryAsync({
+      const result = await launchCameraAsync({
         quality: 0.7,
         includeBase64: true,
       });
@@ -662,7 +662,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
         setPhotoMimeType(asset.mimeType?.toLowerCase() === 'image/png' ? 'image/png' : 'image/jpeg');
       }
     } catch (pickerError) {
-      setError(pickerError instanceof Error ? pickerError.message : 'Could not select a profile photo.');
+      setError(pickerError instanceof Error ? pickerError.message : 'Could not take a profile photo.');
     }
   };
 
@@ -789,7 +789,7 @@ export const RegistrationFlowScreen: React.FC<RegistrationFlowProps> = ({ route,
                 <Text style={{ color: colors.primary, fontSize: 28, fontWeight: '800' }}>{initials || '?'}</Text>
               </View>
             )}
-            <Text style={[styles.photoLabel, { color: colors.primary }]}>{personal.profilePhoto ? 'Change profile photo' : 'Add profile photo'}</Text>
+            <Text style={[styles.photoLabel, { color: colors.primary }]}>{personal.profilePhoto ? 'Retake profile photo' : 'Take profile photo'}</Text>
           </TouchableOpacity>
           <AppTextInput
             label="Full Name"

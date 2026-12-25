@@ -81,7 +81,7 @@ describe('RegistrationFlowScreen', () => {
     expect(screen.getByText('Current Address')).toBeTruthy();
     expect(screen.getByText('Emergency Contact Name')).toBeTruthy();
     expect(screen.getByText('Alternative Number (required · different from registered number)')).toBeTruthy();
-    expect(screen.getByText('Add profile photo')).toBeTruthy();
+    expect(screen.getByText('Take profile photo')).toBeTruthy();
     expect(screen.getByText('Tell us about yourself')).toBeTruthy();
   });
 
